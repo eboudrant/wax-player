@@ -279,6 +279,30 @@ class EpisodeTest(test_podcastrelay.Publisher):
             track = self.pl.state()["track"]
             self.assertEqual((track["waveform"], track["meters"], track["meters_coming"]), (False, False, wanted))
 
+    def test_the_day_somebody_listened(self):
+        """Half a minute without a pause, at home and away, never in private. At home its podcast is also tried again (server/episodeahead.py)."""
+        for outside, private, heard, again in ((False, True, 0, 0), (True, False, 1, 0), (False, False, 1, 1)):
+            with self.subTest(outside=outside, private=private):
+                with database.lock():
+                    database.conn().execute("DELETE FROM u.podcast_heard /* every profile */")
+                profiles.keep("incognito", private, "main")
+                self.pl = self.a_player()
+                self.pl.outside = outside
+                with mock.patch.object(player.episodewave, "want"), mock.patch.object(player.episodeahead, "played") as played:
+                    self.pl.play_episode(self.number)
+                    self.poll("PLAYING", 1)
+                    self.assertEqual(self.heard(), [])
+                    with mock.patch.object(player, "_zones", {self.dev.udn: self.pl}):
+                        self.assertEqual(player.heard_openly(self.number), not outside and not private)
+                    for at in (32, 33, 34):
+                        self.long_ago()
+                        self.poll("PLAYING", at)
+                    self.assertEqual(self.heard(), [{"profile": "main", "podcast": 1, "day": podcasts.day(time.time())}] * heard)
+                    self.assertEqual(played.call_args_list, [mock.call(self.number)] * again, "once")
+
+    def heard(self):
+        return database.query("SELECT * FROM u.podcast_heard /* every profile */")
+
     # ── heard elsewhere meanwhile ──
 
     def elsewhere(self, position, played=0, ago=0.0):

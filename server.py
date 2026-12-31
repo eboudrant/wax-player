@@ -99,6 +99,7 @@ def main(argv=None):
         database,
         discogs,
         door,
+        episodeahead,
         episodewave,
         labels,
         launch,
@@ -152,6 +153,7 @@ def main(argv=None):
     renderers.keep_settings_copy()
     renderers.start()
     player.start()
+    episodeahead.start_background()  # the waveform of new ones, before they are played
     try:
         httpd = Server(("0.0.0.0", config.HTTP_PORT), Handler)
     except OSError as e:

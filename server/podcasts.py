@@ -79,9 +79,33 @@ CREATE TABLE IF NOT EXISTS u.podcast_places (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS u.podcast_places_episode ON podcast_places(episode);
 """
+HEARD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened to it, and nothing more: for server/episodeahead.py only, in no answer
+    profile   TEXT NOT NULL,
+    podcast   INTEGER NOT NULL,
+    day       INTEGER NOT NULL,               -- since 1970
+    PRIMARY KEY (profile, podcast)
+) WITHOUT ROWID;
+"""
+
+
+def setup(c) -> None:
+    c.executescript(PODCASTS_SCHEMA)
+    if c.execute("SELECT 1 FROM u.sqlite_master WHERE name = 'podcast_heard'").fetchone():
+        return
+    c.executescript(HEARD_SCHEMA)  # its days so far: from the places, once
+    c.execute(
+        "INSERT OR IGNORE INTO u.podcast_heard (profile, podcast, day) SELECT s.profile, e.podcast, CAST(MAX(s.changed) / 86400 AS INTEGER)"
+        " FROM u.podcast_places s JOIN u.podcast_episodes e ON e.id = s.episode"
+        " WHERE (s.played OR s.position >= ?) AND s.changed <= ? GROUP BY s.profile, e.podcast",
+        (HEARD, time.time()),
+    )
+
 
 NUMBERS = 100_000_000_000  # an episode's number for the player: above every track, below those of another server (otherserver.FOREIGN)
 MOST_OF_ONE, MOST = 50, 200  # podcasts of a profile, podcasts of the server
+HEARD = 30.0  # seconds of an episode: that is listening
+LISTENED = 40  # days: a podcast that was not listened to for longer gets nothing ahead of time (server/episodeahead.py). The owner's number
 KEEP_DAYS = 30  # one that is no longer followed
 WORD_SECONDS, WORDS = 600, 5  # how long what was found can be added, and how many of a profile wait
 PAGE = 50  # episodes in one answer
@@ -437,6 +461,10 @@ def tidy(c) -> None:
         "DELETE FROM u.podcast_places /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_episodes e"
         " JOIN u.podcast_follows f ON f.podcast = e.podcast WHERE e.id = podcast_places.episode AND f.profile = podcast_places.profile)"
     )
+    c.execute(
+        "DELETE FROM u.podcast_heard /* every profile */ WHERE NOT EXISTS (SELECT 1 FROM u.podcast_follows f"
+        " WHERE f.podcast = podcast_heard.podcast AND f.profile = podcast_heard.profile)"
+    )
     c.execute("DELETE FROM u.podcasts WHERE id NOT IN (SELECT podcast FROM u.podcast_follows /* every profile */)")
     c.execute("DELETE FROM u.podcast_episodes WHERE podcast NOT IN (SELECT id FROM u.podcasts)")
     podcastpictures.tidy(c)
@@ -680,6 +708,40 @@ def keep_place(asked: int, who: str, position: float, duration: float, since: fl
 
 
 # ── told later (server/outbox.py, inside its lock and its commit) ──
+
+
+def day(at: float) -> int:
+    return int(at // 86_400)
+
+
+def heard(c, who: str, podcast: int, at: float) -> None:
+    """This profile listened to it then. Not in private listening."""
+    c.execute(
+        "INSERT INTO u.podcast_heard (profile, podcast, day) SELECT profile, podcast, ? FROM u.podcast_follows"
+        " WHERE podcast = ? AND profile = ? AND ended IS NULL ON CONFLICT(profile, podcast) DO UPDATE SET day = excluded.day WHERE excluded.day > day",
+        (day(min(at, time.time())), podcast, who),
+    )
+
+
+def heard_now(asked: int, who: str) -> None:
+    with database.lock():
+        c = database.conn()
+        try:
+            if row := c.execute("SELECT podcast FROM u.podcast_episodes WHERE id = ?", (asked - NUMBERS,)).fetchone():
+                heard(c, who, row["podcast"], time.time())
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+
+
+def anybody_follows(asked: int) -> bool:
+    return bool(
+        database.query(
+            "SELECT 1 FROM u.podcast_episodes e JOIN u.podcast_follows f /* every profile */ ON f.podcast = e.podcast WHERE e.id = ? AND f.ended IS NULL",
+            (asked - NUMBERS,),
+        )
+    )
 
 
 def said_later(c, who: str, podcast, asked, title, published) -> int | None:

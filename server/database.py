@@ -93,6 +93,16 @@ CREATE TABLE IF NOT EXISTS podcast_outlines (
     due      REAL NOT NULL              -- when it is tried again
 );
 
+-- the episodes whose outline was begun before anybody played them (server/episodeahead.py): each one, whatever became of it
+CREATE TABLE IF NOT EXISTS podcast_ahead (
+    id       INTEGER PRIMARY KEY,
+    episode  TEXT NOT NULL,             -- as podcast_outlines.key
+    podcast  TEXT NOT NULL,             -- a hash too
+    begun    REAL NOT NULL,
+    size     INTEGER NOT NULL,          -- bytes: all of them before the download, then those that came
+    was      TEXT NOT NULL              -- '' begun, ready, failed, cut, later; unfit: ready, but another file played; played: given up no more
+);
+
 -- the albums the owner grouped into sets (server/albumsets.py), as they would be in `albums`
 CREATE TABLE IF NOT EXISTS set_discs (
     disc_key      TEXT PRIMARY KEY,         -- their own album key: the owner's data about them stays under it
@@ -267,7 +277,7 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         tidy(_conn)
         from server import podcasts
 
-        _conn.executescript(podcasts.PODCASTS_SCHEMA)
+        podcasts.setup(_conn)
         podcasts.tidy(_conn)
         _conn.commit()
         from server.metadata import INFO_SCHEMA

@@ -252,6 +252,8 @@ class _Batch:
         there = podcasts.said_later(c, who, line.get("podcast"), line.get("episode"), line.get("title"), line.get("published"))
         if there is None:
             raise _Refused("episode")
+        if played or position >= podcasts.HEARD:  # by hand or by ear: a line does not say which
+            podcasts.heard(c, who, line["podcast"], at)
         return podcasts.place_at(c, who, there, position, played, at), "", []
 
     # ── what it is called now ──

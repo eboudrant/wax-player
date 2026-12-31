@@ -1,0 +1,358 @@
+"""The waveform of a new episode before its first play (server/episodeahead.py): a pretend publisher, the real ffmpeg, an invented podcast."""
+
+import shutil
+import time
+import unittest
+from unittest import mock
+
+import test_episodewave
+import test_podcastrelay
+from test_podcastfeed import feed, item
+
+from server import backup, config, database, episodeahead, episodewave, outward, player, podcastrelay, podcasts, profiles
+
+DAYS = 86_400.0
+
+
+@unittest.skipUnless(shutil.which(config.FFMPEG), "needs ffmpeg")
+class Ahead(test_podcastrelay.Publisher):
+    def setUp(self):
+        super().setUp()
+        self.sound = test_episodewave.mp3()
+        self.uses, self.opens = False, []  # something plays; the episodes that play openly
+        for obj, name, value in (
+            (episodewave, "_job", None),
+            (episodewave, "_done", {}),
+            (episodewave, "_fetched", []),
+            (episodewave, "_seen", {}),
+            (episodewave, "PACE", 1e9),
+            (episodeahead, "_played_at", time.monotonic() - 3600),
+            (episodeahead, "_idle", lambda: True),
+            (episodeahead, "_others_work", lambda: False),
+            (player, "in_use", lambda: self.uses),
+            (player, "heard_openly", lambda number: number in self.opens),
+        ):
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.sql("UPDATE u.podcast_follows /* every profile */ SET since = since - 90 * 86400")
+        self.new(2)
+        self.listened(0)
+
+    def sql(self, sql, *args):
+        with database.lock():
+            database.conn().execute(sql, args)
+            database.conn().commit()
+
+    def new(self, *names, ago=2 * 3600.0):
+        """The feed has these now, seen so long ago. The last one's number."""
+        with database.lock():
+            podcasts._store(
+                database.conn(), 1, podcasts.podcastfeed.read(feed("".join(item(n) for n in {1, *names}))), mock.Mock(headers={}), time.time() - ago
+            )
+            database.conn().execute("UPDATE u.podcast_episodes SET published = 0, url = ?", (test_podcastrelay.URL,))
+            database.conn().execute("UPDATE u.podcast_episodes SET seen = ? WHERE id = 1", (time.time() - 80 * DAYS,))
+            database.conn().commit()
+        self.newest = podcasts.number(database.query("SELECT MAX(id) AS n FROM u.podcast_episodes")[0]["n"])
+        return self.newest
+
+    def listened(self, days, who="main"):
+        self.sql("DELETE FROM u.podcast_heard /* every profile */")
+        with database.lock():
+            podcasts.heard(database.conn(), who, 1, time.time() - days * DAYS)
+            database.conn().commit()
+
+    def rows(self, what="was"):
+        return [r[what] for r in database.query("SELECT * FROM podcast_ahead ORDER BY id")]
+
+    def forget_the_times(self, seconds=DAYS + 1):
+        self.sql("UPDATE podcast_ahead SET begun = begun - ?", seconds)
+
+    def fetched(self):
+        return len([r for r in self.ranges() if r is None])
+
+    # ── which ──
+
+    def test_a_new_one_is_ready_before_its_first_play(self):
+        self.assertTrue(episodeahead.step())
+        self.assertIsNotNone(episodewave.get(self.newest, mine=True))
+        self.assertIsNotNone(episodewave.levels(self.newest, mine=True))
+        self.assertEqual((self.rows(), self.rows("size")), (["ready"], [len(self.sound)]))
+        self.assertFalse(episodeahead.step(), "the one from before is no new one")
+        self.assertEqual(self.fetched(), 1)
+        self.assertEqual(list(episodewave.folder().glob("*")), [])
+
+    def test_forty_days(self):
+        self.listened(41)
+        self.assertFalse(episodeahead.step())
+        self.sql("DELETE FROM u.podcast_heard /* every profile */")
+        self.assertFalse(episodeahead.step(), "followed, and never listened to")
+        self.listened(39)
+        self.assertTrue(episodeahead.step())
+
+    def test_only_what_the_listener_follows_and_has_not_played(self):
+        self.sql("UPDATE u.podcast_follows /* every profile */ SET ended = ?", time.time())
+        self.assertFalse(episodeahead.step())
+        self.sql("UPDATE u.podcast_follows /* every profile */ SET ended = NULL")
+        podcasts.mark(self.newest, True)
+        self.assertFalse(episodeahead.step())
+        podcasts.mark(self.newest, False)
+        self.assertTrue(episodeahead.step())
+
+    def test_a_feed_that_suddenly_has_many(self):
+        self.new(*range(2, 30))
+        self.assertEqual(len(episodeahead.candidates(time.time())), episodeahead.NEWEST)
+        for _ in range(5):
+            episodeahead.step()
+        self.assertEqual(self.fetched(), 3)
+
+    def test_not_an_old_one_nor_in_the_first_minutes(self):
+        self.new(3, ago=200)
+        self.assertEqual(len(episodeahead.candidates(time.time())), 0, "nobody is at the publisher's door at once")
+        self.assertEqual(len(episodeahead.candidates(time.time() + 3700)), 1)
+        self.assertEqual(episodeahead.candidates(time.time() + 8 * DAYS), [])
+        self.sql("UPDATE u.podcast_episodes SET published = ?", int(time.time() - 100 * DAYS))
+        self.assertEqual(episodeahead.candidates(time.time() + 3700), [], "an old one under a new key")
+
+    # ── how much ──
+
+    def test_new_keys_each_hour(self):
+        for n in range(10, 20):
+            self.new(n)
+            episodeahead.step()
+        self.assertEqual(self.fetched(), episodeahead.A_DAY)
+
+    def test_files_that_always_fail_end_it_until_a_play(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404, b"")
+        for n in range(10, 20):
+            self.new(n)
+            episodeahead.step()
+            self.forget_the_times()
+        self.assertEqual(self.rows(), ["failed"] * episodeahead.IN_A_ROW)
+        episodeahead.played(self.newest)
+        self.server.answers["/walk1.mp3"] = self.publisher
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows()[-1], "ready")
+
+    def test_what_was_cut_off_here_is_not_held_against_it(self):
+        self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES (?, ?, ?, 0, 'cut')", "e", podcasts.outline_key(
+            database.query("SELECT feed FROM u.podcasts")[0]["feed"], ""), time.time() - 2 * DAYS)  # fmt: skip
+        for _ in range(3):
+            self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) SELECT episode, podcast, begun, 0, 'later' FROM podcast_ahead LIMIT 1")
+        self.assertTrue(episodeahead.step())
+
+    def test_something_goes_wrong_while_it_is_looked_after(self):
+        self.slowly(lambda: None)
+        with mock.patch.object(player, "in_use", side_effect=[False, OSError, False]), self.assertRaises(OSError):
+            episodeahead.step()
+        self.done()
+        self.assertIsNone(episodewave._job)
+        self.assertIsNone(episodewave.get(self.newest, mine=True))
+
+    def test_an_episode_is_tried_three_times_in_all(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404, b"")
+        for _ in range(6):
+            episodeahead.step()
+            self.forget_the_times()
+            episodeahead.played(podcasts.number(1))
+        self.assertEqual(len(self.rows()), episodeahead.TRIES)
+
+    def test_a_server_that_dies_in_the_middle(self):
+        class Dies(BaseException):
+            pass
+
+        for n in range(5):
+            with mock.patch.object(episodewave, "ahead", side_effect=Dies), mock.patch.object(episodeahead, "_write", self.dying(Dies)):
+                try:
+                    episodeahead.step()
+                except Dies:
+                    pass
+            self.assertEqual(self.rows("size"), [len(self.sound)] * min(n + 1, 3), "with its whole size")
+        self.assertEqual(self.rows(), [""] * 3)
+
+    def dying(self, how):
+        """What is written after the death is not written."""
+        real = episodeahead._write
+
+        def write(sql, args):
+            if "SET was" in sql:
+                raise how
+            return real(sql, args)
+
+        return write
+
+    def test_a_day_and_a_month_have_an_end(self):
+        for ago, size in ((0.5, episodeahead.DAY), *((n, episodeahead.MONTH // 20) for n in range(2, 22))):
+            self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES ('e', ?, ?, ?, 'ready')", str(ago), time.time() - ago * DAYS, size)
+            if ago == 0.5:
+                self.assertFalse(episodeahead.step())
+                self.sql("DELETE FROM podcast_ahead")
+        self.assertFalse(episodeahead.step())
+        self.assertEqual(self.server.asked, [])
+        self.sql("DELETE FROM podcast_ahead WHERE podcast = '2'")
+        with mock.patch.object(episodeahead, "MONTH", sum(self.rows("size")) + 100):
+            self.assertTrue(episodeahead.step())
+        self.assertEqual((self.rows()[-1], self.fetched()), ("later", 0), "too large for what is left")
+
+    def test_another_file_at_each_request(self):
+        self.assertTrue(episodeahead.step())
+        self.sql("UPDATE podcast_ahead SET episode = 'one before', begun = begun - 90000, was = 'unfit'")
+        self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) SELECT ?, podcast, begun, size, 'ready' FROM podcast_ahead",
+                 episodewave._key(self.newest))  # fmt: skip
+        podcastrelay._known[self.newest] = podcastrelay.File("a", "a", 7, "", "audio/mpeg", "v"), time.monotonic()
+        episodeahead.played(self.newest)
+        self.assertEqual(self.rows(), ["unfit", "unfit"])
+        self.new(5)
+        self.assertFalse(episodeahead.step(), "work for nothing")
+
+    # ── when ──
+
+    def test_only_when_all_is_quiet(self):
+        for obj, name, value in ((episodeahead, "_idle", lambda: False), (episodeahead, "_others_work", lambda: True), (config, "WAVEFORM", False),
+                                 (config, "METADATA_ONLINE", False), (episodeahead, "_played_at", time.monotonic() - 500),
+                                 (episodewave, "_job", mock.Mock()), (podcasts, "is_on", lambda: False)):  # fmt: skip
+            with self.subTest(name), mock.patch.object(obj, name, value):
+                self.assertFalse(episodeahead.step())
+        self.uses = True
+        self.assertFalse(episodeahead.step())
+        self.uses = False
+        self.assertFalse(episodeahead.step(), "it played a moment ago")
+        self.assertEqual((self.server.asked, self.rows()), ([], []))
+
+    def test_the_real_signs_of_work_can_be_asked(self):
+        mock.patch.stopall()
+        self.assertIsInstance(bool(backup.status()["running"]), bool)
+        with mock.patch.object(episodeahead.os, "getloadavg", return_value=(0, 1000, 0), create=True):
+            self.assertFalse(episodeahead._idle())
+        with mock.patch.object(episodeahead.os, "getloadavg", side_effect=AttributeError, create=True):
+            self.assertTrue(episodeahead._idle())
+
+    def slowly(self, meanwhile):
+        """`meanwhile` happens once the first bytes are here; the rest comes for some seconds."""
+
+        def publisher(h):
+            if h.headers.get("Range"):
+                return self.publisher(h)
+            h.send_response(200)
+            h.send_header("Content-Length", str(len(self.sound)))
+            h.end_headers()
+            part = len(self.sound) // 30 + 1
+            for i in range(30):
+                h.wfile.write(self.sound[i * part : (i + 1) * part])
+                h.wfile.flush()
+                if i == 2:
+                    meanwhile()
+                time.sleep(0.12)
+
+        self.server.answers["/walk1.mp3"] = publisher
+
+    def test_a_play_ends_it_at_once_and_need_not_wait(self):
+        self.slowly(lambda: setattr(self, "uses", True))
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows(), ["cut"])
+        self.assertLess(self.rows("size")[0], len(self.sound))
+        self.assertIsNone(episodewave.get(self.newest, mine=True))
+        self.server.answers["/walk1.mp3"] = self.publisher
+        episodewave.want(self.newest, "main")
+        self.done()
+        self.assertIsNotNone(episodewave.get(self.newest, mine=True))
+
+    def done(self):
+        until = time.monotonic() + 20
+        while episodewave._job and time.monotonic() < until:
+            time.sleep(0.02)
+
+    def test_the_very_one_goes_on_for_its_play(self):
+        def begins():
+            self.uses, self.opens = True, [self.newest]
+
+        self.slowly(begins)
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows(), ["ready"])
+        self.assertIsNotNone(episodewave.levels(self.newest, mine=True))
+        self.assertEqual(self.fetched(), 1)
+
+    def test_its_play_that_fails_waits_as_any(self):
+        def begins():
+            self.uses, self.opens = True, [self.newest]
+
+        self.sound = b"ID3\x04" + bytes(300_000)
+        self.slowly(begins)
+        self.assertTrue(episodeahead.step())
+        self.assertGreater(database.query("SELECT due FROM podcast_outlines")[0]["due"], time.time() + 80_000)
+
+    def test_in_private_it_ends(self):
+        self.slowly(lambda: setattr(self, "uses", True))  # not among those that play openly
+        episodeahead.step()
+        self.assertEqual(self.rows(), ["cut"])
+
+    def test_nobody_follows_any_more(self):
+        self.slowly(lambda: self.sql("UPDATE u.podcast_follows /* every profile */ SET ended = ?", time.time()))
+        episodeahead.step()
+        self.assertEqual(self.rows(), ["cut"])
+
+    def test_switched_off_in_the_middle(self):
+        self.slowly(lambda: player.switch_podcasts(False))
+        episodeahead.step()
+        self.assertEqual(self.rows(), ["cut"])
+
+    # ── at the publisher ──
+
+    def test_it_takes_nobodys_place(self):
+        taken = [outward.EPISODE.room.acquire(blocking=False) for _ in range(4)]
+        try:
+            with mock.patch.object(podcastrelay, "_make_room") as makes:
+                self.assertTrue(episodeahead.step())
+                makes.assert_not_called()
+        finally:
+            for _ in taken:
+                outward.EPISODE.room.release()
+        self.assertEqual((self.rows(), podcastrelay._missed), (["later"], {}))
+
+    def test_only_kinds_that_podcasts_are(self):
+        self.sound = test_episodewave.sound("-f", "flac")
+        self.assertTrue(episodeahead.step())
+        self.assertEqual((self.rows(), self.fetched()), (["failed"], 0))
+        self.assertEqual(podcastrelay._missed, {}, "a play is not told so")
+
+    def test_ffmpeg_has_an_end_to_its_memory(self):
+        command = episodewave._command(self.root / "x", "audio/mpeg")
+        self.assertEqual(command[command.index("-max_alloc") + 1], "100000000")
+        self.assertLess(command.index("-max_alloc"), command.index("-i"))
+
+    # ── what is kept of the listening ──
+
+    def test_the_day_is_all_that_is_kept(self):
+        self.sql("DELETE FROM u.podcast_heard /* every profile */")
+        podcasts.heard_now(self.newest, "main")
+        [row] = database.query("SELECT * FROM u.podcast_heard /* every profile */")
+        self.assertEqual(row, {"profile": "main", "podcast": 1, "day": podcasts.day(time.time())})
+        with database.lock():
+            podcasts.heard(database.conn(), "main", 1, time.time() - 9 * DAYS)  # told late
+            podcasts.heard(database.conn(), "main", 1, time.time() + 9 * DAYS)  # a clock that is wrong
+            podcasts.heard(database.conn(), "nobody", 1, time.time())  # who does not follow it
+            database.conn().commit()
+        self.assertEqual(database.query("SELECT * FROM u.podcast_heard /* every profile */"), [row])
+
+    def test_it_goes_with_the_follow(self):
+        self.sql("UPDATE u.podcast_follows /* every profile */ SET ended = ?", time.time() - 31 * DAYS)
+        with database.lock():
+            podcasts.tidy(database.conn())
+            database.conn().commit()
+        self.assertEqual(database.query("SELECT * FROM u.podcast_heard /* every profile */"), [])
+
+    def test_the_first_start_takes_the_days_from_the_places(self):
+        two = profiles.create("Another")["id"] if hasattr(profiles, "create") else None
+        self.sql("DROP TABLE u.podcast_heard")
+        at = time.time() - 5 * DAYS
+        for who, position, played in (("main", 29, 0), ("second", 31, 0), ("third", 0, 1)):
+            self.sql("INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES (?, 1, ?, ?, ?)", who, position, played, at)
+        with database.lock():
+            podcasts.setup(database.conn())
+            podcasts.setup(database.conn())
+        self.assertEqual([(r["profile"], r["day"]) for r in database.query("SELECT * FROM u.podcast_heard ORDER BY profile")],
+                         [("second", podcasts.day(at)), ("third", podcasts.day(at))], two)  # fmt: skip
+
+
+if __name__ == "__main__":
+    unittest.main()

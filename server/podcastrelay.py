@@ -88,10 +88,10 @@ def kind(head: bytes) -> str:
     return ""
 
 
-def _part(address: str, start: int, end: int | None = None, mark: str = "") -> tuple[outward.Answer, int, int, str]:
+def _part(address: str, start: int, end: int | None = None, mark: str = "", gently: bool = False) -> tuple[outward.Answer, int, int, str]:
     """(the answer, its last byte, the size of the whole, its version). An answer that is another part than was asked for is none."""
     asks = {"Range": f"bytes={start}-{'' if end is None else end}", "If-Range": mark or None}
-    answer = _with_room(lambda: outward.open(address, outward.EPISODE, asks))
+    answer = outward.open(address, outward.EPISODE, asks) if gently else _with_room(lambda: outward.open(address, outward.EPISODE, asks))
     try:
         said = re.fullmatch(r"bytes ([0-9]{1,12})-([0-9]{1,12})/([0-9]{1,12})", (answer.headers.get("Content-Range") or "").strip())
         first, last, size = map(int, said.groups()) if said else (-1, -1, 0)
@@ -127,8 +127,8 @@ def _take(answer: outward.Answer, least: int) -> bytes:
     return got
 
 
-def _look(number: int, address: str, before: File | None) -> File:
-    answer, last, size, mark = _part(address, 0, HEAD - 1)
+def _look(number: int, address: str, before: File | None, gently: bool = False) -> File:
+    answer, last, size, mark = _part(address, 0, HEAD - 1, gently=gently)
     with answer:
         head = _take(answer, last + 1)[: last + 1]
         what = kind(head)
@@ -140,8 +140,9 @@ def _look(number: int, address: str, before: File | None) -> File:
         return File(address, answer.at, size, mark, what, version)
 
 
-def file(number: int, address: str, anew: bool = False) -> File:
-    """What an episode's file is, asked of its publisher when it is not known. Failed: it cannot be played now."""
+def file(number: int, address: str, anew: bool = False, gently: bool = False) -> File:
+    """What an episode's file is, asked of its publisher when it is not known. Failed: it cannot be played now. `gently`: nobody plays it, so no
+    paused player gives its place for it, and a play is not told that it failed."""
     if not config.METADATA_ONLINE:
         raise Failed(502)
     now = time.monotonic()
@@ -154,10 +155,10 @@ def file(number: int, address: str, anew: bool = False) -> File:
         if missed == address and now < until:
             raise Failed(status)
     try:
-        f = _look(number, address, f)
+        f = _look(number, address, f, gently)
     except outward.Refused as e:
         status = {"busy": 503, "gone": 404}.get(e.why, 502)
-        if e.why != "busy":
+        if e.why != "busy" and not gently:
             with _lock:
                 for n in [n for n, m in _missed.items() if m[2] <= now]:
                     del _missed[n]

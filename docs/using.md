@@ -30,6 +30,7 @@ at home only.
 - While an episode plays, 30 seconds back and forward stand where previous and next are.
 - Each person follows their own podcasts. What you play while incognito keeps no place.
 - The first time somebody who follows the podcast plays an episode at home, its waveform comes after a while (not in private listening). For that Wax Player downloads the whole episode once more, and deletes it again.
+- A new episode of a podcast that somebody here listened to in the last 40 days gets its waveform before anybody plays it, while nothing else plays. The publisher counts that as a download.
 - Wax Player fetches the episodes from the publisher while they play, and keeps none of them. The publisher sees your home's internet address, as with any
   podcast app.
 
