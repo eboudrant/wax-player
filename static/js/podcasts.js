@@ -111,15 +111,22 @@ const Podcasts = (() => {
   const leftText = e => (e.duration ? `${fmtHours(left(e))} left` : 'Begun');
   const bar = e => `<span class="pod-bar" aria-hidden="true"><span style="width:${e.duration ? Math.min(100, (e.position / e.duration) * 100).toFixed(1) : 0}%"></span></span>`;
 
+  /** What a list with other things says of one: the name of its podcast (HTML), its date, what is left. Where it is too narrow, the name is cut, never the rest. */
+  const beside = (name, e, more = '') => {
+    const date = day(e.published), dot = there => (there ? ' · ' : '');
+    const rest = `${date ? dot(name) + esc(date) : ''}${more ? `<span class="pod-left">${dot(name || date)}${esc(more)}</span>` : ''}`;
+    return `<span class="pod-beside">${name ? `<span class="pod-from">${name}</span>` : ''}${rest ? `<span class="pod-when">${rest}</span>` : ''}</span>`;
+  };
+
   /** A row. Among the liked ones (`from`: the name of its podcast) it has its podcast's cover too, and always a heart. */
   function _lineHtml(e, from = '') {
     const long = e.duration ? fmtHours(e.duration) : '';
-    const says = from ? [from, begun(e) ? leftText(e) : long] : e.played ? ['Played', long] : begun(e) ? [leftText(e)] : [day(e.published), long];
+    const time = begun(e) ? leftText(e) : long;
     return `
       <div class="pod-line${from ? ' pod-liked' : ''}${e.played ? ' played' : ''}${isOn(e.id) ? ' current' : ''}" data-episode="${e.id}">
         ${from ? `<span class="pod-cover pod-line-cover" aria-hidden="true">${cover(e)}</span>` : ''}<div class="min-w-0">
           <p class="pod-title-row">${e.new ? '<span class="pod-dot" role="img" aria-label="New"></span>' : ''}<span ${rowKey(`${shownTitle(e)}${e.new ? ', new' : ''}`)} class="pod-title" title="${esc(e.title)}">${esc(shownTitle(e))}</span></p>
-          <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${esc(says.filter(Boolean).join(' · '))}${e.bookmarks ? `<span class="pod-marks" role="img" aria-label="${plural(e.bookmarks, 'bookmark')}"><i class="bi bi-bookmark-fill"></i>${e.bookmarks.toLocaleString()}</span>` : ''}</p>
+          <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${e.played ? '<span class="sr-only">Played, </span>' : ''}${beside(esc(from), e, time)}${e.bookmarks ? `<span class="pod-marks" role="img" aria-label="${plural(e.bookmarks, 'bookmark')}"><i class="bi bi-bookmark-fill"></i>${e.bookmarks.toLocaleString()}</span>` : ''}</p>
           ${begun(e) ? bar(e) : ''}
         </div>
         <span class="pod-end">${e.liked || from ? heartButton('episode', e.id, e.liked, 'text-lg') : ''}<button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></span>
@@ -209,7 +216,7 @@ const Podcasts = (() => {
           <button class="pod-cover pod-go-on-cover" data-on-click="Podcasts.open(${e.podcast})" aria-label="${esc(p.title || 'The podcast')}">${cover(p)}</button>
           <div class="min-w-0 flex-1">
             <p class="text-on-surface font-medium truncate" data-slide>${esc(shownTitle(e))}</p>
-            <p class="pod-says">${[p.title && link({ podcast: e.podcast, id: e.id, album: p.title }, !!p.id), esc(leftText(e))].filter(Boolean).join(' · ')}</p>
+            <p class="pod-says">${beside(p.title ? link({ podcast: e.podcast, id: e.id, album: p.title }, !!p.id) : '', e, leftText(e))}</p>
             ${bar(e)}
           </div>
           <button class="np-btn np-btn-main pod-play" data-on-click="Podcasts.play(${e.id})" aria-label="${plays(e.id) ? 'Pause' : 'Go on with'} ${esc(shownTitle(e))}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i></button>
@@ -772,7 +779,7 @@ const Podcasts = (() => {
   return {
     here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, isOne, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
     post: _post,
-    begun, leftText, bar, lineHtml: _lineHtml, goOnHtml: _goOnHtml,
+    begun, beside, leftText, bar, lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => shownTitle(_known(id)[0]),
   };
 })();

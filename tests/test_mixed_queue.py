@@ -201,6 +201,10 @@ class MixedTest(test_podcast_play.EpisodeTest):
         mine = self.pl.queue_view()["items"]
         self.assertEqual((mine[1]["position"], mine[1]["played"], mine[1]["by"]), (AT, False, "main"))
         self.assertNotIn("position", mine[0])
+        published = podcasts.episode(self.number)["published"]
+        self.assertGreater(published, 0)
+        self.assertEqual((mine[1]["published"], self.pl.queue_view()["items"][1]["published"]), (published, published), "a line says its day")
+        self.assertNotIn("published", mine[0])
         with profiles.use(other):
             theirs = self.pl.queue_view()["items"][1]
         self.assertFalse({"position", "played"} & set(theirs))

@@ -303,7 +303,7 @@ const Playlists = (() => {
     const gone = !canPlay(i), episode = isEpisode(i), title = episode ? titleBeside(i) : i.title, goesOn = episode && !gone && Podcasts.begun(i);
     const art = i.art_hash ? `<img src="/art/${esc(i.art_hash)}-300.jpg" alt="" loading="lazy" class="w-10 h-10 rounded object-cover">`
       : `<span class="w-10 h-10 rounded bg-surface flex items-center justify-center"><i class="bi ${episode ? 'bi-mic' : 'bi-vinyl'} text-outline-v"></i></span>`;
-    const sub = episode ? (gone ? (i.why === 'gone' ? 'Its podcast no longer has it' : Podcasts.off() ? 'Podcasts are turned off' : 'You no longer follow its podcast') : [Podcasts.link(i, true), goesOn && esc(Podcasts.leftText(i))].filter(Boolean).join(' · '))
+    const sub = episode ? (gone ? (i.why === 'gone' ? 'Its podcast no longer has it' : Podcasts.off() ? 'Podcasts are turned off' : 'You no longer follow its podcast') : Podcasts.beside(Podcasts.link(i, true), i, goesOn ? Podcasts.leftText(i) : ''))
       : gone ? 'Its file is gone' : [i.artist && artistLink(i.artist), albumLink(i, true)].filter(Boolean).join(' · ');
     return `
       <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="Play from here"`}>
