@@ -12,6 +12,7 @@ No new field and nothing new on disk. Two answers of the statistics have better 
 ## Changes
 - Tidy up: a copy whose discs are folders side by side: all of its tracks go to the trash. Before, only those of the first disc did.
 - Tidy up: albums whose names say different years, and that have other songs, are no longer offered as copies.
+- Tidy up: a title typed to confirm counts with straight and with curly quotes, as a phone types the curly ones.
 - A music folder that is away during a scan does not take its albums' covers along.
 - A large folder that was renamed: what is in a queue stays there.
 - An album whose tracks went while a scan was cut off leaves with the next one.

@@ -80,11 +80,19 @@ def status() -> dict:
     }
 
 
+_QUOTES = str.maketrans("\u2018\u2019\u02bc\u201c\u201d", "'''" + '""')  # a phone types curly ones where a title has straight ones, or the other way round
+
+
+def _plain(title: str) -> str:
+    """A title as it is compared with what somebody typed. The page does the same: `_plainTitle` in settings.js."""
+    return title.strip().translate(_QUOTES).casefold()
+
+
 def _check(headers, typed: str, expected: str, exact: bool = False) -> None:
-    """exact: the word typed as shown (DELETE, to delete for good); else the album title, in any case."""
+    """exact: the word typed as shown (DELETE, to delete for good); else the album title, in any case and with quotes of either kind."""
     if through_tunnel(headers):
         raise RemoveError("files can only be removed from the local network", 403)
-    same = (typed or "").strip() == expected if exact else (typed or "").strip().casefold() == expected.strip().casefold()
+    same = (typed or "").strip() == expected if exact else _plain(typed or "") == _plain(expected)
     if not same:
         raise RemoveError("the confirmation does not match", 400)
 
