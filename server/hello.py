@@ -59,7 +59,7 @@ def answer() -> dict:
         "version": config.VERSION,
         "can": [
             *CAN,
-            *(["podcasts", "episode_lines", "episode_likes", "bookmarks"] if podcasts.ready() else []),
+            *(["podcasts", "episode_lines", "episode_likes", "bookmarks", "episodes_in_lists"] if podcasts.ready() else []),
             *(["small_stream"] if streamed.ready() else []),
         ],
         "library": database.library_id(),

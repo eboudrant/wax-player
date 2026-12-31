@@ -4,6 +4,7 @@
    "id": "fake-playlist-0001",
    "name": "Sunday morning",
    "tracks": 8,
+   "episodes": 0,
    "duration": 1884,
    "covers": [
     "fake000000000000",
@@ -20,6 +21,7 @@
    "id": "fake-playlist-0002",
    "name": "For the train",
    "tracks": 3,
+   "episodes": 0,
    "duration": 663,
    "covers": [
     "fake000000000005",
@@ -34,6 +36,7 @@
    "id": "fake-playlist-0003",
    "name": "To listen to again",
    "tracks": 0,
+   "episodes": 0,
    "duration": 0,
    "covers": [],
    "created": 1795348800,

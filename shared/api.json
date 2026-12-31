@@ -4,6 +4,7 @@
     "AlbumPage": { "merged": "boolean" },
     "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] },
     "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string", "waveform": "boolean", "meters": "boolean", "meters_coming": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" },
+    "PlaylistItem": { "kind": "string", "podcast": "number?", "short_title": "string", "published": "number", "position": "number", "played": "boolean", "bookmarks": "number", "can_play": "boolean", "why": "string", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" },
     "QueueItem": { "kind": "string", "podcast": "number", "short_title": "string", "position": "number", "played": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" }
   },
   "types": {
@@ -201,14 +202,14 @@
     "LabelNamed": { "id": "string", "name": "string" },
     "Playlists": { "playlists": ["Playlist"], "deleted": "number" },
     "Playlist": {
-      "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "created": "number", "changed": "number", "deleted_at": "number?", "rev": "number"
+      "id": "string", "name": "string", "tracks": "number", "episodes": "number", "duration": "number", "covers": ["string"], "created": "number", "changed": "number", "deleted_at": "number?", "rev": "number"
     },
     "PlaylistDeleted": { "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "deleted_at": "number", "days_left": "number" },
     "PlaylistsDeleted": { "playlists": ["PlaylistDeleted"], "deleted": "number" },
     "PlaylistHas": { "id": "string", "name": "string", "tracks": "number", "covers": ["string"], "has": "boolean" },
     "PlaylistsWith": { "playlists": ["PlaylistHas"], "deleted": "number" },
     "PlaylistPage": {
-      "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "created": "number", "changed": "number", "deleted_at": "number?", "rev": "number",
+      "id": "string", "name": "string", "tracks": "number", "episodes": "number", "duration": "number", "covers": ["string"], "created": "number", "changed": "number", "deleted_at": "number?", "rev": "number",
       "items": ["PlaylistItem"]
     },
     "PlaylistItem": {

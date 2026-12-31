@@ -241,7 +241,7 @@
         const art = trackById.has(l.track) && albumNow(trackById.get(l.track).album_id).art_hash;
         if (art && !covers.includes(art) && covers.length < 4) covers.push(art);
       }
-      return { id: p.id, name: p.name, tracks: lines.length, duration: lines.reduce((n, l) => n + ((trackById.get(l.track) || l.was)?.duration || 0), 0), covers, created: p.created, changed: p.changed, deleted_at: p.deleted_at, rev: p.rev,
+      return { id: p.id, name: p.name, tracks: lines.length, episodes: 0, duration: lines.reduce((n, l) => n + ((trackById.get(l.track) || l.was)?.duration || 0), 0), covers, created: p.created, changed: p.changed, deleted_at: p.deleted_at, rev: p.rev,
         ...(p.deleted_at === null ? {} : { days_left: Math.max(0, Math.ceil((p.deleted_at - now()) / 86400 + PLAYLIST_DAYS)) }) };
     }
 

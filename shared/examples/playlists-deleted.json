@@ -4,6 +4,7 @@
    "id": "fake-playlist-0004",
    "name": "Old favourites",
    "tracks": 2,
+   "episodes": 0,
    "duration": 401,
    "covers": [
     "fake000000000007",
