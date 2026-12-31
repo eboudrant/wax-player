@@ -6,6 +6,7 @@
 let _backup = null;
 let _drivePoll = null;
 let _backupSummary = () => {};  // the line in the list of Settings, with the hour as it is now
+let _backupAgain = 0;  // while one is being made: looked at again
 let _backupAll = false;  // the whole list of backups shown, not only the last three
 const _BACKUPS_SHOWN = 3;
 
@@ -24,6 +25,8 @@ async function renderBackupSettings(saved = [], opened = false) {
     return;
   }
   const b = _backup, s = b.settings, st = b.status || {};
+  clearTimeout(_backupAgain);
+  if (st.running) _backupAgain = setTimeout(() => { if (box.offsetParent) renderBackupSettings(); }, 5000);
   const lan = b.local;
   const off = lan ? '' : 'disabled';
   const last = st.last_ok

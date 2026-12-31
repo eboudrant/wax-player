@@ -34,11 +34,15 @@ const AlbumSets = (() => {
 
   // ── the grouping step ──
 
+  let opening = 0;
+
   /** Open it for these albums: one (its likely set filled in), several selected, or a set to change.
    *  `then(albumId)`: after saving; without it the album's page opens. `alone`: this one album, whose discs are to be one. */
   async function open(ids, then = null, alone = false) {
+    const turn = ++opening;
     const r = await fetch(`/api/sets/draft?albums=${ids.join(',')}${alone ? '&alone=1' : ''}`).catch(() => null);
     const data = r ? await r.json().catch(() => ({})) : {};
+    if (turn !== opening) return;  // tapped again: the last one counts
     if (!r?.ok) {
       toast(data.error || 'Could not open the grouping step', 'error');
       return;

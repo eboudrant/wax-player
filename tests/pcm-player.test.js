@@ -19,13 +19,13 @@ function aiff(says, holds = says) {
 }
 
 function page(files) {
-  const p = { asked: [], held: {}, sources: [] };
+  const p = { asked: [], held: {}, sources: [], line: null };
   class Ctx {
     constructor() { this.state = 'running'; this.currentTime = 0; p.ctx = this; }
     createGain() { return { gain: { value: 1 }, connect() {} }; }
     createBuffer(c, n) { return { n, getChannelData: () => new Float32Array(n) }; }
     createBufferSource() {
-      const s = { connect() {}, stop() { s.stopped = true; }, start(at) { s.ends = at + s.buffer.n / RATE; p.sources.push(s); } };
+      const s = { connect() {}, stop() { s.stopped = true; }, start(at) { s.begins = at; s.ends = at + s.buffer.n / RATE; p.sources.push(s); } };
       return s;
     }
   }
@@ -38,7 +38,7 @@ function page(files) {
       const all = files[url];
       if (to < from || from >= all.length) return { ok: false, status: 416 };
       const part = all.subarray(from, to + 1);
-      return { ok: true, status: 206, arrayBuffer: async () => new Uint8Array(part).buffer, body: new Blob([part]).stream() };
+      return { ok: true, status: 206, arrayBuffer: async () => new Uint8Array(part).buffer, body: p.line ? p.line(part) : new Blob([part]).stream() };
     },
   };
   vm.runInNewContext(`${code};globalThis.P = PcmPlayer;`, box);
@@ -136,4 +136,31 @@ test('a seek to the very end is the end, not an error', async () => {
   await p.rest();
   assert.deepEqual([p.el.ended, p.el.error, p.heard.includes('error')], [true, null, false]);
   assert.ok(p.asked.every(([, from, to]) => to >= from));
+});
+
+test('the line stands still for longer than what is here: silence, and then the music goes on where it was', async () => {
+  const p = page({ a: aiff(12) });
+  let come;
+  const again = new Promise(r => { come = r; });
+  p.line = part => new ReadableStream({
+    async start(c) {
+      c.enqueue(new Uint8Array(part.subarray(0, 2 * RATE * 2)));
+      await again;
+      c.enqueue(new Uint8Array(part.subarray(2 * RATE * 2)));
+      c.close();
+    },
+  });
+  p.el.src = 'a';
+  await p.el.play();
+  await p.rest();
+  await p.until(1);
+  assert.equal(p.el.readyState, 4);
+  await p.until(7);
+  assert.deepEqual([p.el.currentTime, p.el.readyState, p.el.ended], [2, 2, false], 'it waits at 2 seconds');
+  come();
+  await p.rest();
+  const late = p.sources.slice(2).map(s => s.begins);
+  assert.ok(late.length > 4 && late.every((at, i) => at >= (i ? late[i - 1] + 0.999 : 7)), `one after the other: ${late}`);
+  await p.until(8.08);
+  assert.deepEqual([Math.round(p.el.currentTime), p.el.readyState], [3, 4]);
 });

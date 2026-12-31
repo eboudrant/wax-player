@@ -268,7 +268,7 @@ const DeviceTest = (() => {
       ${r.name_in_model ? `<p class="text-xs text-danger mt-2">The model carries the name you see for this device. If that name is personal, do not send the report.</p>` : ''}
       ${r.ask_firmware ? `
       <label class="flex flex-wrap items-center gap-3 mt-3 text-xs text-outline"><span>Firmware, if you know it (the maker's app says it)</span>
-        <input id="devicetest-firmware" maxlength="60" value="${esc(r.firmware)}" data-on-change="DeviceTest.report()"
+        <input id="devicetest-firmware" maxlength="60" value="${esc(r.firmware)}" data-on-input="DeviceTest.firmware()"
           class="w-40 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-1 px-2"></label>` : ''}
       <p class="text-xs text-outline mt-3">GitHub opens with the report filled in, and you press Create there. You need a GitHub account. The report is public, with your GitHub name.</p>
       <div class="flex flex-wrap justify-end gap-2 mt-6">
@@ -277,6 +277,20 @@ const DeviceTest = (() => {
       </div>`);
     AppModal.show(MODAL, { staticBackdrop: true });
   }
+
+  /** The report with the firmware that is being typed: only its text and the address, so nothing is drawn anew under a press on the button. */
+  function firmware() {
+    clearTimeout(typing);
+    typing = setTimeout(async () => {
+      const said = $('devicetest-firmware')?.value;
+      if (said === undefined) return;
+      const r = await _post('report', { firmware: said }).catch(() => null);
+      if (!r || $('devicetest-firmware')?.value !== said) return;  // typed on, or closed
+      $('devicetest-report').value = r.text;
+      $('devicetest-send').href = r.url;
+    }, 250);
+  }
+  let typing = 0;
 
   async function copy() {
     const el = $('devicetest-report');
@@ -451,7 +465,7 @@ const DeviceTest = (() => {
       </div>`;
   }
 
-  return { open, all: () => _intro(), start, wake, answer, stop, report, reported, copy, settingsHtml, verdictHtml, markHtml, askHtml, later };
+  return { open, all: () => _intro(), start, wake, answer, stop, report, reported, firmware, copy, settingsHtml, verdictHtml, markHtml, askHtml, later };
 })();
 
-Acts.of('DeviceTest', DeviceTest, 'all answer copy later open report reported start stop wake');
+Acts.of('DeviceTest', DeviceTest, 'all answer copy firmware later open report reported start stop wake');

@@ -51,8 +51,15 @@ class PcmPlayer extends EventTarget {
   get currentTime() {
     if (this.paused || this._t0 === undefined) return this._pos;
     const t = this._startPos + Math.max(0, PcmPlayer.ctx.currentTime - this._t0);
-    return Math.min(t, this.duration || t);
+    return Math.min(t, this._until, this.duration || t);
   }
+
+  /** As an <audio>'s: 4 while there is sound, less while it is waited for. */
+  get readyState() { return this._ready === 4 && !this.paused && this._waits() ? 2 : this._ready; }
+  set readyState(n) { this._ready = n; }
+
+  /** All that came has been heard, and there is more to come: the line is slow, or stands still. */
+  _waits() { return this._t0 !== undefined && this.currentTime >= this._until && this._until < this.duration; }
   set currentTime(t) {
     t = Math.max(0, Math.min(Number(t) || 0, (this.duration || 0)));
     if (this.paused) { this._pos = t; this.ended = false; return; }
@@ -202,9 +209,13 @@ class PcmPlayer extends EventTarget {
         this._t0 = t0;
         this.readyState = 4;
         this.dispatchEvent(new Event('playing'));
+      } else if (t0 + scheduled / f.rate < ctx.currentTime) {  // it comes late: a time that is over would make all the late sound start at once
+        t0 = ctx.currentTime + 0.08 - scheduled / f.rate;
+        this._t0 = t0;
       }
       src.start(t0 + scheduled / f.rate);
       scheduled += n;
+      this._until = this._startPos + scheduled / f.rate;
       this._sources.push(src);
       src.onended = () => {
         this._sources = this._sources.filter(s => s !== src);

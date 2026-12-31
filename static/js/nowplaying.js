@@ -485,7 +485,7 @@ const NowPlaying = (() => {
       e.preventDefault();
       seek.setPointerCapture(e.pointerId);
       seek.classList.add('dragging');
-      seekDrag = { pointerId: e.pointerId, pos: posAt(e) };
+      seekDrag = { pointerId: e.pointerId, pos: posAt(e), track: playerState.track.id };
       _showPosition(seekDrag.pos);
     });
     seek.addEventListener('pointermove', e => {
@@ -495,10 +495,10 @@ const NowPlaying = (() => {
     });
     const end = (e, commit) => {
       if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
-      const pos = seekDrag.pos;
+      const { pos, track } = seekDrag;
       seekDrag = null;
       seek.classList.remove('dragging');
-      if (commit) _seekCommand(pos);
+      if (commit && playerState?.track?.id === track) _seekCommand(pos);  // not in the next one, which began meanwhile
       _kick();
     };
     seek.addEventListener('pointerup', e => end(e, true));
@@ -1029,7 +1029,7 @@ const NowPlaying = (() => {
     }, true);
     // space plays and pauses, the arrows go to the previous and next track
     document.addEventListener('keydown', e => {
-      if (!open || AppModal.top() || e.target.closest?.('input, select, textarea, [role="slider"], #queue-drawer')) return;
+      if (!open || e.repeat || AppModal.top() || e.target.closest?.('input, select, textarea, [role="slider"], #queue-drawer')) return;
       if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); togglePlay(); }
     });
     if (window.ResizeObserver) {

@@ -95,6 +95,8 @@ function _renderAlbumBody(album, track = null) {
   const prev = _detailIndex > 0;
   const next = _detailIndex < _detailList.length - 1;
   const discs = _discCount(album);
+  const tag = document.querySelector(`#album-tags[data-album-id="${album.id}"] .tag-input`);  // the same album again: what is typed there stays
+  const typed = tag?.value, typing = !!tag && tag === document.activeElement;
 
   document.getElementById('detail-body').innerHTML = `
     <div class="flex items-center justify-between gap-3 mb-6">
@@ -151,6 +153,9 @@ ${_pathsHtml(album)}
         ${album.set || album.arriving || album.set_hint ? '' : `<button data-home class="set-link" data-on-click="AlbumSets.open([${album.id}])"><i class="bi bi-collection"></i> Group with other discs</button>`}
       </div>
     </div>`;
+  const field = typed || typing ? document.querySelector('#album-tags .tag-input') : null;
+  if (field) field.value = typed;
+  if (field && typing) field.focus({ preventScroll: true });
   if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
   TrackTitles.watch(document.getElementById('detail-body'));
 }
@@ -404,25 +409,30 @@ function _tagChosen(e) {
 /** The field for a new tag: Enter, or one that is picked. */
 function typedTag(album, input, e) {
   if (e.type === 'keydown' ? e.key !== 'Enter' || !input.value.trim() : !_tagChosen(e)) return;
-  addAlbumTag(album, input.value);
+  const text = input.value;
   input.value = '';
+  addAlbumTag(album, text).then(saved => {
+    if (saved) return;
+    const field = document.querySelector(`#album-tags[data-album-id="${album}"] .tag-input`);
+    if (field && !field.value) field.value = text;  // not typed again
+  });
 }
 
 let _currentAlbum = null;
 
 let _tagsSaving = Promise.resolve();  // one change after the other: each is made to the tags that the one before left
 
-/** `change` makes the album's new tags from those it has. The answer may come when another album is on the page. */
+/** `change` makes the album's new tags from those it has. Tells whether they were saved. The answer may come when another album is on the page. */
 function _changeAlbumTags(albumId, change) {
   const album = _currentAlbum;
-  if (album?.id !== albumId) return;
-  _tagsSaving = _tagsSaving.then(async () => {
+  if (album?.id !== albumId) return Promise.resolve(true);
+  return _tagsSaving = _tagsSaving.then(async () => {
     let tags;
     try {
-      ({ tags } = await apiPost(`/api/albums/${albumId}/tags`, { tags: change(album.tags) }));
+      ({ tags } = await apiPost(`/api/albums/${albumId}/tags`, { tags: change(album.tags) }, LIKE_PATIENCE));
     } catch (e) {
       toast('Could not save the tags', 'error');
-      return;
+      return false;
     }
     album.tags = tags;
     const a = albums.find(x => x.id === albumId);
@@ -432,6 +442,7 @@ function _changeAlbumTags(albumId, change) {
       _drawAlbumTags();
     }
     loadTags();
+    return true;
   });
 }
 
@@ -449,7 +460,7 @@ function _drawAlbumTags() {
 }
 
 function addAlbumTag(albumId, tag) {
-  _changeAlbumTags(albumId, tags => [...tags, tag.trim()]);
+  return _changeAlbumTags(albumId, tags => [...tags, tag.trim()]);
 }
 
 function removeAlbumTag(albumId, tag) {

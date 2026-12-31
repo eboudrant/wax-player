@@ -284,13 +284,15 @@ function showPlayModes(s) {
 
 function cycleRepeat() {
   const mode = REPEAT_NEXT[playerState?.repeat || 'off'];
-  showPlayModes({ ...playerState, repeat: mode });  // at once; the device's answer confirms it
+  if (playerState) playerState.repeat = mode;  // at once, also for the next tap; the device's answer confirms it
+  showPlayModes(playerState);
   playerCommand('repeat', { mode });
 }
 
 function toggleShuffle() {
   const on = !playerState?.shuffle;
-  showPlayModes({ ...playerState, shuffle: on });
+  if (playerState) playerState.shuffle = on;
+  showPlayModes(playerState);
   _inQueueTurn(async () => {
     await playerCommand('shuffle', { on }, QUEUE_PATIENCE);
     _queueVersion = -1;  // dealt anew
@@ -428,13 +430,14 @@ function _showPosition(pos, dur) {
 function _seekCommand(position) {
   _optimistic({ pos: position });
   _seeking = true;
-  playerCommand('seek', { position: Math.round(position) }).finally(() => { _seeking = false; });
+  playerCommand('seek', { position: Math.round(position) })
+    .finally(() => { _seeking = document.getElementById('np-seek').classList.contains('dragging'); });  // a finger may hold it again
 }
 
 function initSeekBar() {
   const seek = document.getElementById('np-seek');
   if (!seek) return;
-  let drag = null;  // { pointerId, pos }
+  let drag = null;  // { pointerId, pos, track }
   const duration = () => playerState?.track?.duration || 0;
   attachSeekTip(seek, duration);
   const posAt = e => {
@@ -449,9 +452,9 @@ function initSeekBar() {
   const end = (e, commit) => {
     if (!drag || e.pointerId !== drag.pointerId) return;
     seek.classList.remove('dragging');
-    const pos = drag.pos;
+    const { pos, track } = drag;
     drag = null;
-    if (commit) _seekCommand(pos);
+    if (commit && playerState?.track?.id === track) _seekCommand(pos);  // not in the next one, which began meanwhile
     else _seeking = false;
   };
   seek.addEventListener('pointerdown', e => {
@@ -460,7 +463,7 @@ function initSeekBar() {
     seek.setPointerCapture(e.pointerId);
     seek.classList.add('dragging');
     _seeking = true;  // polling must not move the thumb under the pointer
-    drag = { pointerId: e.pointerId, pos: 0 };
+    drag = { pointerId: e.pointerId, pos: 0, track: playerState.track.id };
     preview(posAt(e));
   });
   seek.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.pointerId) preview(posAt(e)); });
@@ -717,7 +720,11 @@ function _applyState(s, sent) {
   CoverColors.update(t);
   Podcasts.onState(s);
   if (typeof NowPlaying !== 'undefined') NowPlaying.update(s);
-  if (!visible) return;
+  if (!visible) {
+    _markCurrentTrack();
+    if (queueIsOpen() && drawerTab === 'album') loadDrawerAlbum();
+    return;
+  }
 
   const art = document.getElementById('np-art');
   const now = !t && s.external ? s.now : null;  // the device's own playback (radio, Spotify...), when it tells
@@ -910,12 +917,14 @@ function _queueRowHtml(it, total, current = -1) {
 
 /** `opened`: the list is looked at anew, from what plays. Else it stays where it was scrolled to. */
 async function _loadQueue(force = false, opened = false) {
+  const zone = WaxZone.get();
   let q;
   try {
     q = await apiGet('/api/player/queue', POLL_PATIENCE);
   } catch (e) {
     return false;  // the list stays; the next state that tells of a change asks again
   }
+  if (WaxZone.get() !== zone) return false;  // of the device before: the one chosen since is asked too
   if (!force && q.version === _queueVersion) return true;
   _queueVersion = q.version;
   _queueShown = q;
