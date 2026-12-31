@@ -94,7 +94,8 @@ class FilesTest(unittest.TestCase):
         self.assertTrue(files)
         for f in files:
             self.assertEqual(releasenotes.problems(f.stem, f.read_text()), [], f.name)
-        self.assertEqual(len(releasenotes.with_the_code()), len(files))
+        newest = sorted((f.stem for f in files), key=releasenotes._order, reverse=True)[: releasenotes.MAX_RELEASES]  # those before are on GitHub
+        self.assertEqual([r["version"] for r in releasenotes.with_the_code()], newest)
 
     def test_the_version_to_release_has_its_notes(self):
         version = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"]
