@@ -37,6 +37,7 @@ MOST_GUESTS = 10
 MOST_WAITING = 10  # songs of one guest
 LONGEST_NAME = 20
 MOST_MARKS = 2  # on one letter: more of them would stand over the lines around it
+COLORS = ("straw", "sky", "rose", "leaf", "lilac", "coral", "mint", "sand")  # of the guests, as profiles.COLORS; the host has none of them
 LOOK = 5.0  # seconds between two looks
 LOST = 60  # seconds that a queue may take to another device
 BLANK = "\u115f\u1160\u2800\u3164\uffa0"  # letters and signs that show nothing
@@ -69,6 +70,7 @@ class Guest:
     number: int
     name: str
     mark: str  # the hash of their pass
+    color: str = COLORS[0]
     added: int = 0
 
 
@@ -111,9 +113,14 @@ def ready() -> bool:
 
 
 def public() -> dict:
-    """For Settings."""
+    """For Settings. `built`: False, and the page does not name it at all."""
     off = why_not()
-    return {"on": is_on() and not off, "off": off}
+    return {"on": is_on() and not off, "off": off, "built": BUILT}
+
+
+def for_page() -> str:
+    """For the page's look at the server, at home: "" there can be none, "can", or "runs"."""
+    return "" if not ready() else "runs" if runs() else "can"
 
 
 def turn_on(on: bool) -> dict:
@@ -365,7 +372,8 @@ def state() -> dict:
             "may_skip": j.may_skip,
             "player": {"udn": device.udn, "name": device.name} if device else None,
             "guests": [
-                {"number": g.number, "name": g.name, "letter": letter(g.name), "added": g.added, "waiting": waiting.get(g.number, 0)} for g in j.guests.values()
+                {"number": g.number, "name": g.name, "letter": letter(g.name), "color": g.color, "added": g.added, "waiting": waiting.get(g.number, 0)}
+                for g in j.guests.values()
             ],
         }
 
@@ -404,7 +412,9 @@ def join(code, name, secret="") -> tuple[str, int]:
                     raise Refused("full")
                 _numbers += 1
                 number, secret = _numbers, secrets.token_urlsafe(32)
-                j.guests[number] = Guest(number, name, _hash(secret))
+                taken = {g.color for g in j.guests.values()}
+                color = next((c for c in COLORS if c not in taken), COLORS[number % len(COLORS)])
+                j.guests[number] = Guest(number, name, _hash(secret), color)
         for pl in _players(j):
             pl.joins(number)
     return secret, number

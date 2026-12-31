@@ -766,6 +766,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "admin": admins.public(self.headers, self._outside()),  # whether there is a PIN, and what may be changed from here
             "theme": appearance.theme(),  # the profile's theme (static/wax-design/theme.js applies it)
             "meters": appearance.meters(),  # the look of its meters, when it has two (static/js/meter-faces.js)
+            **({} if self._outside() else {"jam": jam.for_page()}),  # home only: whether there can be one, and whether one runs
             "podcasts": podcasts.ready(),  # turned on in Settings > Experimental: the page shows its tab
             "cover_colors": appearance.cover_colors(),  # how much of the cover's colour the player takes (static/js/cover-colors.js)
         }

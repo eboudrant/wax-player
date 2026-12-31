@@ -3110,6 +3110,123 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     }
   });
 
+  const FRIENDS = [
+    { number: 1, name: 'Lea', letter: 'L', color: 'straw', added: 2, waiting: 1 }, { number: 2, name: 'Tom', letter: 'T', color: 'sky', added: 2, waiting: 1 },
+    { number: 3, name: 'Mia', letter: 'M', color: 'rose', added: 0, waiting: 0 },
+  ];
+  const TURNS = q => ({ ...q, items: q.items.map((it, i) => ({ ...it, ...({ 2: { guest: 1 }, 3: { guest: 2 }, 5: { guest: 1 } }[i] || {}) })) });
+  const RUNS = { running: true, address: `https://music.example.com/jam#${'Zx9_'.repeat(10)}abc`, code_seconds: 840, guests: FRIENDS };
+
+  test('a jam: one tap on the friends in Up next, and the code is there', async ({ page }) => {
+    await openLibrary(page, { jam: true });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    const start = page.getByRole('button', { name: 'Start a jam' });
+    await expect(start).toBeVisible();
+    await expect(page.locator('#jam-line')).toBeHidden();
+    await expect(page).toHaveScreenshot('jam-start.png');
+    await start.click();
+    await expect(page.locator('#jam-modal h3')).toHaveText('Your jam');
+    await expect(page.locator('#jam-code svg')).toBeVisible();
+    await expect(page.locator('#jam-minutes')).toHaveText('New guests for 14 more minutes');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#jam-line')).toContainText('only you');
+    await expect(start).toBeHidden();
+  });
+
+  test('the head of Up next has room for its tabs and the friends, in every theme and on a small phone', async ({ page }) => {
+    if (!isDesktop(page)) await page.setViewportSize({ width: 320, height: 640 });
+    await openLibrary(page, { jam: true });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await expect(page.locator('#jam-start')).toBeVisible();
+    for (const theme of await page.evaluate(() => WaxDesign.themes.map(t => t.id))) {
+      await page.evaluate(t => WaxDesign.apply(t), theme);
+      await page.evaluate(() => document.fonts.ready);
+      const [tabs, start, close, drawer] = await page.evaluate(() => ['#drawer-tab-queue', '#jam-start', '.drawer-head .detail-overlay-btn', '#queue-drawer'].map(s => document.querySelector(s)).map(e => e.getBoundingClientRect()));
+      expect(tabs.right, theme).toBeLessThanOrEqual(start.left);
+      expect(start.right, theme).toBeLessThanOrEqual(close.left);
+      expect(close.right, theme).toBeLessThanOrEqual(drawer.right);
+    }
+  });
+
+  test('a jam runs: who is in it, whose song each one is, and only the songs of the house move', async ({ page }) => {
+    await openLibrary(page, { jam: RUNS, queue: TURNS });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await expect(page.locator('#jam-line')).toContainText('Jam · 4 people');
+    const rows = page.locator('#queue-list .queue-row');
+    await expect(rows.nth(1).locator('.person')).toHaveText('L');
+    await expect(rows.nth(1)).toContainText('Added by Lea');
+    await expect(rows.nth(1).getByTitle('Move up')).toHaveCount(0);
+    await expect(rows.nth(1).getByTitle('Remove')).toHaveCount(1);
+    await expect(rows.nth(3).locator('.person')).toHaveText('S');
+    await expect(rows.nth(3).getByTitle('Move up')).toBeDisabled();  // the first that waits of the house
+    await expect(rows.nth(3).getByTitle('Move down')).toBeEnabled();
+    await expect(page).toHaveScreenshot('jam-up-next.png');
+  });
+
+  test('your jam: the window, a new name, somebody removed, the end', async ({ page }) => {
+    await openLibrary(page, { jam: RUNS, queue: TURNS });
+    const said = [];
+    page.on('dialog', d => { said.push(d.message()); d.accept(); });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await page.locator('#jam-line').click();
+    await expect(page.locator('#jam-people li')).toHaveCount(4);
+    await expect(page).toHaveScreenshot('jam-window.png');
+    await page.locator('#jam-modal .jam-end').scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot('jam-window-end.png');
+    await page.getByRole('button', { name: 'Change the name' }).click();
+    await page.locator('#jam-name').fill('Kim');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#jam-called')).toContainText("Friends see: Kim's jam");
+    await page.getByRole('button', { name: 'Change the name' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#jam-called')).toContainText("Friends see: Kim's jam");
+    await page.getByRole('button', { name: 'Remove Lea' }).click();
+    await expect(page.locator('#jam-people li')).toHaveCount(3);
+    await expect(page.locator('#jam-code svg')).toHaveCount(0);
+    await expect(page.locator('#jam-minutes')).toHaveText('Nobody new comes in now. Who is in stays in.');
+    await page.getByRole('button', { name: 'Show a new code' }).click();
+    await expect(page.locator('#jam-code svg')).toBeVisible();
+    await page.getByRole('button', { name: 'End the jam' }).click();
+    await expect(page.locator('#jam-modal')).toBeHidden();
+    await expect(page.locator('#jam-line')).toBeHidden();
+    expect(said.map(x => x.split('?')[0])).toEqual(['Remove Lea', 'End the jam']);
+  });
+
+  test('a name in a jam is text, and turns nothing around it', async ({ page }) => {
+    const odd = [{ ...FRIENDS[0], name: '<img src=x>\u05d0\u05d1', letter: '<' }, { ...FRIENDS[1], name: '\ufdfd'.repeat(20), letter: '\ufdfd' }];
+    await openLibrary(page, { jam: { ...RUNS, name: '"><b>x', guests: odd }, queue: TURNS });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await page.locator('#jam-line').click();
+    await expect(page.locator('#jam-people li')).toHaveCount(3);
+    await expect(page.locator('#jam-people img, #jam-called b, #queue-list .person img')).toHaveCount(0);
+    expect(await page.locator('#jam-people li').evaluateAll(l => l.every(e => e.scrollWidth <= e.clientWidth + 1))).toBe(true);
+  });
+
+  test('a jam on another device is said here too, and without the switch there is nothing of it', async ({ page }) => {
+    await openLibrary(page, { jam: { ...RUNS, player: { udn: 'uuid:other', name: 'Kitchen' } }, queue: TURNS });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await expect(page.locator('#jam-line')).toContainText('Jam on Kitchen · 4 people');
+    await expect(page.locator('#queue-list .person')).toHaveCount(0);
+    const other = await page.context().newPage(), asked = [];
+    other.on('request', r => { if (r.url().includes('/api/jam')) asked.push(r.url()); });
+    await openLibrary(other);
+    await other.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await expect(other.locator('.queue-row').first()).toBeVisible();
+    await expect(other.locator('#jam-line, #jam-start')).toHaveCount(2);
+    await expect(other.locator('#jam-start')).toBeHidden();
+    expect(asked).toEqual([]);
+    await other.goto('/#settings/experimental');
+    await expect(other.locator('#settings-small-stream')).toBeVisible();
+    await expect(other.locator('#settings-jam')).toBeHidden();
+    await other.close();
+  });
+
+  test('Settings: a jam with friends needs Wax Everywhere', async ({ page }) => {
+    await mockApi(page, { jamOff: 'Needs Wax Everywhere' });
+    await page.goto('/#settings/experimental');
+    await expect(page.locator('#settings-jam')).toContainText('Needs Wax Everywhere');
+  });
+
   test('Up next: the length of a track is whole, whatever its names', async ({ page }) => {
     await openLibrary(page);
     await page.evaluate(() => openQueue());

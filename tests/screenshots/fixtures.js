@@ -67,7 +67,23 @@ function allLabels(albums) {
   return Object.values(by).map(l => ({ ...l, count: l.albums.length }));
 }
 
+/** A jam at home (server/jam.py): opts.jam true, or what differs from none running. Kept: what was asked of it, in `asked`. */
+function jamApi(over) {
+  const s = {
+    running: false, name: 'Sam', letter: 'S', address: '', code_seconds: 0, seconds: 21600, may_skip: false, player: { udn: RENDERERS.renderers[0].udn, name: RENDERERS.renderers[0].name }, guests: [],
+    ...(over === true ? {} : over),
+  };
+  const code = () => Object.assign(s, { address: `https://music.example.com/jam#${'Zx9_'.repeat(10)}abc`, code_seconds: 840 });
+  const does = {
+    start: () => { s.running = true; code(); }, code, close: () => { s.address = ''; }, end: () => { s.running = false; s.guests = []; },
+    name: b => { s.name = b.name; s.letter = b.name[0].toUpperCase(); }, skip: b => { s.may_skip = b.on; },
+    away: b => { s.guests = s.guests.filter(g => g.number !== b.guest); s.address = ''; },
+  };
+  return { state: s, status: () => (s.running ? 'runs' : 'can'), answer: (what, body) => { does[what]?.(body); return s; } };
+}
+
 async function mockApi(page, opts = {}) {
+  const jam = opts.jam ? jamApi(opts.jam) : null;
   // the title that plays slides once on a touch screen, in every picture with the bar: only for the test about it (opts.slides)
   if (!opts.slides) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { if (typeof Marquee !== 'undefined') Marquee.playing = () => {}; }));
   await page.clock.setFixedTime(new Date(NOW * 1000));
@@ -94,10 +110,12 @@ async function mockApi(page, opts = {}) {
     if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
     if (m) return json(route, { ...albumDetail(Number(m[1])), labels: opts.labels ? labelsOf(Number(m[1])) : [] });
     if (p === '/api/labels') return json(route, opts.labels ? opts.labels === true ? allLabels(albums) : opts.labels : []);
-    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters, cover_colors: coverColors });
+    if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', jam: jam?.status() || '', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters, cover_colors: coverColors });
     if (p === '/api/profiles') return json(route, peopleAnswer(opts.people));
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), zone: '', track: null, renderer: null, queue_length: 0 } : player(opts.player));
-    if (p === '/api/player/queue') return json(route, queue());
+    if (p === '/api/player/queue') return json(route, opts.queue ? opts.queue(queue()) : queue());
+    if (jam && (p === '/api/jam' || p.startsWith('/api/jam/'))) return json(route, jam.answer(p.split('/')[3], route.request().postDataJSON()));
+    if (p === '/api/settings/jam') return json(route, { on: !!(route.request().postDataJSON()?.on ?? jam), off: opts.jamOff || '', built: !!(jam || opts.jamOff) });
     if (p === '/api/player/art') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg('fake000000000007') });
     if (p === '/api/renderers') return json(route, RENDERERS);
     if (p === '/api/playing') return json(route, { queue_auto: false, known: true, devices: [], ...opts.playing });

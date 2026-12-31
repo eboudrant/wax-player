@@ -1743,6 +1743,7 @@
         if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: [], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
         if (path === '/api/settings/podcasts') return ok({ on: !!s.podcastsOn, off: '' });
+        if (path === '/api/settings/jam') return ok({ on: false, off: 'This is not ready yet.', built: false });  // server/jam.py BUILT
         if (path === '/api/settings/small_stream') return ok({ on: !!s.smallStream, off: '' });
         if (path === '/api/profiles') return ok(profilesAnswer());
         if (path === '/api/setup') return ok({ needed: false, folders: D.LIBRARIES.folders, metadata_online: true, metadata_online_locked: false, version: 'demo' });
