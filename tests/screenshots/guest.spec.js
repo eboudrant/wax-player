@@ -6,6 +6,16 @@ const { test, expect } = require('@playwright/test');
 
 const GUEST = path.join(__dirname, '../../static/guest'), CODE = 'a'.repeat(43);
 const file = name => fs.readFileSync(path.join(GUEST, name), 'utf8');
+/** The colours that the entrance writes into the style (`_colors` in server/door.py): without them no rule that has one counts. */
+function colors() {
+  const design = path.join(GUEST, '../wax-design'), said = {};
+  const read = css => { for (const [, name, value] of css.matchAll(/(--wx-[\w-]+):\s*([^;]+);/g)) said[name] = value; };
+  read(fs.readFileSync(path.join(design, 'tokens.css'), 'utf8'));
+  read(fs.readFileSync(path.join(design, 'themes/black-hifi.css'), 'utf8').split('}')[0]);
+  const value = v => (v.startsWith('var(') ? value(said[v.slice(4, -1)]) : v);
+  const used = new Set([...file('page.css').matchAll(/var\(--([\w-]+)/g)].map(m => m[1]).filter(n => said[`--wx-${n}`]));
+  return `html { ${[...used].map(n => `--${n}: ${value(said[`--wx-${n}`])};`).join(' ')} }`;
+}
 const line = (item, by, title, artist = 'Velda Marrow') => ({ item, by, title, artist, cover: '' });
 const refused = (status, why, error) => ({ status, json: { why, error } });
 
@@ -31,7 +41,7 @@ async function jam(page, { inside = false } = {}) {
   await page.route('**/jam', r => r.fulfill({ contentType: 'text/html', body: file('page.html') }));
   await page.route('**/jam/**', async r => {
     const url = new URL(r.request().url()), what = url.pathname.replace('/jam/', '');
-    if (what.startsWith('page.')) return r.fulfill({ contentType: what.endsWith('js') ? 'text/javascript' : 'text/css', body: file(what) });
+    if (what.startsWith('page.')) return r.fulfill({ contentType: what.endsWith('js') ? 'text/javascript' : 'text/css', body: file(what).replace('/*colors*/', colors) });
     if (what.startsWith('font/')) return r.abort();
     if (!s.line) return r.abort();
     const body = r.request().postDataJSON();
