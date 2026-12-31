@@ -1028,12 +1028,11 @@ class Player:
     def _ask_first(self, pos: int, at: float | None) -> dict:
         """(lock held) The episode there is on from now, as a track is that the device still loads: what played before it stops, and what is
         pressed is about this one. It starts when its publisher has answered, which no lock waits for."""
-        if self.transport not in ("STOPPED", "NO_MEDIA_PRESENT"):
-            try:
-                self._dev().call(AVT, "Stop", InstanceID=0)
-            except UpnpError as e:
-                if not (e.code or e.status):
-                    raise  # it does not answer; one that says no plays another source, which ends when the episode starts
+        try:  # also one that was last seen stopped: it may have been started since
+            self._dev().call(AVT, "Stop", InstanceID=0)
+        except UpnpError as e:
+            if not (e.code or e.status):
+                raise  # it does not answer; one that says no plays another source, which ends when the episode starts
         self.lev.cancel()
         self.lev.nothing_to_level()
         self.clock.reset()
