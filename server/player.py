@@ -2174,7 +2174,7 @@ class Player:
         """`entry`: only while that one is on. `by_itself`: nobody asked for this place just now."""
         dev = self._dev()
         with self.lock:
-            index = self.index
+            index, started, told = self.index, self._started, self._told  # another track may begin while the device answers
             if entry and not (0 <= index < len(self.queue) and self.queue[index] is entry):
                 return
             if self._asking:
@@ -2199,7 +2199,7 @@ class Player:
         with self.lock:
             self.lev.cancel()  # the album no longer ends when it was going to: timed again once the position is known
             self._hold_seek(float(position), index, sent)
-            self._sought = Sought(time.time(), float(position), self._started, self._told)
+            self._sought = Sought(time.time(), float(position), started, told)
             self._led_at = time.time()
             if not by_itself:
                 self._leads_to = 0.0  # wanted there: this is its place

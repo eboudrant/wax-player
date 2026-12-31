@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────
 //  PODCASTS (server/podcasts.py): each person's own. The Library's Podcasts tab, a podcast's page (#podcast/<id>), "Add a podcast" from a
-//  link, and what an episode is while it plays: 30 seconds back and forward instead of previous and next (body.plays-episode, styles.css),
+//  link, and what an episode is while it plays: 10 seconds back and forward (jumps.js) instead of previous and next (body.plays-episode, styles.css),
 //  the time that is left, its notes instead of an album. Titles and notes are a stranger's words: always through esc().
 //  Outside no podcast can be added: that makes the server go to an address (server/door.py).
 // ─────────────────────────────────────────────────────────────────
@@ -40,7 +40,6 @@ const Podcasts = (() => {
   const PATIENCE = 60000;    // ms: a publisher may be slow
   const PAUSE = 700;         // ms without a key: the link is finished
   const ICON = 'bi-mic';
-  const JUMP = 30;           // seconds
 
   let on = null;        // whether there are podcasts here (Settings > Experimental); null: the server has not said yet
   let changes = 0;      // how often it was changed in this page: a status asked before that is out of date
@@ -134,6 +133,7 @@ const Podcasts = (() => {
         { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueTracks([e.id], 'end') },
         ...Playlists.forAdding(() => Playlists.addEpisode(e, e.podcast_title || page?.title || '')),
       ]),
+      ...(currentView !== 'podcast' && follows(e.podcast) ? [{ name: 'Go to the podcast', icon: ICON, run: () => open(e.podcast, e.id) }] : []),
       { name: e.liked ? 'Liked' : 'Like', icon: e.liked ? 'bi-heart-fill' : 'bi-heart', run: () => _like(e) },
       ...(begun(e) || e.played ? [{ name: 'Play from the start', icon: 'bi-skip-backward', run: () => play(e.id, true) }] : []),
       { name: e.played ? 'Mark as not played' : 'Mark as played', icon: e.played ? 'bi-circle' : 'bi-check-lg', run: () => mark(e, !e.played) },
@@ -187,13 +187,6 @@ const Podcasts = (() => {
     return items;
   }
 
-  /** From where the device is: quick presses add up on the server. */
-  function jump(by) {
-    if (!isEpisode(playerState?.track)) return;
-    _optimistic({ pos: Math.max(0, Math.min(playerState.track.duration || Infinity, _expected() + by)) });
-    playerCommand('jump', { seconds: by });
-  }
-
   // ── the tab ──────────────────────────────────────────────
 
   const _onTab = () => browseMode === 'podcasts' && currentView === 'library';
@@ -216,7 +209,7 @@ const Podcasts = (() => {
           <button class="pod-cover pod-go-on-cover" data-on-click="Podcasts.open(${e.podcast})" aria-label="${esc(p.title || 'The podcast')}">${cover(p)}</button>
           <div class="min-w-0 flex-1">
             <p class="text-on-surface font-medium truncate" data-slide>${esc(shownTitle(e))}</p>
-            <p class="pod-says">${esc([p.title, leftText(e)].filter(Boolean).join(' · '))}</p>
+            <p class="pod-says">${[p.title && link({ podcast: e.podcast, id: e.id, album: p.title }, !!p.id), esc(leftText(e))].filter(Boolean).join(' · ')}</p>
             ${bar(e)}
           </div>
           <button class="np-btn np-btn-main pod-play" data-on-click="Podcasts.play(${e.id})" aria-label="${plays(e.id) ? 'Pause' : 'Go on with'} ${esc(shownTitle(e))}"><i class="bi ${plays(e.id) ? 'bi-pause-fill' : 'bi-play-fill'} text-2xl"></i></button>
@@ -334,8 +327,11 @@ const Podcasts = (() => {
 
   // ── its page ─────────────────────────────────────────────
 
-  function open(id) {
-    if (location.hash === place(id)) return;
+  let aim = null;  // the episode its page is opened for
+
+  function open(id, episode = null) {
+    aim = episode && { podcast: id, episode };
+    if (location.hash === place(id)) return _toAim();
     fromApp = true;
     location.hash = place(id);  // routeFromHash calls show()
   }
@@ -350,6 +346,7 @@ const Podcasts = (() => {
   async function show(id) {
     if (location.hash !== place(id)) history.replaceState(null, '', place(id));  // startup may have set #library
     const same = page?.id === id, from = currentView;
+    if (aim?.podcast !== id) aim = null;
     if (!same) {
       page = null;
       onlyNew = choice = false;
@@ -358,6 +355,22 @@ const Podcasts = (() => {
     navigateTo('podcast');
     window.scrollTo(0, same && from !== 'podcast' ? _viewScroll.podcast || 0 : 0);
     if (await _read(id, same) && !same) Keys.goTo($('podcast-body').querySelector('.album-back'));
+  }
+
+  /** Brings the episode in sight that the page was opened for: more of the list is read until it is there. */
+  async function _toAim() {
+    const to = aim, here = () => currentView === 'podcast' && page?.id === to.podcast;
+    aim = null;
+    if (!to || !here()) return;
+    const line = () => $('podcast-lines').querySelector(`[data-episode="${Number(to.episode)}"]`);
+    if (!line() && onlyNew) await filter(false);
+    const y = window.scrollY;
+    for (let n = 0; n < 40 && here() && !line() && page.more; n++) {
+      const had = page.items.length, waits = loading;
+      await (waits ? new Promise(done => setTimeout(done, 100)) : rest());
+      if (!waits && here() && page.items.length === had) return;  // no answer: a tap there asks again
+    }
+    if (here() && Math.abs(window.scrollY - y) < 4) line()?.scrollIntoView({ block: 'center', behavior: 'instant' });  // not under somebody who scrolls already
   }
 
   const _url = (id, start, only) => `/api/podcasts/${id}?start=${start}${only ? '&new=1' : ''}`;
@@ -377,6 +390,7 @@ const Podcasts = (() => {
       if (my !== opened || currentView !== 'podcast') return null;
       if (quiet && e.status !== 404) {
         choice = onlyNew;  // what is there stays
+        _toAim();
         return false;
       }
       toast(failureText(e, 'This podcast is not there any more'), 'error');
@@ -387,11 +401,15 @@ const Podcasts = (() => {
     if (my !== opened || currentView !== 'podcast') return null;
     _asLiked(p.items, began);
     const answer = JSON.stringify([only, was, p]);
-    if (quiet && page && answer === drawn) return true;
+    if (quiet && page && answer === drawn) {
+      _toAim();
+      return true;
+    }
     page = p;
     onlyNew = only;
     _drawPage();
     drawn = answer;
+    _toAim();
     return true;
   }
 
@@ -617,8 +635,8 @@ const Podcasts = (() => {
   const follows = id => !!mine && mine.podcasts.some(p => p.id === id);
 
   /** The name of an episode's podcast: a link for whoever follows it. */
-  function link(t, sure = follows(t.podcast)) {
-    return sure ? `<a class="wx-link" href="${place(t.podcast)}" title="All episodes of ${esc(t.album)}">${esc(t.album)}</a>` : esc(t.album);
+  function link(t, sure = follows(t.podcast), line = false) {
+    return sure ? `<a class="wx-link${line ? ' by-mouse' : ''}" href="${place(t.podcast)}" data-of-podcast="${t.podcast}" data-episode-in="${t.id}" title="All episodes of ${esc(t.album)}">${esc(t.album)}</a>` : esc(t.album);
   }
 
   /** The drawer's Album tab while an episode plays. */
@@ -641,6 +659,7 @@ const Podcasts = (() => {
   function onState(s) {
     const t = s.track, on = isEpisode(t);
     document.body.classList.toggle('plays-episode', on);
+    Jumps.onState(s);
     if (on && mine === null && !asking) load();  // whether its name leads to a page
     const now = on ? `${t.id}:${!!s.playing}` : '';
     if (now !== was) {
@@ -751,11 +770,11 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, isOne, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
+    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, isOne, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
     post: _post,
     begun, leftText, bar, lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => shownTitle(_known(id)[0]),
   };
 })();
 
-Acts.of('Podcasts', Podcasts, 'add close filter jump load loadLiked menu open play rest toggleLiked typed yes');
+Acts.of('Podcasts', Podcasts, 'add close filter load loadLiked menu open play rest toggleLiked typed yes');

@@ -175,6 +175,26 @@ const Waveform = (() => {
     }
   }
 
+  /** A piece of the waveform, larger, in a canvas of its own: `at` says which second is at which pixel. False: there is no waveform. */
+  function piece(c, dur, at) {
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    if (!wave || !dur || !w || !h) return false;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    const ctx = c.getContext('2d'), pts = wave.points, base = Math.round(h * SPLIT);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = _colors(c).rest;
+    for (let x = 0; x < w; x += BAR + GAP) {
+      const p = Math.min(pts.length - 1, Math.max(0, at(x + BAR / 2) / dur * pts.length - 0.5)), i = Math.floor(p);
+      const loud = Math.max(0.04, Math.pow((pts[i] + (p - i) * ((pts[i + 1] ?? pts[i]) - pts[i])) / 255, 1.6));  // between two points: from one to the other
+      ctx.globalAlpha = 1;
+      ctx.fillRect(x, base - Math.max(1, loud * (base - 1)), BAR, Math.max(1, loud * (base - 1)));
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(x, base + 1, BAR, Math.max(1, loud * (h - base - 1)));
+    }
+    return true;
+  }
+
   function init() {
     for (const t of Object.values(TARGETS)) {
       const seek = el(t.seek);
@@ -195,5 +215,5 @@ const Waveform = (() => {
 
   document.addEventListener('wx-themechange', () => draw());  // the theme changed: its colours
 
-  return { update, setPosition, draw, init };
+  return { update, setPosition, draw, piece, init };
 })();

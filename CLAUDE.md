@@ -77,7 +77,7 @@ the group's volume; the queue follows a new leader, `player._music_moved`; `test
 `server/setup.py` (first-run wizard state, `static/js/setup.js`; `server.py` takes `--music/--data/--port/--offline`),
 `server/history.py` (one row per listen in `u.listens`: times, stop position, outcome; in the order of `began`, when the sound began, never of the ids; resume points, Back into
 history, size limit; `static/js/history.js` is the drawer's History tab), `server/userdata.py` (tags, likes, plays in `data/user.db`, keyed by album key and track path, never by ids; `u.last_changes`, when each like and tag was last changed, `u.old_names`, what moved albums and tracks were called for a year: `tests/test_late_data.py`),
-`server/streamed.py` + `server/streamformat.py` (an experiment, off until it is turned on in Settings > Experimental, `SETTING`: a track as MP3, sent while ffmpeg makes it, with its
+`server/streamed.py` + `server/streamformat.py` (off until it is turned on in Settings > Wax Everywhere, `SETTING`: a track as MP3, sent while ffmpeg makes it, with its
 size known before; all that would change with another format is in `streamformat.py`, with `RECIPE` raised when the bytes change), `tests/test_streamed.py`,
 `server/profiles.py` + `static/js/profiles.js` (profiles: likes, plays, listens, incognito, theme, meters' look and the cover's colours are each profile's (`setting`, `keep`: main's stay where they were
 in settings.json), tags shared with `added_by`; the one migration, `u.user_version` 2;
@@ -98,7 +98,7 @@ spelling; a new `u.` table keyed by a path, folder or album key must be added to
 that lets new music go first; `/api/labels` lists them with their albums, `labels.one` says which names are one label), `static/js/labels.js` (the tab "Labels", `#library/labels[/<id>]`, and the labels of an album's page; `shared/cases/labels.json`), `tests/test_labels.py`,
 `server/listenstats.py` (detailed listening stats from `u.listens`, by the listener's time zone (its name), mirrored in `demo/fake-api.js` listeningStats),
 `server/browser.py` (the browser as a renderer: `BrowserDevice` answers the player's UPnP calls from the page's syncs),
-`static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are sent as they are, but for the experiment in `server/streamed.py`),
+`static/js/browser-player.js` (plays in the page, two `<audio>`), `static/js/pcm-player.js` (AIFF read by the page, Web Audio: files are sent as they are, but for what `server/streamed.py` does from outside),
 `server/door.py` (a second port for outside, off until an admin turns it on, and never open without an admin PIN: everything is refused there before a route is looked for, but for what `OPEN` and `INSIDE`
 name; a new endpoint stays closed there until it is written down; port 8780 stays home's, without a sign-in), `tests/test_door.py`,
 `server/signin.py` (signing in with Google at that port: the people on the list, each with one profile, and their sessions; `data/google-signin.json`, `data/signed-in.json`, 0600,
@@ -112,9 +112,9 @@ button that changes the library, a device or a setting gets it; the owner's guid
 `server/playlists.py` + `static/js/playlists.js` (playlists, each profile's own: `u.playlists`, `u.playlist_tracks`; a change says what is done to which line, by its number `item`, never
 how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/playlists.json` runs on the server and on `demo/fake-api.js`; a track's buttons in every list are `Playlists.trackButtons`), `tests/test_playlists.py`,
 `static/js/podcasts.js` (the Podcasts tab, `#podcast/<id>`, adding from a link (home only), and what an episode is while it plays: `isEpisode(t)`, `body.plays-episode`, where
-`.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album or heart, and its waveform and levels come later: look at `isEpisode` before using a track's number;
+`.for-music` gives its place to `.for-episode`, 10 seconds back and forward (`static/js/jumps.js`: quick taps add up into one jump, `shared/cases/jump-taps.json`); an episode has no album or heart, and its waveform and levels come later: look at `isEpisode` before using a track's number;
 likes of episodes: `u.podcast_likes`, by the episode's number, each profile's own, `GET /api/podcasts/liked`, `tests/test_episode_likes.py`; bookmarks in an episode: `server/podcastmarks.py` (`u.podcast_marks`; an id is made by the client and stays with its episode and place,
-one that was taken away never comes back, taking away always works, the text is in no log and no list) and `static/js/bookmarks.js` (the button, the flags above the waveform, the list in the drawer in place of its tabs: `drawerTab` "marks"),
+one that was taken away never comes back, taking away always works, the text is in no log and no list) and `static/js/bookmarks.js` (the button, the dots on the waveform, the list in the drawer in place of its tabs: `drawerTab` "marks"; where a drag snaps to a dot and which are one place for a finger: `static/js/mark-dots.js`, `shared/cases/bookmark-dots.json`),
 `tests/test_podcastmarks.py`; `fmtSound` says what an episode's file is;
 invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
 `static/js/acts.js` (what a button does: `data-on-click="queueJump(3)"`, never `onclick="..."`: the page comes with a header, `pagefiles.may`, that lets the browser run our files and no

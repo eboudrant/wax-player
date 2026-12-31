@@ -474,13 +474,13 @@ function _tlRowHtml(t, i) {
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const date = trackSort === 'played' ? t.last_played : t.added;
   return `
-    <div class="tl-row tl-track" data-track-id="${t.id}" data-on-click="playTrackList(${i})" title="Play from this track">
+    <div class="tl-row tl-track" data-track-id="${t.id}" data-album="${t.album_id}" data-on-click="playTrackList(${i})" title="Play from this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([t.title, t.artist].filter(Boolean).join(', '))} data-slide class="text-sm text-on-surface truncate">${esc(t.title)}</p>
         <p class="text-xs text-on-surface-v truncate">${esc(t.artist)}<span class="tl-sm-only">${t.artist ? ' · ' : ''}${esc(t.album)}</span></p>
       </div>
-      <span class="tl-md text-sm text-on-surface-v truncate"><span class="hover:text-primary cursor-pointer" data-act="link" role="link" tabindex="0" data-on-click="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span></span>
+      <span class="tl-md text-sm text-on-surface-v truncate">${albumLink(t)}</span>
       <span class="tl-md text-xs text-outline tabular-nums">${t.year || ''}</span>
       <span class="tl-xl text-xs text-outline tabular-nums truncate">${_shortDate(date)}</span>
       <span class="tl-xl text-xs text-outline tabular-nums text-right">${t.plays || ''}</span>

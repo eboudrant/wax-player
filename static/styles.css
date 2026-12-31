@@ -261,6 +261,7 @@ body { overscroll-behavior: none; }
 @media (hover: hover) {
   .wx-link:hover { color: rgb(var(--wx-primary)); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 }
+@media (hover: none) { .wx-link.by-mouse { pointer-events: none; } }  /* the name in a line of a list: a finger there plays the line */
 .wx-link:active { color: rgb(var(--wx-primary)); }
 .wx-link:focus-visible { color: rgb(var(--wx-primary)); outline: 2px solid rgb(var(--wx-primary)); outline-offset: 1px; }
 /* a line cut with an ellipsis cuts what sticks out of it too (the ring, the zone to touch): room around it, the layout unchanged */
@@ -849,7 +850,7 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
   color: rgb(var(--wx-on-surface));
   transition: color 0.15s, background 0.15s;
 }
-.np-btn:hover { color: rgb(var(--wx-primary)); }
+@media (hover: hover) { .np-btn:hover { color: rgb(var(--wx-primary)); } }
 .np-btn:disabled { opacity: 0.3; pointer-events: none; }
 .np-btn-main {
   width: 44px;
@@ -1156,14 +1157,31 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 [data-color="green"] { --mark: var(--wx-mark-green); }
 [data-color="blue"] { --mark: var(--wx-mark-blue); }
 [data-color="pink"] { --mark: var(--wx-mark-pink); }
-.npf-flag .bi, .mark-sign { color: rgb(var(--mark)); -webkit-text-stroke: var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7); }
-.npf-marks { display: none; position: relative; height: 22px; z-index: 1; }
-.plays-episode .npf-marks { display: block; }  /* at once, also before anything is known of them: nothing moves later */
-.plays-episode .npf-transport { position: relative; z-index: 2; }  /* over a flag's place to tap */
-.npf-flag { position: absolute; bottom: 0; width: 48px; height: 46px; margin-left: -24px; display: flex; align-items: flex-end; justify-content: center; font-size: 17px; line-height: 1; }  /* its place to tap goes upwards, never into the waveform */
-.npf-flag .bi::before { vertical-align: bottom; }
-.npf-flag::after { content: ''; position: absolute; top: calc(100% - 3px); left: 50%; width: 2px; height: calc(var(--seek-h) + 5px); margin-left: -1px; background: rgb(var(--mark)); pointer-events: none; }
-.npf-flag:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+.mark-sign, .mark-tip-sign { color: rgb(var(--mark)); -webkit-text-stroke: var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7); }
+.npf-scrub { position: relative; }
+.npf-marks { display: none; position: absolute; top: 0; left: 0; right: 0; height: var(--seek-h); pointer-events: none; }  /* the timeline under it has the finger (bookmarks.js) */
+.plays-episode .npf-marks { display: block; }
+.npf-dot { position: absolute; top: var(--mark-at, 50%); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgb(var(--mark)); }
+.npf-scrub:has(.wave) .npf-marks, .mark-piece { --mark-at: 68%; }  /* where the bars stand (waveform.js SPLIT) */
+.npf-dot, .mark-choice::before { box-shadow: 0 0 0 var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7), 0 0 0 calc(2px + var(--wx-mark-edge)) rgb(var(--dot-ground, var(--wx-bg))); }
+.npf-dot.held { width: 12px; height: 12px; margin: -6px 0 0 -6px; z-index: 1; }
+.npf-dot:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; }
+@media (prefers-reduced-motion: no-preference) { .npf-dot { transition: width 0.12s, height 0.12s, margin 0.12s; } }
+.on-mark .seek-tip.on { opacity: 0; }
+.npf-mark-tip { position: absolute; top: 0; left: 0; z-index: 6; transform: translateX(-50%); visibility: hidden; opacity: 0; pointer-events: none; width: max-content; min-width: 120px; max-width: 300px; padding: 10px 14px; border-radius: var(--wx-radius-lg); background: rgb(var(--wx-surface-high)); box-shadow: 0 8px 28px rgb(var(--wx-scrim) / 0.5); text-align: left; transition: opacity 0.12s; }
+.npf-mark-tip.on { visibility: visible; opacity: 1; }
+.npf-mark-tip.stays { pointer-events: auto; cursor: pointer; }
+.mark-tip-time { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: var(--wx-text-base); color: rgb(var(--wx-on-surface)); font-variant-numeric: tabular-nums; }
+.mark-tip-text { margin-top: 0.15rem; font-size: var(--wx-text-sm); line-height: 1.4; color: rgb(var(--wx-on-surface-v)); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.npf-mark-tip.zoomed { max-width: none; padding: 0; overflow-x: auto; cursor: default; }
+.mark-piece { --dot-ground: var(--wx-surface-high); position: relative; height: 108px; }
+.mark-piece-wave { position: absolute; top: 14px; left: 14px; width: calc(100% - 28px); height: 56px; }
+.plain .mark-piece::before { content: ''; position: absolute; top: calc(14px + 56px * 0.68 - 2px); left: 14px; right: 14px; height: 4px; border-radius: 2px; background: rgb(var(--wx-outline) / 0.4); }
+.mark-choice { position: absolute; top: 0; width: 48px; height: 100%; margin-left: -24px; }
+.mark-choice::before { content: ''; position: absolute; top: calc(14px + 56px * 0.68 - 7px); left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: rgb(var(--mark)); }
+.mark-choice span { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); font-weight: 600; font-size: var(--wx-text-xs); color: rgb(var(--wx-on-surface)); font-variant-numeric: tabular-nums; }
+.mark-choice:hover::before, .mark-choice:focus-visible::before { transform: scale(1.2); }
+.mark-choice:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -4px; border-radius: var(--wx-radius); }
 .npf-marks-open { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 40px; height: 32px; padding: 0 8px; margin: 0 -7px; flex-shrink: 0; border-radius: var(--wx-radius-full); background: rgb(var(--wx-surface-high) / 0.65); color: rgb(var(--wx-npf-btn-ink)); font-size: var(--wx-text-sm); font-variant-numeric: tabular-nums; }
 .npf-marks-open:hover { background: rgb(var(--wx-surface-top)); }
 .npf-marks-open[aria-expanded="true"] { background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); }
@@ -1189,11 +1207,13 @@ body:not(.has-bookmarks) #npf-bookmark { visibility: hidden; }
 .mark-remove { color: rgb(var(--wx-danger)); }
 .about-text .pod-notes { white-space: pre-line; overflow-wrap: anywhere; }
 .pod-links { font-size: var(--wx-text-sm); line-height: 2; overflow-wrap: anywhere; }
-/* what an episode has in place of what a track has: 30 seconds back and forward, no shuffle and no repeat */
+/* what an episode has in place of what a track has: 10 seconds back and forward, no shuffle and no repeat */
 body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: none; }
-.jump-30 { position: relative; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35em; line-height: 1; }
-.np-btn .jump-30 { font-size: 26px; }  /* in the small bar: the number must be read */
-.jump-30 b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: 0.08em; font-family: var(--wx-font-body); font-size: 0.34em; font-weight: 800; letter-spacing: 0; }
+.jump-by { position: relative; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35em; line-height: 1; }
+.np-btn .jump-by { font-size: 26px; }  /* in the small bar: the number must be read */
+.jump-by i { transition: rotate 0.6s cubic-bezier(0.3, 1.3, 0.5, 1); }  /* a turn with each tap (jumps.js), a little too far and back */
+.jump-by b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: 0.08em; font-family: var(--wx-font-body); font-size: 0.34em; font-weight: 800; letter-spacing: 0; }
+.jump-by b.long { font-size: 0.27em; }
 
 /* ── browse: tabs, genre / tag / folder cards, the track list ── */
 .browse-tab {
@@ -1677,12 +1697,12 @@ body:not(.plays-episode) .np-full.stage-meters .npf-title, body.plays-episode .n
 body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sliding) { -webkit-line-clamp: 3; }  /* the narrow column beside the big meters */
 .npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-scale)); margin-top: 0.3em; --wx-link-above: 8px; --wx-link-below: 8px; }
 .npf-album {
-  display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flow-root; max-width: 100%; margin-top: 0.6em; --wx-link-above: 8px; --wx-link-below: 8px; text-align: left; color: rgb(var(--wx-npf-album));
   font-family: var(--wx-font-body); font-size: var(--wx-text-xs); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
 }
 .npf-sound { letter-spacing: 0.04em; text-transform: none; }
-.npf-album:hover:not(:disabled) { color: rgb(var(--wx-npf-album-hover)); text-decoration: underline; }
-.npf-album:disabled { cursor: default; }
+.npf-album button { font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; }
+@media (hover: hover) { .npf-album :is(a, button):hover { color: rgb(var(--wx-npf-album-hover)); text-decoration: underline; } }
 .npf-facts { font-family: var(--wx-font-body); font-size: calc(13px * var(--wx-scale)); color: rgb(var(--wx-outline)); }
 .npf-facts:empty { display: none; }
 .npf-seek { position: relative; height: 32px; cursor: pointer; touch-action: none; }
@@ -1703,7 +1723,7 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
   width: clamp(48px, 5.5cqw, 64px); flex-shrink: 0; aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--wx-radius-full);
   font-size: calc(clamp(1.5rem, 2.4cqw, 2rem) * var(--wx-scale)); color: rgb(var(--wx-npf-btn-ink)); background: rgb(var(--wx-surface-high) / 0.65); transition: background 0.15s, transform 0.1s;
 }
-.npf-btn:hover { background: rgb(var(--wx-surface-top)); }
+@media (hover: hover) { .npf-btn:hover { background: rgb(var(--wx-surface-top)); } }  /* not left behind by a finger */
 .npf-btn:active { transform: scale(0.95); }
 .npf-btn:disabled { opacity: 0.3; pointer-events: none; }
 .npf-transport .npf-mode { width: 40px; height: 40px; font-size: var(--wx-text-xl); flex-shrink: 0; }  /* repeat and shuffle, beside the big buttons */

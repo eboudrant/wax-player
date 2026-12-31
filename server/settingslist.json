@@ -40,9 +40,10 @@
         {"value": 5, "name": "5"}, {"value": 10, "name": "10"}, {"value": 30, "name": "30"}, {"value": 90, "name": "90"}]},
       {"id": "backup_library", "name": "The library's cache too", "help": "Bigger. A scan makes it again.", "words": "backup library cache", "kind": "switch", "home": true, "path": "/api/backup/settings", "field": "include_library"}]}]},
   {"id": "services", "name": "Services", "groups": []},
-  {"id": "experimental", "name": "Experimental", "groups": [
+  {"id": "outside", "name": "Wax Everywhere", "groups": [
     {"settings": [
       {"id": "small_stream", "name": "Compressed music away from home", "help": "Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.", "words": "data mobile smaller compress mp3 stream lossless bandwidth slow", "kind": "switch", "path": "/api/settings/small_stream", "field": "on"}]}]},
+  {"id": "experimental", "name": "Experimental", "groups": []},
   {"id": "updates", "name": "Updates", "groups": [
     {"settings": [
       {"id": "update_check", "name": "Tell me about new versions", "help": "The server asks GitHub once a day.", "words": "update notice check github offline online", "kind": "switch", "path": "/api/update/settings", "field": "check"},

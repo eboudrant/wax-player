@@ -42,7 +42,7 @@ GET  /api/tracks/<id>/meters    sound levels per channel for the VU meters of th
 GET  /media/<id>.<ext>      audio file for renderers: Range, DLNA headers (also HEAD)
 GET  /api/files/<id>.<ext>  the same file for a client that plays or keeps it: its version (ETag), If-Match, If-Range (also HEAD; server/files.py);
      ?small=1 a smaller copy for a client to keep (server/smaller.py), 503 while it is being made
-     ?stream=1 made smaller while it plays, an experiment (server/streamed.py): 410 there is none, 503 not now
+     ?stream=1 made smaller while it plays (server/streamed.py): 410 there is none, 503 not now
 GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
@@ -50,7 +50,7 @@ GET, POST /api/settings/jam  {"on": true|false}: an experiment, a jam with frien
 GET  /api/jam               the jam at home, with the code for guests (home only); POST /api/jam/start {"name"?}, /name {"name"}, /code (a new one), /close
                             (nobody new comes in), /away {"guest"}, /skip {"on"}, /end
 GET, POST /api/settings/podcasts  {"on": true|false}: an experiment, podcasts for everybody here (server/podcasts.py); off: /api/podcasts is not there
-GET, POST /api/settings/small_stream  {"on": true|false}: an experiment, music made smaller while it plays away from home (server/streamed.py)
+GET, POST /api/settings/small_stream  {"on": true|false}: music made smaller while it plays away from home (server/streamed.py)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
 GET  /api/playing           which devices play now, from what is known already: no device is asked (server/player.py now_playing)
 POST /api/settings/queue_mode  {"mode": "auto"|"device"|"shared"}: a queue per device or one for all (like Spotify); auto: a queue per
@@ -1556,7 +1556,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if select:
             return self._play_here(client, dev)
         pl.follow()  # its device from now on, not at the player's next step: a Play may come right after this answer
-        if self._outside() and streamed.ready():  # an experiment: the page may ask for its lossless tracks compressed
+        if self._outside() and streamed.ready():  # the page may ask for its lossless tracks compressed
             desired["compressed"] = True
         return desired
 

@@ -27,7 +27,7 @@ In **Library > Podcasts**, press **Add a podcast** and paste the link of its pag
 at home only.
 
 - Tap an episode to play it. It goes on where you stopped, on every player and browser. **Go on** at the top is the one you began last.
-- While an episode plays, 30 seconds back and forward stand where previous and next are.
+- While an episode plays, 10 seconds back and forward stand where previous and next are. Quick taps add up: three are 30 seconds.
 - While an episode plays, the bookmark button in Now Playing saves the place where you are. A tap on a bookmark plays from there, gives it a color or a text, or removes it. Anyone at home who opens your profile can read the text.
 - Each person follows their own podcasts. What you play while incognito keeps no place.
 - The first time somebody who follows the podcast plays an episode at home, its waveform comes after a while (not in private listening). For that Wax Player downloads the whole episode once more, and deletes it again.

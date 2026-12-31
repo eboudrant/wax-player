@@ -242,6 +242,8 @@ name leads to an IPv6 address too, one with colons, the name has to be looked at
 - **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
 - **Friends for an evening** need no place on the list: [a jam](jam.md) lets them search your music and add songs to what plays at home. They cannot listen.
 - A browser stays signed in until nobody has used it for 90 days.
+- **Little mobile data, or a slow line:** turn on **Compressed music away from home**, under *Mobile data*. Lossless music then comes as MP3 at 256 kbit/s, for everybody who listens
+  away from home. The NAS makes it while it plays. At home nothing changes.
 - **Keep Wax Player and the NAS up to date**: Settings > Updates can install new versions at night.
 
 ## Close it
