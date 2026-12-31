@@ -8102,6 +8102,94 @@ test.describe('podcasts', () => {
     await expect(page.locator('#npf-d-title')).toHaveText('The Harbour Hour - The last pilot boat');
   });
 
+  test('an episode between songs: in a playlist and in Up next', async ({ page }) => {
+    await openOne(page, 1);
+    const menu = async (n, name) => {
+      await page.locator('#podcast-lines .pod-more').nth(n).click();
+      if (name === 'Play next') await expect(page.locator('[role=menu]').getByRole('menuitem')).toHaveText(['Play next', 'Add to queue', 'Add to a playlist', 'Liked', 'Play from the start', 'Mark as played', 'About this episode'].map(w => (w === 'Liked' ? /^Liked?$/ : w)));
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    await menu(1, 'Add to a playlist');
+    await expect(page.locator('#playlist-add-sub')).toHaveText('Night Drive 211: Rain on the tunnel roof · Night Drive');
+    await page.locator('#playlist-add-list [data-playlist="fake-playlist-0002"]').click();
+    await expect(page.locator('#toast-container')).toContainText('Added to For the train');
+    // one of a podcast that is left afterwards, and one played already
+    await page.evaluate(async () => {
+      const post = (path, body) => fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }).then(r => r.json());
+      const first = id => fetch(`/api/podcasts/${id}`).then(r => r.json()).then(p => p.items[0].id);
+      const p = await post('/api/playlists/fake-playlist-0002/add', { track_ids: [await first(3), await first(4), 804] });
+      await post('/api/playlists/fake-playlist-0002/move', { items: [p.added[1]], after: 1 });
+      await post('/api/podcasts/3/remove', {});
+    });
+    await page.goto('/#library/playlists');
+    const card = page.locator('.browse-card[data-playlist="fake-playlist-0002"]');
+    await expect(card).toContainText('4 tracks, 3 episodes');
+    await card.click();
+    const lines = page.locator('#playlist-lines .pl-line'), begun = lines.filter({ hasText: 'Rain on the tunnel roof' }), left = lines.filter({ hasText: 'The last pilot boat' });
+    await expect(page.locator('#playlist-facts')).toContainText('4 tracks, 3 episodes');
+    await expect(begun.locator('.pl-title')).toHaveText('Rain on the tunnel roof');
+    await expect(left.locator('.pl-title')).toHaveText('The last pilot boat');
+    await expect(begun).toContainText('Night Drive · 1 h 12 left');
+    await expect(begun.locator('.wx-link')).toHaveAttribute('href', '#podcast/1');
+    await expect(begun).toContainText('2 h 31');
+    await expect(begun.locator('.pod-bar')).toBeVisible();
+    await expect(left).toHaveClass(/gone/);
+    await expect(left).toContainText('You no longer follow its podcast');
+    await expect(page.locator('.pl-gone')).toHaveCount(0);  // it may come back: "Remove them" is for files that are gone
+    expect(new Set(await lines.evaluateAll(ls => ls.slice(0, -1).map(l => l.offsetHeight))).size).toBe(1);  // a dragged line counts on it
+    await page.locator('#toast-container .app-toast [aria-label="Close"]').click().catch(() => {});
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(page).toHaveScreenshot('playlist-episodes.png');
+    await left.locator('.pl-title').click();
+    expect(await page.evaluate(() => fetch('/api/player', { headers: waxHeaders() }).then(r => r.json()).then(s => s.track?.kind || ''))).toBe('');
+
+    // the line that plays
+    await begun.locator('.pl-title').click();
+    await expect(begun).toHaveClass(/current/);
+    await expect(page.locator('#np-title')).toHaveText('Night Drive 211: Rain on the tunnel roof');
+    await lines.first().locator('.pl-title').click();
+    await expect(lines.first()).toHaveClass(/current/);
+    await expect(begun).not.toHaveClass(/current/);
+    await page.evaluate(() => openQueue());
+    const row = page.locator('#queue-list .queue-row').filter({ hasText: 'Rain on the tunnel roof' });
+    await expect(row).toContainText(/Night Drive · 1 h \d\d left/);
+    await expect(row).toContainText('2 h 31');
+    await expect(row.locator('.pod-bar')).toBeVisible();
+    await expect(page.locator('#queue-list .queue-row')).toHaveCount(6);  // the one that was left is not among them
+    await expect(page.locator('#queue-list .queue-row').filter({ hasText: 'Songs our neighbours' })).not.toHaveClass(/played/);
+    await expect(page.locator('#queue-drawer')).toHaveScreenshot('queue-episodes.png');
+    // heard to its end on another page meanwhile: Up next and the playlist say so
+    await page.evaluate(async () => {
+      const id = Number(playerState.track.id && document.querySelector('.pl-line [href="#podcast/1"]').closest('.pl-line').dataset.trackId);
+      await fetch(`/api/podcasts/episodes/${id}`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ played: true }) });
+      queuePlacesChanged();
+      Playlists.placesChanged();
+    });
+    await expect(row.locator('.pod-bar')).toHaveCount(0);
+    await expect(begun.locator('.pod-bar')).toHaveCount(0);
+    await page.locator('#queue-more').click();
+    await page.getByRole('menuitem', { name: 'Save as a playlist' }).click();
+    await expect(page.locator('#playlist-name-sub')).toContainText('4 tracks, 2 episodes');
+    await page.keyboard.press('Escape');
+
+    // podcasts are turned off elsewhere: the page that is open says so
+    await page.evaluate(() => closeQueue());
+    for (const on of [true, false]) {  // liked, and not any more, on another screen: the line says so
+      await page.evaluate(on => showLike('episode', Number(document.querySelector('.pl-line [href="#podcast/1"]').closest('.pl-line').dataset.trackId), on), on);
+      await expect(begun.locator('.heart-btn')).toHaveAttribute('aria-pressed', String(on));
+    }
+    await begun.locator('.heart-btn').click();
+    await expect(begun.locator('.heart-btn')).toHaveClass(/liked/);
+    const now = await page.evaluate(() => fetch('/api/playlists/fake-playlist-0002', { headers: waxHeaders() }).then(r => r.json()));
+    const off = { ...now, items: now.items.map(i => (i.kind ? { ...i, can_play: false, why: 'left', position: 0, liked: false, art_hash: '' } : i)) };
+    await page.route('**/api/playlists/fake-playlist-0002*', r => r.fulfill({ json: off }));
+    await page.evaluate(() => Podcasts.here(false));
+    await expect(lines.filter({ hasText: 'Podcasts are turned off' })).toHaveCount(3);
+    await page.evaluate(() => Podcasts.here(true));  // the same answer, for another reason
+    await expect(lines.filter({ hasText: 'You no longer follow its podcast' })).toHaveCount(3);
+  });
+
   test('no longer followed, and back', async ({ page }) => {
     await openOne(page, 3);
     await page.locator('#podcast-body [aria-haspopup]').first().click();

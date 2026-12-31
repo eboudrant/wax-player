@@ -10,6 +10,17 @@ const isEpisode = t => t?.kind === 'episode';
 /** What to show of a title: an episode's without what all of its podcast's titles begin with (server/podcasttitles.py). */
 const shownTitle = t => t?.short_title || t?.title || '';
 
+/** The same in a list where the podcast's name stands beside it: without that name and the number after it, when words are left ("Night Drive 211: Rain" is
+ *  "Rain"). Rules of every client: shared/cases/podcasts.json, `beside`. */
+function titleBeside(t) {
+  const title = t.title || '', name = t.artist || '';
+  if (name && title.slice(0, name.length).toLowerCase() === name.toLowerCase()) {
+    const rest = title.slice(name.length).match(/^(?:\s+[#([]?(?!(?:19|20)\d\d\b)\d+[)\]]?)?(?:\s*[:|\u00b7\u2022]\s+|\s+[-\u2013\u2014/]\s+)(.*\p{L}.*)$/u);
+    if (rest) return rest[1];
+  }
+  return shownTitle(t);
+}
+
 /** "2 h 40", "38 min": how long an episode is, or what is left of it. */
 function fmtHours(sec) {
   const min = Math.max(1, Math.round((sec || 0) / 60)), h = Math.floor(min / 60);
@@ -93,6 +104,7 @@ const Podcasts = (() => {
 
   // ── an episode: what every place says of it ──────────────
 
+  const isOne = id => id >= 1e11 && id < 1e12;  // the number of an episode: a track's is far below (server/podcasts.py), one of another server above
   const isOn = id => playerState?.track?.id === id && isEpisode(playerState.track);
   const plays = id => isOn(id) && !!playerState.playing;
   const begun = e => e.position > 0 && !e.played;
@@ -117,6 +129,11 @@ const Podcasts = (() => {
 
   function _menu(el, e) {
     PopMenu.toggle(el, `episode:${e.id}`, () => [
+      ...(e.gone ? [] : [  // its podcast has it no longer: nothing can put it anywhere
+        { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueTracks([e.id], 'next') },
+        { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueTracks([e.id], 'end') },
+        ...Playlists.forAdding(() => Playlists.addEpisode(e, e.podcast_title || page?.title || '')),
+      ]),
       { name: e.liked ? 'Liked' : 'Like', icon: e.liked ? 'bi-heart-fill' : 'bi-heart', run: () => _like(e) },
       ...(begun(e) || e.played ? [{ name: 'Play from the start', icon: 'bi-skip-backward', run: () => play(e.id, true) }] : []),
       { name: e.played ? 'Mark as not played' : 'Mark as played', icon: e.played ? 'bi-circle' : 'bi-check-lg', run: () => mark(e, !e.played) },
@@ -311,6 +328,8 @@ const Podcasts = (() => {
     if (_onTab() && likedOn) loadLiked();
     if (_onTab() || (currentView === 'podcast' && page)) load();
     if (currentView === 'podcast' && page) _read(page.id, true);
+    Playlists.placesChanged();
+    queuePlacesChanged();
   }
 
   // ── its page ─────────────────────────────────────────────
@@ -598,8 +617,8 @@ const Podcasts = (() => {
   const follows = id => !!mine && mine.podcasts.some(p => p.id === id);
 
   /** The name of an episode's podcast: a link for whoever follows it. */
-  function link(t) {
-    return follows(t.podcast) ? `<a class="wx-link" href="${place(t.podcast)}">${esc(t.album)}</a>` : esc(t.album);
+  function link(t, sure = follows(t.podcast)) {
+    return sure ? `<a class="wx-link" href="${place(t.podcast)}" title="All episodes of ${esc(t.album)}">${esc(t.album)}</a>` : esc(t.album);
   }
 
   /** The drawer's Album tab while an episode plays. */
@@ -639,7 +658,7 @@ const Podcasts = (() => {
 
   /** The place on the page that shows it, without asking the server each second. */
   function _moveOn(t, position) {
-    const e = currentView === 'podcast' ? page?.items.find(x => x.id === t.id) : _onTab() && likedOn ? liked?.items?.find(x => x.id === t.id) : _onTab() && mine?.go_on?.id === t.id ? mine.go_on : null;
+    const e = currentView === 'playlist' ? Playlists.episodeHere(t.id) : currentView === 'podcast' ? page?.items.find(x => x.id === t.id) : _onTab() && likedOn ? liked?.items?.find(x => x.id === t.id) : _onTab() && mine?.go_on?.id === t.id ? mine.go_on : null;
     if (!e || !position) return;
     const since = Date.now() - begunAt;
     if (e.played) {  // heard once more, or said to be played: the server knows, half a minute after it began
@@ -659,6 +678,7 @@ const Podcasts = (() => {
   }
 
   function _redraw() {
+    if (currentView === 'playlist') return Playlists.linesAgain();
     if (_onTab() && mine) return draw();
     if (currentView !== 'podcast' || !page) return;
     drawn = '';
@@ -702,7 +722,11 @@ const Podcasts = (() => {
     document.querySelector('.browse-tab[data-mode="podcasts"]').classList.toggle('hidden', !on);
     const leave = !on && (currentView === 'podcast' || _onTab());
     if (!on && browseMode === 'podcasts') setBrowse('albums');
-    if (before !== null) again();  // before the address is set: it goes to the list from a podcast's page
+    if (before !== null) {
+      again();  // before the address is set: it goes to the list from a podcast's page
+      Playlists.placesChanged();
+    }
+    if (currentView === 'playlist') Playlists.linesAgain();  // why a line cannot be played: known only now
     if (leave && location.hash !== '#now') location.replace('#library');  // else the way back from that screen leads there (router.js)
   }
 
@@ -727,9 +751,9 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
+    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, isOne, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
     post: _post,
-    lineHtml: _lineHtml, goOnHtml: _goOnHtml,
+    begun, leftText, bar, lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => shownTitle(_known(id)[0]),
   };
 })();

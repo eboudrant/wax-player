@@ -1,5 +1,5 @@
 {
-  "about": "Episodes of podcasts. over: whether one that got to `position` of `duration` seconds is played (duration 0: not known). goes_on_at: where Play begins it.",
+  "about": "Episodes of podcasts. over: whether one that got to `position` of `duration` seconds is played (duration 0: not known). goes_on_at: where Play begins it. beside: its title in a playlist and in the queue, where the podcast's name (`podcast`) stands beside it: `title` without that name, a number (none from 1900 to 2099, which may be a year) and a sign after it, when that leaves a letter; else `short_title`.",
   "over": [
     {"name": "in the middle", "position": 1800, "duration": 3600, "over": false},
     {"name": "a minute before the end", "position": 3540, "duration": 3600, "over": true},
@@ -14,5 +14,17 @@
     {"name": "never before the start", "position": 3, "played": false, "at": 0},
     {"name": "not begun", "position": 0, "played": false, "at": 0},
     {"name": "played: from its start", "position": 1800, "played": true, "at": 0}
+  ],
+  "beside": [
+    {"name": "name, number, sign", "podcast": "Night Drive", "title": "Night Drive 211: Rain on the tunnel roof", "short_title": "211: Rain on the tunnel roof", "shown": "Rain on the tunnel roof"},
+    {"name": "name and sign", "podcast": "The Harbour Hour", "title": "The Harbour Hour - The last pilot boat", "short_title": "The last pilot boat", "shown": "The last pilot boat"},
+    {"name": "no short title was made: a line that cannot be played", "podcast": "The Harbour Hour", "title": "The Harbour Hour - The last pilot boat", "short_title": "The Harbour Hour - The last pilot boat", "shown": "The last pilot boat"},
+    {"name": "nothing would be left", "podcast": "Night Drive", "title": "Night Drive 207", "short_title": "Night Drive 207", "shown": "Night Drive 207"},
+    {"name": "no sign: the name is part of what is said", "podcast": "Night Drive", "title": "Night Drive with rain", "short_title": "Night Drive with rain", "shown": "Night Drive with rain"},
+    {"name": "a year is no number of an episode", "podcast": "Night Drive", "title": "Night Drive 2024: The year in rain", "short_title": "2024: The year in rain", "shown": "2024: The year in rain"},
+    {"name": "a longer word", "podcast": "Rain", "title": "Rainbow: seven colours", "short_title": "Rainbow: seven colours", "shown": "Rainbow: seven colours"},
+    {"name": "a number of its own stays", "podcast": "Small Rooms", "title": "1984: a year in rooms", "short_title": "1984: a year in rooms", "shown": "1984: a year in rooms"},
+    {"name": "large and small letters, a number in brackets, another sign", "podcast": "Night Drive", "title": "NIGHT DRIVE (12) – Fog", "short_title": "Fog, shorter", "shown": "Fog"},
+    {"name": "what the server left out stays out", "podcast": "Small Rooms", "title": "Ida Lund : Small Rooms : The bakery", "short_title": "The bakery", "shown": "The bakery"}
   ]
 }
