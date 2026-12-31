@@ -3,6 +3,7 @@
 //  (shortcuts.js). One at a time, closed by any click elsewhere, by Escape, and when its button moves away.
 //  An item: { name, icon, run } does something and closes; { name, icon, says, list } opens a list in its place, `says` what is
 //  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name);
+//  { head, says }: what the menu is about, no choice ("A / B" on two lines);
 //  with `last` the choice closes the menu, and has no tick: its `mark` stands there; `number`: typed, it goes to that item; { line: true } between two.
 //  `{ list: true }` for a long list: under the button's left edge, as high as there is room, and it begins at the choice made.
 // ─────────────────────────────────────────────────────────────────
@@ -35,12 +36,13 @@ const PopMenu = (() => {
     if (long) menu.style.maxHeight = `${Math.floor(Math.max(160, bottom - b.bottom, b.top)) - 2 * GAP}px`;  // whole pixels, as offsetHeight says them
     const { offsetWidth: w, offsetHeight: h } = menu;
     const under = b.bottom + GAP + h <= bottom - GAP || b.top - GAP - h < GAP;  // no room above either: under it, over the bar
-    menu.style.top = `${Math.max(GAP, under ? b.bottom + GAP : b.top - GAP - h)}px`;
+    menu.style.top = `${Math.max(GAP, under ? Math.min(b.bottom + GAP, innerHeight - GAP - h) : b.top - GAP - h)}px`;  // no room at all: over its button
     menu.style.left = `${Math.max(GAP, Math.min(long ? b.left : b.right - w, innerWidth - w - GAP))}px`;
   }
 
   function _itemHtml(it) {
     if (it.line) return '<div class="pop-line" role="separator"></div>';
+    if (it.head) return `<div class="pop-head" role="presentation"><p class="pop-head-name">${esc(it.head.split(/\s+\/\s+/).join('\n'))}</p>${it.says ? `<p class="pop-head-says">${esc(it.says)}</p>` : ''}</div>`;
     const choice = it.on !== undefined;
     return `<button type="button" role="${choice ? 'menuitemradio' : 'menuitem'}" tabindex="-1" ${choice ? `aria-checked="${it.on}"` : ''} ${it.list ? 'aria-haspopup="menu"' : ''} ${it.number !== undefined ? `data-number="${it.number}"` : ''}>
       ${it.last ? '' : `<i aria-hidden="true" class="bi ${choice ? (it.on ? 'bi-check-lg' : 'pop-no-icon') : it.icon}"></i>`}${it.mark || ''}<span class="pop-name">${esc(it.name)}</span>${it.says ? `<span class="pop-says">${esc(it.says)}</span>` : ''}${it.list ? '<i aria-hidden="true" class="bi bi-chevron-right pop-more"></i>' : ''}</button>`;
@@ -50,9 +52,11 @@ const PopMenu = (() => {
   function _show(make, back = null, at = 0) {
     const items = [...(back ? [{ name: back.name, icon: 'bi-chevron-left', back }] : []), ...make()];
     menu.innerHTML = items.map(_itemHtml).join('');
+    const about = items.find(it => it.head);
+    if (about) menu.setAttribute('aria-label', [about.head, about.says].filter(Boolean).join(', '));  // the focus goes past it
     [...menu.children].forEach((el, i) => {
       const it = items[i];
-      if (it.line) return;
+      if (it.line || it.head) return;
       el.addEventListener('click', () => {
         if (it.back) _show(it.back.make, null, it.back.at);
         else if (it.list) _show(it.list, { name: it.name, make, at: i }, 1);
@@ -61,7 +65,7 @@ const PopMenu = (() => {
       });
     });
     _place();
-    const start = menu.children[long ? items.findIndex(it => it.on) : at] || menu.firstElementChild;
+    const start = menu.children[long ? items.findIndex(it => it.on) : Math.max(at, items.findIndex(it => !it.head))] || menu.firstElementChild;
     if (long) menu.scrollTop = start.offsetTop - (menu.clientHeight - start.offsetHeight) / 2;
     start.focus({ preventScroll: true });
   }

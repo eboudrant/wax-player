@@ -22,8 +22,6 @@ const NowPlaying = (() => {
   const SIDE_KEY = 'wp.npSide';     // the cover, or the album's details in its place
 
   let open = false;
-  let levels = null;           // { trackId, rate, bytes, db: [left, right] }; bytes null: this track has none (another file type, an error)
-  let loading = null;
   let needles = [{ x: 0, v: 0, lamp: 0 }, { x: 0, v: 0, lamp: 0 }];
   let light = 0;               // the meters' lamps: on while playing, dim when paused
   let lastFrame = 0;
@@ -42,33 +40,10 @@ const NowPlaying = (() => {
 
   // ── levels ──────────────────────────────────────────────
 
-  async function _loadLevels(trackId) {
-    if (loading?.trackId === trackId || levels?.trackId === trackId) return;
-    const mine = loading = { trackId };
-    let data = null, later = true;  // no answer: asked again
-    try {
-      const r = await fetch(`/api/tracks/${trackId}/meters`);
-      if (r.ok) data = await r.json();
-      later = [502, 503, 504].includes(r.status);  // too much at once from outside, or a proxy before a server that is away
-    } catch (e) { /* the needles stay down meanwhile */ }
-    if (later) await new Promise(done => setTimeout(done, 2000));  // then `update` asks again, for the track that plays by then
-    if (loading !== mine) return;  // another track meanwhile
-    loading = null;
-    if (later) return;
-    if (!data?.levels) { levels = { trackId, bytes: null }; return; }  // remembered: not asked again for this track
-    const bin = atob(data.levels);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const rate = data.rate || 20;
-    levels = { trackId, rate, bytes, db: [0, 1].map(ch => MeterScale.levels(bytes, ch, rate)) };
-  }
-
-  /** dBFS of channel `ch` at `pos` seconds (RMS, averaged: meter-scale.js), and whether a peak is near full scale. */
+  /** dBFS of channel `ch` at `pos` seconds, and whether a peak is near full scale (sound-levels.js). */
   function _level(ch, pos) {
-    if (!levels?.bytes) return { db: -Infinity, peak: false };
-    const f = pos * levels.rate;
-    const i = Math.floor(f);
-    return { db: MeterScale.levelAt(levels.db[ch], f), peak: levels.bytes[i * 4 + 2 + ch] >= PEAK_BYTE };
+    const { db, peak } = SoundLevels.at(ch, pos);
+    return { db, peak: peak >= PEAK_BYTE };
   }
 
   /** dB on the dial -> its place 0..1 (meter-scale.js): the start and the spacing depend on the face. */
@@ -402,7 +377,7 @@ const NowPlaying = (() => {
     lastFrame = ts;
     const s = playerState;
     const playing = !!(s?.playing && s.track && !s.external);
-    const pos = _soundPosition(s);
+    const pos = SoundLevels.position(s);
     const lamps = s?.track && s.connected !== false ? (playing ? 1 : 0.45) : 0;  // off: nothing to play, or the device sleeps
     light += (lamps - light) * Math.min(1, dt * 4);
     let moving = Math.abs(light - lamps) > 0.01;
@@ -425,23 +400,6 @@ const NowPlaying = (() => {
 
   function _kick() {
     if (open && !raf) raf = requestAnimationFrame(_frame);
-  }
-
-  // ── where the sound is ──
-
-  /** The position the speakers are at: the server's precise position on this page's time, less the device's delay. */
-  function _soundPosition(s) {
-    const delay = (s?.meters?.delay_ms || 0) / 1000;
-    if (s?.track && s.renderer?.udn === BrowserPlayer.udn) {
-      const p = BrowserPlayer.position();  // playing in this page: its own clock is exact
-      if (p !== null) return p - delay;
-    }
-    const c = s?.clock;
-    if (c && serverOffset !== null) {
-      const p = c.position + ((Date.now() + serverOffset) / 1000 - c.at);
-      return Math.min(p, s.track?.duration || p) - delay;
-    }
-    return _barPosition() - delay;  // not precise yet (the first seconds of a track): the bar's position
   }
 
   function _barPosition() {
@@ -540,11 +498,8 @@ const NowPlaying = (() => {
     const now = !t && s?.external ? s.now : null;
     const episode = isEpisode(t);
     _showStage(t);
-    if (episode && !t.meters) levels = null;  // asked for once they are there
-    if (t && (!episode || t.meters) && levels?.trackId !== t.id) {
-      levels = null;
-      _loadLevels(t.id);
-    }
+    if (episode && !t.meters) SoundLevels.forget();  // asked for once they are there
+    else if (t) SoundLevels.want(t.id);
     const src = t?.art_hash ? `/art/${t.art_hash}-800.jpg`
       : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}&zone=${encodeURIComponent(s.zone || '')}` : '';
     const cover = $('npf-cover');

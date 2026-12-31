@@ -57,7 +57,7 @@ const Discs = (() => {
   }
 
   function _tracksHtml(album) {
-    const list = `<div data-rows class="tracklist px-3 py-1">${_tracklistHtml(album, shown.all ? null : shown.disc)}</div>`;
+    const list = `<div data-rows class="tracklist py-1">${_tracklistHtml(album, shown.all ? null : shown.disc)}</div>`;
     if (shown.all) return list;
     const mine = tracksOf(album, shown.disc), name = `disc ${shown.disc || '?'}`;
     return `<div class="disc-line">
@@ -71,7 +71,7 @@ const Discs = (() => {
   function html(album, track = null) {
     if (!many(album)) {
       shown = null;
-      return `<div data-rows class="tracklist bg-surface-low rounded-lg px-3 py-1">${_tracklistHtml(album)}</div>`;
+      return `<div data-rows class="tracklist bg-surface-low rounded-lg py-1">${_tracklistHtml(album)}</div>`;
     }
     if (shown?.album !== album.id || track || !numbers(album).includes(shown.disc)) {
       const chosen = _kept().find(([id]) => id === album.id)?.[1] ?? null;
@@ -105,7 +105,6 @@ const Discs = (() => {
     $('disc-all').setAttribute('aria-pressed', String(shown.all));
     $('disc-tracks').innerHTML = _tracksHtml(album);
     if (typeof _markCurrentTrack === 'function') _markCurrentTrack();
-    TrackTitles.watch($('disc-tracks'));
   }
 
   /** Scrolls so that `el` begins right under the bar; `up`: only back to it, when the page is past it. */

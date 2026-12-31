@@ -76,6 +76,9 @@ publisher is never asked for it, so many episodes in a list have none. It can ch
 **The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the
 limit, one at least), a slanted swipe too, and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
 
+The playing line of a list has a speaker whose three waves follow the music, from `/api/tracks/<id>/meters`: `cases/playing-icon.json` has the rules and numbers. One answer for a track, asked for only while that
+line is seen, music plays and the track has played for 3 seconds. Without levels, paused, and where less movement is asked for, it stands still with all its waves.
+
 **Record labels** (`"labels"` in `can`): `GET /api/labels` is the whole list, those with the most albums first: `id`, `name`, `count` and `albums`, the numbers of the albums.
 An album's page has its own in `labels`, the first one first. An album can have several, and many have none. "X", "x" and "X Records" are one label, known by its `id`: keep
 that, never the name, which is only shown. On a new installation they come in the course of some hours: `labels` in `/api/status` says for how many albums that is done (`running`, `done`, `total`). They are the labels an album came out on first, from MusicBrainz. How the page lists them, in which order and what the
