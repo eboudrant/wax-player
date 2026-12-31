@@ -14,7 +14,9 @@ BEGINS = AT - podcasts.EARLIER
 
 
 class MixedTest(test_podcast_play.EpisodeTest):
-    """The tests of an episode alone run here too: a queue with music around it takes nothing from them."""
+    """The tests of an episode alone are in their own file."""
+
+    vars().update({name: None for name in dir(test_podcast_play.EpisodeTest) if name.startswith("test_")})
 
     def queue(self, *tracks, start=0, **modes):
         """`E`: the episode."""
@@ -45,16 +47,17 @@ class MixedTest(test_podcast_play.EpisodeTest):
         length = length or (LENGTH if self.now() == "E" else 200)
         self.poll("PLAYING", length - 2, length)
         self.poll("STOPPED", 0, length)
+        self.until(lambda: self.pl._asking is None)
         return "stops" if self.pl.ended else self.now()
 
     def test_one_after_the_other(self):
         self.put(AT)
         self.queue(1, "E", 2)
         self.assertEqual(self.ends(), "E")
-        self.until(lambda: self.dev.uri.count(f"/media/{self.number}"))
+        self.assertIn(f"/media/{self.number}.mp3", self.dev.uri)
         self.assertEqual(self.pl._goes_on[1], BEGINS)
         self.assertEqual(self.ends(), 2)
-        self.assertIsNone(self.pl._goes_on)
+        self.assertNotEqual((self.pl._goes_on or [0])[0], self.pl._started, "music begins at its start")
         self.assertEqual(self.place(), (0, 1), "it was heard to its end")
         self.assertEqual(self.ends(), "stops")
         self.assertNotIn("SetNextAVTransportURI", self.dev.calls)
@@ -91,6 +94,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.queue("E", 1, start=1)
         self.poll("PLAYING", 1, 200)
         self.pl.previous()
+        self.until(lambda: self.pl._asking is None)
         self.assertEqual((self.now(), self.pl._goes_on[1]), ("E", BEGINS))
 
     def test_after_this_album_is_after_the_episode(self):
@@ -136,6 +140,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
                 began = time.monotonic()
                 press()
                 self.assertLess(time.monotonic() - began, 1, "no lock is held")
+                self.assertFalse(left is None and self.pl.state()["playing"], "shown as it is wanted at once")
                 slow.go.set()
                 time.sleep(0.2)
                 self.assertNotIn(f"/media/{self.number}", self.dev.uri)
@@ -167,6 +172,27 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.assertEqual((self.place(), self.place(other)), ((AT, 0), None))
         self.assertEqual(self.pl.queue[1].by, other, "the music is theirs")
 
+    def test_no_trace_also_after_a_restart(self):
+        kept, other = self.root / "queue.json", profiles.add("Bo", None)
+        self.put(AT)
+        self.pl = self.a_player(queue_file=kept)
+        self.queue("E", 1)
+        self.pl.transport = "STOPPED"
+        with profiles.use(other):
+            self.pl.resume()
+        self.pl._save_queue()
+        self.pl = self.a_player(queue_file=kept)
+        self.assertEqual(self.pl.queue[0].ear, other)
+        for at in (900, 940, 980):
+            self.poll("PLAYING", at)
+            self.later()
+        self.poll("PAUSED_PLAYBACK", 990)
+        self.assertEqual((self.place(), self.place(other)), ((AT, 0), None))
+        self.assertNotIn("position", self.pl.queue_view()["items"][0])
+        self.pl._paused_at = time.time() - player.PAUSE_ENDS_LISTEN - 1
+        self.pl.resume()
+        self.assertEqual(self.pl.queue[0].ear, "", "theirs again")
+
     def test_position_only_for_whose_it_is(self):
         other = profiles.add("Bo", None)
         self.put(AT)
@@ -184,3 +210,57 @@ class MixedTest(test_podcast_play.EpisodeTest):
             self.poll("PLAYING", 5, 200)
             self.ends()
         self.assertEqual({r["track_path"] for r in database.query("SELECT track_path FROM u.listens /* every profile */")}, {"A/01.flac", "A/02.flac"})
+
+    def test_next_again_passes_the_one_that_is_asked_for(self):
+        slow = self.slow()
+        self.queue(1, "E", 2)
+        self.poll("PLAYING", 20, 200)
+        self.pl.next()
+        self.until(lambda: slow.asked)
+        self.assertEqual(self.now(), 1, "the music plays on meanwhile")
+        self.pl.next()
+        slow.go.set()
+        time.sleep(0.2)
+        self.assertEqual(self.now(), 2)
+
+    def test_only_music_after_five_that_cannot_be_had(self):
+        asked = []
+        self.server.answers["/walk1.mp3"] = lambda h: (asked.append(1), h.say(404))
+        with mock.patch.object(podcastrelay, "AGAIN", 0):
+            self.queue(1, *["E"] * 9, 2)
+            self.assertEqual(self.ends(), 2)
+        self.assertEqual(len(asked), player.MISSING_MOST)
+
+    def test_a_list_that_begins_with_one_that_is_gone(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404)
+        self.queue("E", 1, 2)
+        self.assertEqual((self.now(), self.pl.state()["queue_length"]), (1, 3))
+        with self.assertRaises(player.UpnpError):
+            self.queue("E")
+        self.assertEqual(self.pl.state()["queue_length"], 3, "nothing changed")
+
+    def test_turned_off_the_music_goes_on(self):
+        self.queue(1, "E", 2)
+        self.poll("PLAYING", 20, 200)
+        with mock.patch.object(podcasts, "ready", lambda: False):
+            self.assertEqual(self.ends(), 2)
+
+    def test_a_long_queue_is_quick(self):
+        with database.lock():
+            c = database.conn()
+            c.executemany(
+                "INSERT INTO u.podcast_episodes (podcast, key, title, url, notes, links, seen, place, published, duration)"
+                " VALUES (1, ?, ?, '', '', '', 1, 9, 1, 60)",
+                [(f"k{n}", f"Walk {n}") for n in range(5000)],
+            )
+            c.commit()
+        episodes = [podcasts.number(r["id"]) for r in database.query("SELECT id FROM u.podcast_episodes")]
+        self.pl.play_tracks([1, *episodes * 4])
+        with database.lock():
+            database.conn().execute("DELETE FROM u.podcast_episodes")
+        statements = []
+        database.conn().set_trace_callback(statements.append)
+        self.addCleanup(database.conn().set_trace_callback, None)
+        self.pl.state()
+        self.assertEqual(self.pl.queue_view()["items"][0]["id"], 1)
+        self.assertLess(len(statements), 300, "read in parts, not one by one")

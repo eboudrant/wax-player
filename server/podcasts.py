@@ -737,16 +737,62 @@ def as_track(asked: int, plays: podcastrelay.File | None = None) -> dict | None:
     """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
     track's number asks here (database.get_track knows no episode), so no program ever gets one. `plays`: the file
     that this player was sent, for who hears it: it may be another one than what is remembered, or none is."""
-    rows = database.query(
-        "SELECT e.title, e.duration, e.podcast, e.codec, e.sample_rate, e.bits, e.size, e.lead, e.length, p.title AS name, p.picture"
-        " FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
-        (asked - NUMBERS,),
-    )
-    if not rows:
-        return None
-    e = rows[0]
+    return as_tracks({asked: plays}).get(asked)
+
+
+def as_tracks(asked: dict[int, podcastrelay.File | None]) -> dict[int, dict]:
+    """Many of them at once, for a queue: a number -> the episode, without those that are not there."""
+    rows = []
+    for some in _parts(list(asked)):
+        rows += database.query(
+            "SELECT e.id, e.title, e.duration, e.podcast, e.codec, e.sample_rate, e.bits, e.size, e.lead, e.length, p.title AS name, p.picture"
+            f" FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id IN ({','.join('?' * len(some))})",  # nosec B608 - only ?
+            some,
+        )
+    pictures = {p: podcastpictures.known(p) for p in {r["picture"] for r in rows}}
+    return {number(e["id"]): _as_track(e, pictures[e["picture"]], asked[number(e["id"])]) for e in rows}
+
+
+def _parts(asked: list[int]) -> list[list[int]]:
+    return [[n - NUMBERS for n in asked[i : i + 500]] for i in range(0, len(asked), 500)]
+
+
+def there(asked: list[int]) -> set[int]:
+    """Those of these episodes that are still known here."""
+    found = set()
+    for some in _parts(asked):
+        found |= {number(r["id"]) for r in database.query(f"SELECT id FROM u.podcast_episodes WHERE id IN ({','.join('?' * len(some))})", some)}  # nosec B608 - only ?
+    return found
+
+
+def followed(asked: list[int], who: str) -> set[int]:
+    """Those whose podcast this profile follows."""
+    found = set()
+    for some in _parts(asked):
+        rows = database.query(
+            "SELECT e.id FROM u.podcast_follows f JOIN u.podcast_episodes e ON e.podcast = f.podcast WHERE f.profile = ? AND f.ended IS NULL"
+            f" AND e.id IN ({','.join('?' * len(some))})",  # nosec B608 - only ?
+            (who, *some),
+        )
+        found |= {number(r["id"]) for r in rows}
+    return found
+
+
+def places(asked: list[int]) -> dict[int, dict]:
+    """How far the request's profile is in these."""
+    found = {}
+    for some in _parts(asked):
+        rows = database.query(
+            f"SELECT episode, position, played FROM u.podcast_places WHERE profile = wax_profile() AND episode IN ({','.join('?' * len(some))})",  # nosec B608 - only ?
+            some,
+        )
+        found.update({number(r["episode"]): {"position": r["position"], "played": bool(r["played"])} for r in rows})
+    return found
+
+
+def _as_track(e, picture: str, plays: podcastrelay.File | None) -> dict:
     return {
-        "id": asked,
+        "id": number(e["id"]),
         "kind": "episode",
         "podcast": e["podcast"],
         "title": e["title"],
@@ -756,7 +802,7 @@ def as_track(asked: int, plays: podcastrelay.File | None = None) -> dict | None:
         "album_id": 0,
         "disc_no": None,
         "disc_name": "",
-        "art_hash": podcastpictures.known(e["picture"]),
+        "art_hash": picture,
         "duration": e["duration"],
         **(quality(plays.size, plays.sound, e["duration"]) if plays and plays.size != e["size"] else _quality(e)),
     }

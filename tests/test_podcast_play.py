@@ -190,6 +190,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PLAYING", 197, 200)
         self.assertNotIn("SetNextAVTransportURI", self.dev.calls)
         self.poll("STOPPED", 0, 200)
+        self.until(lambda: self.pl._asking is None)
         self.assertEqual((self.pl.index, self.pl._goes_on[1]), (1, 1795))
 
     def test_the_last_minute_is_the_end(self):
@@ -618,7 +619,11 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.pl.queue, self.pl.index, self.pl.transport = player._entries([self.number]), 0, "STOPPED"
         with profiles.use(other):
             self.pl.resume()
-        self.assertEqual((self.pl._goes_on[1], self.pl.queue[0].by), (1795, other))
+        here = self.pl.queue[0]
+        self.assertEqual((self.pl._goes_on[1], here.by, here.ear), (1795, "main", other), "who does not follow it leaves nothing")
+        self.pl.transport = "STOPPED"
+        self.pl.resume()
+        self.assertEqual((here.by, here.ear), ("main", ""))
 
     def test_only_who_follows_it_plays_it_and_has_a_place(self):
         other = profiles.add("Bo", None)
