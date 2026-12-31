@@ -80,11 +80,13 @@ _newest = 0  # the last id given before this scan
 renumbered = False  # the last `follow` gave a track its id back: what goes by the ids (the search index) is made again
 
 
-def begin() -> None:
-    """A scan starts. A track that is there already has an id that somebody may use: only those that come now can take the one of a track that went."""
+def begin(again: bool = False) -> None:
+    """A scan starts. A track that is there already has an id that somebody may use: only those that come now can take the one of a track that went.
+    again: the scan before was not sure yet what went; those that came with it can too."""
     global _newest
     going.clear()
-    _newest = database.query("SELECT COALESCE(MAX(id), 0) AS n FROM tracks")[0]["n"]
+    if not again:
+        _newest = database.query("SELECT COALESCE(MAX(id), 0) AS n FROM tracks")[0]["n"]
 
 
 def _keep_ids(c, moves: dict[str, str]) -> None:

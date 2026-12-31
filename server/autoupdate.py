@@ -95,7 +95,7 @@ def listen(now: float) -> bool:
 
 def working() -> bool:
     """A scan, a backup or a restore is under way."""
-    return bool(scanner.state()["running"] or backup.status()["running"] or (config.DATA_DIR / backup.PENDING).exists())
+    return bool(scanner.state()["running"] or backup.status()["running"] or (config.DATA_DIR / backup.PENDING / "manifest.json").is_file())
 
 
 # ── what ──────────────────────────────────────────────────

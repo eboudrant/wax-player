@@ -3,10 +3,12 @@ back afterwards, on a simulated device."""
 
 import random
 import tempfile
+import threading
 import time
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
 from test_player_logic import ScriptedRenderer
 
@@ -165,6 +167,15 @@ class RunTest(unittest.TestCase):
     def test_unknown_token(self):
         with self.assertRaises(ValueError):
             calibrate.tap(self.pl, "nope", 0.0)
+
+    def test_whatever_fails_the_device_takes_commands_again(self):
+        calibrate.start(self.pl)
+        run = calibrate._runs[self.dev.udn]
+        with mock.patch.object(threading, "excepthook"), mock.patch.object(self.pl, "_play_at", side_effect=RuntimeError("no")):
+            with mock.patch.dict(run.saved, mode="play", entry=self.pl.queue[0].entry):
+                run.done.set()
+                self.assertTrue(run.ended.wait(10))
+        self.assertFalse(self.pl.calibrating)
 
 
 if __name__ == "__main__":

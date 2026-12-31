@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from server import backup, config, database, renderers
+from server import backup, config, database, gdrive, renderers
 from server.handler import Handler
 
 
@@ -582,6 +582,57 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(call("/api/backup/settings", {"keep": 7})[0], 400)
         status, body, _ = call("/api/backup")
         self.assertEqual((status, json.loads(body)["settings"]["keep"]), (200, 30))
+
+    def test_a_try_later_than_now_was_made_with_a_wrong_clock(self):
+        now = time.time()
+        self.assertTrue(backup._due(now, "00:00", now + 400 * 86400))
+
+    def test_one_try_a_day_also_when_the_settings_cannot_be_written(self):
+        now = time.time()
+        with mock.patch.object(renderers, "_write", side_effect=OSError(28, "No space left on device")), mock.patch.object(backup, "_tried", 0.0):
+            backup.run("daily")
+            self.assertFalse(backup._due(time.time(), "00:00", backup.status().get("last_try"), backup._tried))
+            self.assertGreaterEqual(backup._tried, now)
+
+    def test_a_wrong_value_does_not_end_the_daily_backup(self):
+        renderers.save_settings(backup_status={"last_try": "yesterday"})
+        died, looked = [], threading.Event()
+        real = backup.status
+        seen = lambda: looked.set() or real()  # noqa: E731
+        with mock.patch.object(threading, "excepthook", lambda a: died.append(a.exc_value)), mock.patch.object(threading, "Thread") as made:
+            backup.start_background()
+            loop = made.call_args.kwargs["target"]
+        waits = iter([None, None])
+        with (
+            mock.patch.object(backup, "_wake", mock.Mock(wait=lambda timeout: next(waits))),
+            mock.patch.object(backup, "status", seen),
+        ):
+            with self.assertRaises(StopIteration):  # it looked twice, and would look again
+                loop()
+        self.assertTrue(looked.is_set())
+
+    def test_what_a_killed_backup_left_goes_after_a_day(self):
+        d = backup.local_dir()
+        d.mkdir(exist_ok=True)
+        old, new, other = d / ".wax-player-backup-20260101-000000.zip.part", d / ".wax-player-backup-20260102-000000.zip.part", d / ".wax-player-mine.zip.part"
+        for f in (old, new, other):
+            f.write_bytes(b"x")
+        for f in (old, other):
+            os.utime(f, (1, 1))
+        backup.make_zip(d)
+        self.assertEqual([f.exists() for f in (old, new, other)], [False, True, True])
+
+    def test_the_page_waits_for_the_drive_once_a_minute(self):
+        asked = mock.Mock(side_effect=gdrive.DriveError("not reached"))
+        self.addCleanup(backup._drive_cache.clear)
+        on = {**backup.settings(), "drive_on": True}
+        with (
+            mock.patch.object(gdrive, "list_backups", asked),
+            mock.patch.object(gdrive, "connected", lambda: True),
+            mock.patch.object(backup, "settings", lambda: on),
+        ):
+            self.assertEqual([backup.list_drive(), backup.list_drive()], [([], "not reached")] * 2)
+        asked.assert_called_once_with(wait=10)
 
 
 if __name__ == "__main__":

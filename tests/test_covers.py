@@ -281,7 +281,7 @@ class CoversTest(unittest.TestCase):
             mock.patch.object(covers, "_apple", return_value=found),
             mock.patch.object(covers, "_deezer", return_value=found[:2]),
         ):
-            self.assertEqual(list(covers.auto_candidates(album)), [("apple", found[2]["url"])])
+            self.assertEqual(list(covers.auto_candidates(album, [])), [("apple", found[2]["url"])])
         self.assertEqual(metadata._similar("Some One!", "some one"), 1, "with words, the signs do not count")
         self.assertEqual(metadata._similar("", "="), 0)
         for ours, theirs in (("( )", "()"), ("…", "..."), (". . .", "..."), ("+", "\uff0b")):
@@ -295,7 +295,7 @@ class CoversTest(unittest.TestCase):
             mock.patch.object(covers, "_apple", return_value=apple),
             mock.patch.object(covers, "_deezer", return_value=[]),
         ):
-            got = list(covers.auto_candidates(album))
+            got = list(covers.auto_candidates(album, []))
         self.assertEqual(got[0], ("apple", "https://is1-ssl.mzstatic.com/d.jpg"))  # the owner's order: Apple first
         self.assertEqual(got[1], ("musicbrainz", "https://coverartarchive.org/release-group/abc/front-1200"))
 
@@ -324,6 +324,15 @@ class CoversTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(f"{self.base}/api/albums/99999/covers?source=files")
         self.assertEqual(e.exception.code, 404)
+
+    def test_a_place_that_does_not_answer_is_not_the_last_one_asked(self):
+        album = {"id": 1, "key": "k", "title": "Orbits", "artist": "Ada"}
+        down = mock.patch.object(covers, "_apple", side_effect=OSError("refused"))
+        with down, mock.patch.object(covers, "_deezer", return_value=[{"label": "Orbits", "artist": "Ada", "url": "https://x/1.jpg"}]):
+            with mock.patch.object(covers, "choose", return_value="d"):
+                self.assertEqual(covers.auto_pick(album), "deezer")
+        with down, mock.patch.object(covers, "_deezer", return_value=[]), self.assertRaises(OSError):
+            covers.auto_pick(album)  # tried again, not noted as an album without a cover
 
 
 if __name__ == "__main__":

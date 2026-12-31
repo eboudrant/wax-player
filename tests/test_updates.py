@@ -585,6 +585,16 @@ class UpdatesTest(unittest.TestCase):
             backup.before_new_version()
             self.assertEqual(updates.public()["data_from"], said)
 
+    def test_a_check_later_than_now_was_made_with_a_wrong_clock(self):
+        updates.check()
+        with updates._lock:
+            d = updates._cache()
+            d["checked"] = time.time() + 400 * 86400
+            updates._save_cache(d)
+        asked = len(self.d["asked"])
+        updates.check()
+        self.assertGreater(len(self.d["asked"]), asked)
+
 
 if __name__ == "__main__":
     unittest.main()

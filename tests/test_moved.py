@@ -5,10 +5,11 @@ import shutil
 import tempfile
 import time
 import unittest
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from server import albumedits, albumsets, boxsets, config, covers, database, libraries, moved, player, playlists, renderers, scanner
+from server import albumedits, albumsets, art, boxsets, config, covers, database, libraries, moved, player, playlists, renderers, scanner, trash
 
 NOW = time.time()
 
@@ -1049,6 +1050,61 @@ class MovedTest(unittest.TestCase):
         self.scan()
         self.assertEqual([r["title"] for r in database.query("SELECT title FROM albums")], ["Tides"])
         self.assertEqual({r["folder"] for r in database.query("SELECT folder FROM set_discs")}, {"Vol 1", "Volume 2"})
+
+    def test_a_copy_whose_discs_are_folders_side_by_side_goes_whole(self):
+        for top, pad in (("Good", 7), ("Old", 0)):
+            for d in (1, 2):
+                self.album(f"{top}/Blue CD{d}", f"Blue CD{d}", songs=[f"S{d}{i}" for i in range(3)], pad=d * 100 + pad)
+        self.scan()
+        ids = {r["folder"].split("/")[0]: r["id"] for r in database.query("SELECT id, folder FROM albums")}
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(trash.remove(ids["Old"], ids["Good"], "Blue", Message())["moved"], 6)
+        self.assertEqual([p for p in (self.music / "Old").rglob("*.flac")], [])
+
+    def test_a_music_folder_that_is_away_takes_no_cover_along(self):
+        second = self.music.parent / "second"
+        second.mkdir()
+        self.album("A", "A")
+        with mock.patch.object(self, "music", second):
+            self.album("B", "B", pad=50)
+        for folder in (self.music / "A", second / "B"):
+            (folder / "cover.jpg").write_bytes(b"x")
+        libraries.add(str(second))
+        covers = lambda: {r["title"]: r["art_hash"] for r in database.query("SELECT title, art_hash FROM albums")}  # noqa: E731
+        with mock.patch.object(art, "make_thumbnails", lambda *a: "d" * 16):
+            self.scan()
+            self.assertEqual(covers(), {"A": "d" * 16, "B": "d" * 16})
+            second.rename(second.parent / "off")
+            self.scan()
+            self.assertEqual(covers(), {"A": "d" * 16, "B": "d" * 16})
+            (self.music / "A" / "cover.jpg").unlink()
+            self.scan()
+            self.assertEqual(covers()["A"], "", "a picture that was taken away is gone")
+
+    def test_a_large_folder_renamed_keeps_the_ids(self):
+        for a in range(30):
+            self.album(f"Top/A{a}", f"A{a}", pad=a * 40)
+        self.scan()
+        ids = lambda: {r["id"] for r in database.query("SELECT id FROM tracks")}  # noqa: E731
+        before = ids()
+        (self.music / "Top").rename(self.music / "New")
+        self.addCleanup(setattr, scanner, "_doubt", {})
+        self.scan()  # not believed yet
+        self.assertEqual(len(ids()), 180)
+        now = time.time()
+        with mock.patch.object(scanner.time, "time", lambda: now + 61):
+            self.scan()
+        self.assertEqual(ids(), before)
+
+    def test_an_album_left_without_tracks_goes_with_the_next_scan(self):
+        self.album("A", "A")
+        self.album("B", "B", pad=50)
+        self.scan()
+        shutil.rmtree(self.music / "B")
+        with mock.patch.object(scanner, "rebuild_albums", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.scan()
+        self.scan()
+        self.assertEqual([r["title"] for r in database.query("SELECT title FROM albums")], ["A"])
 
 
 if __name__ == "__main__":

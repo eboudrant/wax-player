@@ -69,12 +69,16 @@ def _last_good() -> dict | None:
 
 def _write(file: Path, text: str) -> None:
     """All of it or nothing, also when the power goes."""
+    _written_beside(file, text).replace(file)
+
+
+def _written_beside(file: Path, text: str) -> Path:
     tmp = file.with_name(f"{file.name}.tmp")
     with open(tmp, "w") as f:
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
-    tmp.replace(file)
+    return tmp
 
 
 def _keep_copy(text: str) -> None:
@@ -89,13 +93,15 @@ def _put_right(error: ValueError) -> dict:
     good = _last_good()
     aside = SETTINGS_FILE.with_name(f"{SETTINGS_FILE.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
     then = "the last good settings are back" if good is not None else "no copy to go back to"
-    print(f"  {SETTINGS_FILE.name} is damaged ({error}): kept as {aside.name}, {then}", flush=True)
     try:
+        # written before the damaged one goes: a full disk would leave no file at all, which means no settings
+        new = _written_beside(SETTINGS_FILE, json.dumps(good, indent=2)) if good is not None else None
         SETTINGS_FILE.replace(aside)
-        if good is not None:
-            _write(SETTINGS_FILE, json.dumps(good, indent=2))
+        if new:
+            new.replace(SETTINGS_FILE)
+        print(f"  {SETTINGS_FILE.name} is damaged ({error}): kept as {aside.name}, {then}", flush=True)
     except OSError as e:
-        print(f"  the settings could not be put right on the disk: {e}", flush=True)
+        print(f"  {SETTINGS_FILE.name} is damaged ({error}) and could not be put right yet: {e}", flush=True)
     return good or {}
 
 

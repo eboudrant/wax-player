@@ -460,6 +460,13 @@ class Podcasts(unittest.TestCase):
             podcasts.get(p["id"])
         self.assertEqual({e["short_title"] for e in podcasts.get(p["id"])["items"]}, set(names))
 
+    def test_a_clock_that_was_ahead_does_not_hold_the_new_episodes_back(self):
+        later = time.time() + 400 * 86400
+        with mock.patch.object(podcasts.time, "time", lambda: later):
+            self.follow(item(1))
+        self.assertTrue(podcasts.due_step())
+        self.assertFalse(podcasts.due_step())
+
 
 if __name__ == "__main__":
     unittest.main()

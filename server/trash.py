@@ -153,7 +153,8 @@ def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
     folder = (base / rel).resolve() if rel and rel != "." else base
     if not folder.is_relative_to(base) or not _writable(folder):
         raise RemoveError("the music folder is read-only: mount it writable to remove files (see the install guide)", 409)
-    whole = folder != base and _only_album_files(folder, set(files))
+    # its folder is its first disc's: the others may be beside it
+    whole = folder != base and all(f.is_relative_to(folder) for f in files) and _only_album_files(folder, set(files))
     extra = []
     if whole:
         extra = sorted(p for p in folder.rglob("*") if p.is_file() and p not in set(files))

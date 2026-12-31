@@ -417,9 +417,10 @@ def refresh(podcast: int) -> None:
 
 
 def due_step() -> bool:
-    """The feed that waits longest is read, if one is due. Only of podcasts that somebody follows."""
+    """The feed that waits longest is read, if one is due. Only of podcasts that somebody follows. None is ever due more than about a day ahead:
+    one that is was put there while the clock was wrong."""
     now = time.time()
-    rows = database.query(f"SELECT id FROM u.podcasts p WHERE due <= ? AND {_FOLLOWED} ORDER BY due", (now,))  # nosec B608 - constants
+    rows = database.query(f"SELECT id FROM u.podcasts p WHERE (due <= ? OR due > ?) AND {_FOLLOWED} ORDER BY due", (now, now + 48 * HOUR))  # nosec B608 - constants
     podcast = next((r["id"] for r in rows if _unwritten.get(r["id"], 0.0) <= now), None)
     if podcast is not None:
         refresh(podcast)
@@ -466,9 +467,9 @@ def check() -> dict:
         c = database.conn()
         now = time.time()
         c.execute(
-            "UPDATE u.podcasts SET due = ? WHERE due > ? AND looked < ? AND failures = 0"
+            "UPDATE u.podcasts SET due = ? WHERE due > ? AND (looked < ? OR looked > ?) AND failures = 0"
             " AND id IN (SELECT podcast FROM u.podcast_follows WHERE profile = wax_profile() AND ended IS NULL)",
-            (now, now, now - CHECK_SECONDS),
+            (now, now, now - CHECK_SECONDS, now),
         )
         c.commit()
     _wake.set()

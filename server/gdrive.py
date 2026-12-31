@@ -120,8 +120,8 @@ def _request(method: str, url: str, data: bytes | None = None, headers: dict | N
         raise DriveError(f"Google Drive could not be reached: {getattr(e, 'reason', e)}") from e
 
 
-def _form(url: str, fields: dict) -> tuple[int, dict]:
-    status, body, _ = _request("POST", url, urllib.parse.urlencode(fields).encode(), {"Content-Type": "application/x-www-form-urlencoded"})
+def _form(url: str, fields: dict, wait: float = 60) -> tuple[int, dict]:
+    status, body, _ = _request("POST", url, urllib.parse.urlencode(fields).encode(), {"Content-Type": "application/x-www-form-urlencoded"}, wait)
     try:
         return status, json.loads(body or b"{}")
     except ValueError:
@@ -179,8 +179,10 @@ def _poll() -> None:
                 continue  # a new code was asked for meanwhile
         try:
             done = poll_once()
-        except DriveError as e:
-            _pending.update(error=str(e))
+        except DriveError:
+            continue  # not reached this time: the code is good until it expires
+        except OSError as e:
+            _pending.update(error=f"the sign-in could not be saved: {e}")
             return
         if done:
             return
@@ -243,7 +245,7 @@ def disconnect() -> None:
 # ── the Drive API ────────────────────────────────────────
 
 
-def _token() -> str:
+def _token(wait: float = 60) -> str:
     with _lock:
         d = _load()
         if not d.get("refresh_token"):
@@ -253,6 +255,7 @@ def _token() -> str:
         status, r = _form(
             f"{OAUTH}/token",
             {"client_id": d["client_id"], "client_secret": d["client_secret"], "refresh_token": d["refresh_token"], "grant_type": "refresh_token"},
+            wait,
         )
         if status != 200 or not r.get("access_token"):
             if r.get("error") == "invalid_grant":  # revoked on the account's side, or a test app's token past 7 days
@@ -263,8 +266,8 @@ def _token() -> str:
         return d["access_token"]
 
 
-def _api(method: str, url: str, data: bytes | None = None, headers: dict | None = None, ok=(200,)) -> tuple[bytes, dict]:
-    status, body, h = _request(method, url, data, {"Authorization": f"Bearer {_token()}", **(headers or {})}, timeout=300)
+def _api(method: str, url: str, data: bytes | None = None, headers: dict | None = None, ok=(200,), wait: float = 300) -> tuple[bytes, dict]:
+    status, body, h = _request(method, url, data, {"Authorization": f"Bearer {_token(min(wait, 60))}", **(headers or {})}, timeout=wait)
     if status not in ok:
         try:
             msg = json.loads(body).get("error", {}).get("message", "")
@@ -314,7 +317,7 @@ def upload(path: Path) -> dict:
     return json.loads(body)
 
 
-def list_backups() -> list[dict]:
+def list_backups(wait: float = 300) -> list[dict]:
     q = urllib.parse.urlencode(
         {
             "q": f"'{_folder()}' in parents and trashed = false and name contains 'wax-player-'",
@@ -323,7 +326,7 @@ def list_backups() -> list[dict]:
             "pageSize": 1000,
         }
     )
-    files = json.loads(_api("GET", f"{DRIVE}/files?{q}")[0]).get("files", [])
+    files = json.loads(_api("GET", f"{DRIVE}/files?{q}", wait=wait)[0]).get("files", [])
     return [f for f in files if f.get("name", "").endswith(".zip")]
 
 

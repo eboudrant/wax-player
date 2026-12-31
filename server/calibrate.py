@@ -270,34 +270,36 @@ def _restore(run: Run | Restore):
             run.ended.set()
             return
         try:
-            if dev is not None:
-                dev.call(AVT, "Stop", InstanceID=0)
-        except UpnpError:
-            pass
-        saved = run.saved
-        # the queue may be a shorter one meanwhile: by its entry, and nothing when that is gone
-        index = next((i for i, e in enumerate(pl.queue) if e.entry == saved["entry"]), -1)
-        pl._started += 1
-        pl.clock.reset()
-        try:
-            if saved["mode"] == "play" and index >= 0:
-                pl._play_at(index)
-                listen = saved["listen"]
-                if listen["entry"] == pl.queue[index].entry:  # the same listen goes on: no second play
-                    pl.listen_entry, pl.listened, pl.counted = listen["entry"], listen["listened"], listen["counted"]
-                if saved["at"] >= 1:
-                    pl._seek_once_playing(saved["at"])
-            elif saved["mode"] == "pause" and index >= 0:
-                url, meta = pl._item(index)
-                dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
-                pl.transport, pl.user_stopped, pl.position = "STOPPED", True, saved["at"]
-                pl.index = index
-            else:
-                pl.transport, pl.user_stopped = "STOPPED", True
-        except UpnpError as e:
-            pl.error = str(e)
-        pl.calibrating = False
-        if run.state != "error":
-            run.state = "done"
-        run.ended.set()
-        pl._wake.set()
+            try:
+                if dev is not None:
+                    dev.call(AVT, "Stop", InstanceID=0)
+            except UpnpError:
+                pass
+            saved = run.saved
+            # the queue may be a shorter one meanwhile: by its entry, and nothing when that is gone
+            index = next((i for i, e in enumerate(pl.queue) if e.entry == saved["entry"]), -1)
+            pl._started += 1
+            pl.clock.reset()
+            try:
+                if saved["mode"] == "play" and index >= 0:
+                    pl._play_at(index)
+                    listen = saved["listen"]
+                    if listen["entry"] == pl.queue[index].entry:  # the same listen goes on: no second play
+                        pl.listen_entry, pl.listened, pl.counted = listen["entry"], listen["listened"], listen["counted"]
+                    if saved["at"] >= 1:
+                        pl._seek_once_playing(saved["at"])
+                elif saved["mode"] == "pause" and index >= 0:
+                    url, meta = pl._item(index)
+                    dev.call(AVT, "SetAVTransportURI", InstanceID=0, CurrentURI=url, CurrentURIMetaData=meta)
+                    pl.transport, pl.user_stopped, pl.position = "STOPPED", True, saved["at"]
+                    pl.index = index
+                else:
+                    pl.transport, pl.user_stopped = "STOPPED", True
+            except UpnpError as e:
+                pl.error = str(e)
+        finally:  # whatever fails, the device takes commands again
+            pl.calibrating = False
+            if run.state != "error":
+                run.state = "done"
+            run.ended.set()
+            pl._wake.set()

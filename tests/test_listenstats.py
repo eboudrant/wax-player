@@ -2,9 +2,12 @@
 zone, what was heard (genre, decade, format, age of the music), skips and albums played start to finish."""
 
 import datetime
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from server import listenstats
+from server import database, history, listenstats
 
 UTC = datetime.UTC
 
@@ -103,6 +106,30 @@ class ListenStatsTest(unittest.TestCase):
         self.assertEqual(s["totals"]["listens"], 0)
         self.assertIsNone(s["busiest_day"])
         self.assertIsNone(s["skip_rate"])
+
+    def test_a_list_of_genres_counts_for_its_first(self):
+        rows = [row(1, ts(2026, 1, 1), genre="Folk"), row(2, ts(2026, 1, 2), genre="Folk, Chamber pop"), row(3, ts(2026, 1, 3), genre="Folk/Jazz")]
+        self.assertEqual([g["label"] for g in listenstats.compute(rows, LIB, now=ts(2026, 1, 4))["genres"]], ["Folk"])
+
+    def test_a_long_track_that_goes_on_counts_from_when_its_sound_began(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = database.connect(Path(tmp) / "library.db", Path(tmp) / "user.db")
+            try:
+                c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'k', 'Mixes', 'Ada', '.')")
+                c.execute(
+                    "INSERT INTO tracks (path, folder, mtime, size, title, duration, album_id, home_key) VALUES ('a.flac', '.', 0, 1, 'Mix', 7200, 1, 'k')"
+                )
+                began = ts(2026, 12, 20, 0, 10)
+                with mock.patch("server.history.time.time", lambda: began):
+                    listen = history.open_listen(c.execute("SELECT id FROM tracks").fetchone()[0], 6600.0, "x")
+                with mock.patch("server.history.time.time", lambda: began + 300):
+                    history.update_listen(listen, 6900.0, 300.0, True, "stopped")
+                s = listenstats.listening_stats(now=began + 400)
+            finally:
+                c.close()
+                database._conn = None
+        self.assertEqual([d["day"] for d in s["per_day"]], ["2026-12-20"])
+        self.assertEqual(s["longest_session"]["end"] - s["longest_session"]["start"], 300)
 
 
 if __name__ == "__main__":

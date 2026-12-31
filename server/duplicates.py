@@ -161,6 +161,34 @@ def explain(albums: list[dict]) -> dict:
     }
 
 
+def _same_songs(groups: list[list[dict]]) -> list[list[dict]]:
+    """Each group, parted where albums only share their name ("Name (1994)" and "Name (2001)"): copies have at least half of the smaller one's songs
+    in common, as in `explain`. An album without a title to compare stays."""
+    ids = [a["id"] for g in groups for a in g]
+    songs: dict[int, set[str]] = defaultdict(set)
+    for n in range(0, len(ids), 500):
+        some = ids[n : n + 500]
+        for r in database.query(f"SELECT album_id, title FROM tracks WHERE album_id IN ({','.join('?' * len(some))})", tuple(some)):  # nosec B608 - placeholders only
+            if t := title_key(r["title"]):
+                songs[r["album_id"]].add(t)
+
+    def alike(a: dict, b: dict) -> bool:
+        x, y = songs[a["id"]], songs[b["id"]]
+        return not x or not y or len(x & y) * 2 >= min(len(x), len(y))
+
+    out: list[list[dict]] = []
+    for g in groups:
+        parts: list[list[dict]] = []
+        for a in sorted(g, key=_rank):
+            part = next((p for p in parts if alike(p[0], a)), None)
+            if part is None:
+                parts.append([a])
+            else:
+                part.append(a)
+        out += parts
+    return out
+
+
 def find() -> dict:
     """Errors first, then warnings, each sorted by artist and title. An album still being copied is not looked at yet."""
     from server import scanner
@@ -174,7 +202,8 @@ def find() -> dict:
         by_album[(artist_key(a["artist"]), title_key(a["title"]))].append(a)
     explained = [{**_group("error", g), **explain(g)} for g in by_folder.values() if len(g) > 1]
     errors = [g for g in explained if g["kind"] != "discs"]  # CD1/ and CD2/ with other tracks: one set, not a duplicate
-    warnings = [_group("warning", g) for g in by_album.values() if len({a["folder"] for a in g}) > 1]
+    apart = lambda g: len({a["folder"] for a in g}) > 1  # noqa: E731
+    warnings = [_group("warning", g) for g in _same_songs([g for g in by_album.values() if apart(g)]) if apart(g)]
     order = lambda g: (g["artist"].casefold(), g["title"].casefold())  # noqa: E731
     errors.sort(key=order)
     warnings.sort(key=order)

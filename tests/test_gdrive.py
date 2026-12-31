@@ -212,12 +212,12 @@ class DriveTest(unittest.TestCase):
     def test_the_one_just_sent_stays_when_the_clock_is_behind(self):
         listed = [{"id": f"i{n}", "name": f"wax-player-backup-203001{n:02}-030000.zip"} for n in range(1, 7)]
         listed.append({"id": "new", "name": "wax-player-backup-20200101-030000.zip"})
-        with mock.patch.object(gdrive, "list_backups", lambda: listed), mock.patch.object(gdrive, "delete") as gone:
+        with mock.patch.object(gdrive, "list_backups", lambda wait=0: listed), mock.patch.object(gdrive, "delete") as gone:
             self.assertEqual(backup.prune_drive(5, spare=("new",)), 1)
         gone.assert_called_once_with("i1")
         self.connect()
         with mock.patch.object(gdrive, "upload", return_value={"id": "new"}), mock.patch.object(gdrive, "delete") as gone:
-            with mock.patch.object(gdrive, "list_backups", lambda: listed):
+            with mock.patch.object(gdrive, "list_backups", lambda wait=0: listed):
                 backup.save_settings(drive_on=True, local_on=False, drive_keep=5)
                 backup.run()
         gone.assert_called_once_with("i1")
@@ -289,6 +289,23 @@ class DriveTest(unittest.TestCase):
         self.assertTrue(self.g["revoked"], "revoked at Google")
         self.assertFalse(gdrive.connected())
         self.assertTrue(gdrive.state()["configured"], "the client stays, to connect again")
+
+    def test_a_hiccup_of_the_network_does_not_end_the_sign_in(self):
+        gdrive.set_client(CLIENT, "secret")
+        real, missed = gdrive._request, []
+
+        def once(method, url, *a, **k):
+            if url.endswith("/token") and not missed:
+                missed.append(url)
+                raise gdrive.DriveError("not reached")
+            return real(method, url, *a, **k)
+
+        with mock.patch.object(gdrive, "_request", once), mock.patch.object(gdrive.time, "sleep"):
+            gdrive.start_connect()
+            until = time.monotonic() + 10
+            while not gdrive.connected() and time.monotonic() < until:
+                threading.Event().wait(0.02)
+        self.assertTrue(missed and gdrive.connected())
 
 
 if __name__ == "__main__":
