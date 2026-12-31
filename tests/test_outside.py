@@ -221,7 +221,16 @@ class OutsideTest(test_door.Doors):
             )
         ]
         asked += [
-            ("GET", p) for p in ("/api/tracks/1234567890123/waveform", "/api/backup/download/x.zip", "/calibration/clicks.wav", "/api/outside", "/api/settings")
+            ("GET", p)
+            for p in (
+                "/api/tracks/1234567890123/waveform",
+                "/api/backup/download/x.zip",
+                "/api/log",
+                "/api/log/file",
+                "/calibration/clicks.wav",
+                "/api/outside",
+                "/api/settings",
+            )
         ]
         asked += [
             ("POST", p) for p in ("/api/albums/1/cover", "/api/albums/1/cover/upload", "/api/albums/1/details", "/api/renderers/select", "/api/player/wake")

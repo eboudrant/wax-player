@@ -2,7 +2,8 @@
 container's own log goes with each update, and is hard to reach on a NAS.
 
 - Everything that is printed goes on to where it always went; a copy of each line, with its time, goes into a file for each day (`log/`).
-- Not the lines about requests: there is one each second, and they hold what somebody searched. Of an error on a request only the first two words
+- Not the lines about requests: there is one each second, and they hold what somebody searched. Nor DEBUG_MEDIA's, which say
+  what plays. Of an error on a request only the first two words
   of its path are kept.
 - DAYS days, MOST bytes a day. In no backup. The files are the server's user's alone.
 - It never stands in the way: when a line cannot be written it is left out, and nothing is said about it.
@@ -16,6 +17,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 DAYS = 7
@@ -23,15 +25,27 @@ MOST = 2_000_000  # bytes in a day: something that goes wrong each second must n
 LONGEST = 1000  # characters of a line
 FULL = "the log is full for today"
 # Handler.log_message, here and at the door, and http.server's own words about a request that makes no sense
-_REQUEST = re.compile(r"\s*(?:\d\d:\d\d:\d\d  (?:outside )?\S+\s.*  ->  \S*|\".*\" \S+ \S+|code \d+, message .*)\s*")
+_REQUEST = re.compile(r"\s*(?:\d\d:\d\d:\d\d  (?:outside )?\S+\s.*  ->  \S*|\".*\" \S+ \S+|code \d+, message .*|media .*)\s*")
 _ASKED = re.compile(r"(error on \S+ (?:/[\w-]+){0,2})\S*")  # Handler._tell: the rest can be somebody's words
+_PERSON = re.compile(r"(\S?\*\*\*@)\S*")  # signin.hidden: what follows the @ can be a family's own name
 _NAME = re.compile(r"\d{4}-\d\d-\d\d\.log")
 
-_lock = threading.Lock()
+DEPTH = 8  # places in the code that a line about an error names, the last ones
+
+_lock = threading.RLock()  # Python itself can say something while a line is written, on the same thread: that one is left out
+_writing = False
 _folder: Path | None = None
 _file = None  # today's
 _day = ""
 _size = 0
+
+
+def what(error: BaseException) -> str:
+    """An error's kind and where it happened, and of the one that it came from."""
+    where = " < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(traceback.extract_tb(error.__traceback__, limit=-DEPTH)))
+    before = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    last = traceback.extract_tb(before.__traceback__, limit=-1) if before else []
+    return f"{type(error).__name__} at {where}" + (f", after {type(before).__name__} at {Path(last[0].filename).name}:{last[0].lineno}" if last else "")
 
 
 class _Copies:
@@ -75,13 +89,21 @@ def stop() -> None:
 
 
 def keep(line: str) -> None:
+    global _writing
     if not line.strip() or _REQUEST.fullmatch(line):
         return
     line = line.removeprefix("  ").rstrip()[:LONGEST]
+    line = _PERSON.sub(r"\1...", line)
     line = _ASKED.sub(r"\1", "".join(c if c.isprintable() else "?" for c in line))
     with contextlib.suppress(OSError, ValueError):
         with _lock:
-            _write(line)
+            if _writing:
+                return
+            _writing = True
+            try:
+                _write(line)
+            finally:
+                _writing = False
 
 
 def _write(line: str) -> None:

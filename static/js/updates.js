@@ -221,7 +221,7 @@ const Updates = (() => {
         <p class="text-sm text-on-surface">What the server did in the last ${log.days} days, to find out what went wrong.</p>
         ${log.lines.length ? `<pre class="font-mono text-xs text-outline whitespace-pre-wrap break-words mt-3">${log.lines.map(at).join('\n')}</pre>` : ''}
         <a class="btn-primary-new mt-3" href="/api/log/file?profile=${encodeURIComponent(WaxProfile.get())}" download><i class="bi bi-download"></i> Save the log</a>
-        <p class="text-xs text-outline mt-3">It can name your devices with their addresses, and a file, folder or album that made trouble. It says when music started or paused, not which. No searches and no passwords.</p>
+        <p class="text-xs text-outline mt-3">It can name your devices with their addresses, your folders, and a file or album that made trouble. It says when music started or paused, not which, and when somebody signed in from outside. No searches and no passwords.</p>
       </div>`;
   }
 

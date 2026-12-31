@@ -261,9 +261,9 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
     def handle_error(self, request, client_address):
-        """What nobody foresaw, with its traceback. Who left in the middle is none of it."""
-        if not isinstance(sys.exception(), ConnectionError):
-            super().handle_error(request, client_address)
+        """What nobody foresaw: its kind and where it happened. Who left in the middle is none of it."""
+        if not isinstance(error := sys.exception(), ConnectionError):
+            print(f"  an error: {serverlog.what(error)}")
 
 
 _asked = threading.Condition()
@@ -299,8 +299,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         print(f"  error on {self.command} {self._said_path()}: {self._said_error(e)}")
 
     def _said_error(self, e: Exception) -> str:
-        """For the log."""
-        return repr(e)
+        """For the log. Not its own words, which may repeat what was sent."""
+        return serverlog.what(e)
 
     def _said_path(self) -> str:
         """The path for the log: on one line, and without the key of a link (server/admins.py)."""

@@ -1,5 +1,6 @@
 """What the server says is kept for an admin to save (server/serverlog.py): for some days, without what anybody searched, and never in the way."""
 
+import contextlib
 import io
 import json
 import logging
@@ -113,6 +114,25 @@ class LogTest(unittest.TestCase):
         f = next((self.data / "log").iterdir())
         self.assertEqual((stat.S_IMODE(f.stat().st_mode), stat.S_IMODE(f.parent.stat().st_mode)), (0o600, 0o700))
 
+    def test_python_may_say_something_while_a_line_is_written(self):
+        real = serverlog._write
+
+        def write(line):
+            print("Exception ignored in ...", file=sys.stderr)
+            real(line)
+
+        with mock.patch.object(serverlog, "_write", write):
+            t = threading.Thread(target=print, args=("one",), daemon=True)
+            t.start()
+            t.join(5)
+            self.assertFalse(t.is_alive(), "it waits for itself")
+        self.assertEqual(self.kept(), ["one"])
+
+    def test_no_track_that_plays_and_not_who_signed_in(self):
+        print("  media GET /api/files/12?x=1 Range=- agent=x")
+        print("  sign-in: g***@family.example came in (Firefox)")
+        self.assertEqual(self.kept(), ["sign-in: g***@... came in (Firefox)"])
+
     def test_a_disk_that_takes_nothing_stops_nobody(self):
         print("before")
         with mock.patch.object(serverlog, "_write", side_effect=OSError(28, "full")):
@@ -162,6 +182,15 @@ class AnswerTest(unittest.TestCase):
         time.sleep(0.3)
         self.assertEqual(self.ask("/api/log")[0], 200)
         self.assertEqual(len(serverlog.last()["lines"]), 1)
+
+    def test_an_error_does_not_repeat_what_was_sent(self):
+        with mock.patch.object(Handler, "_server_log", side_effect=ValueError("secret")):
+            self.assertEqual(self.ask("/api/log?q=secret")[0], 500)
+        with mock.patch.object(Handler, "parse_request", side_effect=ValueError("secret")), contextlib.suppress(OSError):
+            self.ask("/api/log")
+        said = serverlog.everything().decode()
+        self.assertNotIn("secret", said)
+        self.assertEqual(said.count("ValueError at mock.py"), 2, said)
 
     def test_what_ffmpeg_says_names_no_file(self):
         f = Path("/music/An Artist/02 My Song.flac")
