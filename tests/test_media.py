@@ -2,6 +2,7 @@
 
 import base64
 import math
+import os
 import re
 import subprocess
 import tempfile
@@ -40,6 +41,47 @@ class Media(unittest.TestCase):
         with mock.patch.object(media.subprocess, "run", side_effect=AssertionError("a program was started")):
             self.assertIsNone(waveform.compute(Path("a"), 0))
             self.assertIsNone(meters.compute(Path("a"), 0))
+
+    def test_what_each_question_runs(self):
+        """Word for word: other words give other numbers, other pictures under another hash, or open what a stranger's file names."""
+        jpeg = "-map 0:v:0 -frames:v 1 -vf scale=300:300:force_original_aspect_ratio=decrease -map_metadata -1 -q:v 3 -f mjpeg pipe:1"
+        shown = (
+            "format=duration,format_name:format_tags:stream=codec_type,codec_name,sample_rate,bits_per_raw_sample,bits_per_sample,channels"
+            ":stream_disposition=attached_pic"
+        )
+        outline = (
+            "aformat=channel_layouts=mono,aresample=8000,asetnsamples=n=40:p=0,"
+            "astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,ametadata=print:file=-"
+        )
+        levels = (
+            "aformat=sample_rates=44100:channel_layouts=stereo,asetnsamples=n=2205:p=0,"
+            "astats=metadata=1:reset=1:measure_overall=none:measure_perchannel=RMS_level+Peak_level,ametadata=print:file=-"
+        )
+        f = Path("/m/a b.flac")
+        for ask, command, seconds, lowered in (
+            (lambda: media.about(f), f"probe -v quiet -print_format json -show_entries {shown} FILE", 60, False),
+            (lambda: media.jpeg(f, 300), f"ffmpeg -v error -i FILE {jpeg}", 60, False),
+            (lambda: media.jpeg(f, 300, "png_pipe", 99), f"ffmpeg -v error -protocol_whitelist file -max_pixels 99 -f png_pipe -i FILE {jpeg}", 60, False),
+            (lambda: media.pixels(f, 8), "ffmpeg -v error -i FILE -frames:v 1 -vf scale=8:8:flags=area -f rawvideo -pix_fmt rgb24 pipe:1", 20, False),
+            (lambda: media.outline(f, 5.0, 1000), f"ffmpeg -v error -i FILE -af {outline} -f null -", 300, False),
+            (lambda: media.levels(f), f"/bin/nice -n 10 ffmpeg -nostdin -v error -i FILE -af {levels} -f null -", 600, False),
+            (lambda: media.loudness(f), "ffmpeg -hide_banner -nostats -i FILE -map 0:a:0 -af ebur128=framelog=quiet -f null -", 900, os.name == "posix"),
+        ):
+            with (
+                self.subTest(command[:40]),
+                mock.patch.multiple(config, FFMPEG="ffmpeg", FFPROBE="probe"),
+                mock.patch.object(media.shutil, "which", return_value="/bin/nice"),
+                mock.patch.object(media.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"")) as run,
+            ):
+                ask()
+                (words,), how = run.call_args
+                self.assertEqual(words, [str(f) if w == "FILE" else w for w in command.split(" ")])
+                self.assertEqual((how["timeout"], bool(how.get("preexec_fn"))), (seconds, lowered))
+
+    def test_a_loudness_counts_whatever_ffmpeg_ends_with(self):
+        said = b"Summary:\n\n  Integrated loudness:\n    I:         -14.2 LUFS\n"
+        with mock.patch.object(media.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", said)):
+            self.assertEqual(media.loudness(Path("a")), -14.2)
 
     def test_levels_as_ffmpeg_prints_them(self):
         said = ["frame:0", "lavfi.astats.1.RMS_level=-20", "lavfi.astats.1.Peak_level=-1", "lavfi.astats.2.RMS_level=x", "lavfi.astats.2.Peak_level=-inf"]

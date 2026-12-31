@@ -16,7 +16,7 @@ waveform, meters and loudness.
 ## Verification
 - The version before and this one on ten files (FLAC in 16 and 24 bits, 96 kHz, MP3 with one channel, MP3 with a picture, WAV, AIFF, M4A, silence, a broken one
   and a picture): the very same commands and the very same answers.
-- `tests/test_media.py`: what comes when a program is not there, fails, hangs or says something odd, and that nobody else starts one.
+- `tests/test_media.py`: the commands word for word, what comes when a program is not there, fails, hangs or says something odd, and that nobody else starts one.
 
 ## Files modified
 `server/media.py`, `server/tags.py`, `server/art.py`, `server/covercolors.py`, `server/waveform.py`, `server/meters.py`, `server/loudness.py`,
