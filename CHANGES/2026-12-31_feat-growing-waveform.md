@@ -7,7 +7,8 @@ Prompts summary: the owner asked whether the waveform could be built while the e
 - As before, the server fetches the whole file once an episode has played for half a minute, at half a megabyte a second. New: ffmpeg reads the same
   bytes as they come. Nothing more is fetched, and the levels for the meters are still read from the whole file.
 - MP3 and AAC only, and only when the publisher says the size before. For the others, and for one made ahead of time, it comes in one go, as before.
-- What is kept is of a whole file of the right size only, all of it handed to ffmpeg: else the whole file is measured as before. The part so far is
+- What is kept is of a whole file of the right size only, all of it handed to ffmpeg: else the whole file is measured as before, and also
+  for one of less than ten minutes, where the half second counts that a file seems longer while it comes. The part so far is
   in memory, and goes when the fetch breaks off. It is for the profile that plays the episode, at home, not in private listening.
 - ffmpeg gets no name and no address for it: we hand it the bytes, and it may read nothing else.
 - `waveform_coming` on the track that plays, and `/api/tracks/<number>/waveform?part=1` with `until`. A client that does not know them sees what it saw.

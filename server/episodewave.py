@@ -61,6 +61,7 @@ LINES = 400  # bytes of ffmpeg's words for a frame of the levels, about twice wh
 ENDED = (255, -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL)  # how ffmpeg ends when somebody else ends it: the system at a stop, or for want of memory
 SEEN = 5.0  # seconds that a page's look is good for
 FORMATS = {"audio/mpeg": "mp3", "audio/aac": "aac", "audio/mp4": "mov", "audio/flac": "flac", "audio/wav": "wav", "audio/aiff": "aiff"}
+SHORT = 600.0  # seconds: read as it comes, a file is said to be up to a SLICE longer (what its encoder added at the end). There it counts
 COMING = ("mp3", "aac")  # what can be read from its beginning on, before the end is here
 LOUD = -14.0  # dB: the loudest place of one that is not all here yet, at least. Few talk louder, and the part then keeps its heights
 CODECS = "mp3float,mp3,aac,alac,flac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s8,pcm_s16be,pcm_s24be,pcm_s32be"
@@ -592,6 +593,8 @@ class _Meanwhile:
         levels = self._job.part
         if self._job.stopped:
             raise _No("stopped", SOON)
+        if len(levels) * SLICE < SHORT:
+            return None
         # a pipe that closed too early looks to ffmpeg like a good end
         return _whole(levels) if self._well and self._given == self._size and levels and max(levels) > -math.inf else None
 

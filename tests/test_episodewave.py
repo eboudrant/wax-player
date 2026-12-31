@@ -47,7 +47,7 @@ class Outlines(test_podcastrelay.Publisher):
     def setUp(self):
         super().setUp()
         self.sound = mp3()
-        for name, value in (("_job", None), ("_done", {}), ("_fetched", []), ("PACE", 1e9)):
+        for name, value in (("_job", None), ("_done", {}), ("_fetched", []), ("PACE", 1e9), ("SHORT", 0.0)):
             p = mock.patch.object(episodewave, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -336,6 +336,11 @@ class Outlines(test_podcastrelay.Publisher):
             gate.set()
             meanwhile._reads.join(5)
         self.assertEqual((self.ran, job.process), ([], after))
+
+    def test_a_short_one_is_measured_whole(self):
+        with mock.patch.object(episodewave, "SHORT", 600.0):
+            self.assertEqual(self.wants()["duration"], 8)
+        self.assertEqual(["pipe:0" in c for c, _ in self.ran], [True, False, False])
 
     def test_no_thread_to_be_had(self):
         self.sound = mp3(seconds=40, quiet=10)
