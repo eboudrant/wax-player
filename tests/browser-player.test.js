@@ -36,6 +36,7 @@ function page() {
     clearTimeout() {}, setTimeout: (fn, ms) => { if (ms < 5000) due = fn; return 1; },  // not the time limits of the requests
     fetch: async (url, how) => {
       if (!p.up) throw new TypeError('Failed to fetch');
+      if (url === '/api/hello') { p.asked = (p.asked || 0) + 1; return { ok: !p.away, status: p.away ? 502 : 200, body: null, json: async () => ({ app: 'wax-player' }) }; }
       if (url === A && p.hangs) { if (how.signal) throw new DOMException('too long', 'TimeoutError'); return new Promise(() => {}); }
       if (url === '/api/browser/sync') p.said = JSON.parse(how.body).report;
       if (url.startsWith('/api/player/')) {
@@ -77,6 +78,28 @@ test('the server goes away in the middle of a track: nothing is skipped, and it 
   assert.deepEqual([p.said.state, p.said.position], ['TRANSITIONING', 73]);
   assert.deepEqual([p.track().currentTime, p.track().paused], [73, false]);
   assert.equal(p.toasts.length, 1);
+});
+
+test('only the publisher of an episode does not answer: tried once more, then passed over, and no word of a lost connection', async () => {
+  for (const code of [NETWORK, UNSUPPORTED]) {
+    const p = page();
+    await p.sync();
+    p.status = 502;
+    await p.breaks(code, 73);
+    assert.deepEqual([p.sent, p.toasts, p.track().currentTime], [[], [], 73]);
+    await p.breaks(code, 73);
+    assert.deepEqual(p.sent, ['next']);
+    assert.deepEqual(p.toasts, ['This track could not be played: skipped']);
+  }
+});
+
+test('a proxy answers for a server that is away: the server is asked itself, and the music waits', async () => {
+  const p = page();
+  await p.sync();
+  Object.assign(p, { status: 502, away: true });
+  await p.breaks(NETWORK, 73);
+  assert.deepEqual([p.sent, p.asked], [[], 1]);
+  assert.match(p.toasts.join(), /connection to Wax Player was lost/);
 });
 
 test('until the file is there again, the place is where it goes on, not the start: for the bar and for the server', async () => {
@@ -196,7 +219,7 @@ test('the server is not there as a track starts: the browser calls it an unknown
 test('behind a proxy that answers for a server that is away: said once, and nothing is skipped', async () => {
   const p = page();
   await p.sync();
-  p.status = 502;
+  Object.assign(p, { status: 502, away: true });
   await p.breaks(NETWORK, 30);
   await p.sync();
   await p.breaks(NETWORK, 30);

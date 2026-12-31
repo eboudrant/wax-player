@@ -324,10 +324,15 @@ const BrowserPlayer = (() => {
     if (e.target !== cur || !curUri || !cur.error || broken !== null) return;
     const [uri, count, code, at] = [curUri, load, cur.error.code, place()];
     broken = at;
-    let there = true;
+    let [there, fails] = [true, false];
     try {
-      const r = await fetch(uri, { headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout?.(TELL_MS) });  // no answer is one too
+      let r = await fetch(uri, { headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout?.(TELL_MS) });  // no answer is one too
       r.body?.cancel();
+      if (r.status === 502) {  // the server says so itself of an episode whose publisher does not answer
+        r = await fetch('/api/hello', { signal: AbortSignal.timeout?.(TELL_MS) });
+        r.body?.cancel();
+        fails = r.ok;
+      }
       there = !isProxys(r.status);
     } catch (err) { there = false; }
     if (curUri !== uri || load !== count || broken === null) return;  // another track meanwhile
@@ -339,12 +344,12 @@ const BrowserPlayer = (() => {
     } else if (small.has(cur)) {
       asItIs.add(uri);
       goOn();
-    } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== here) {
+    } else if ((code === MediaError.MEDIA_ERR_NETWORK || fails) && retried !== here) {
       retried = here;
       goOn();
     } else {
       broken = null;
-      skip();
+      skip(fails);
     }
   }
 
@@ -358,9 +363,10 @@ const BrowserPlayer = (() => {
     if (want === 'PLAYING') play();
   }
 
-  function skip() {
+  /** `fails`: the server has no file to send, and what the browser says of its format means nothing. */
+  function skip(fails = false) {
     const ext = (curUri.match(/\.(\w+)\?/) || [])[1] || '';
-    const unsupported = cur.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
+    const unsupported = !fails && cur.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
     error = unsupported ? `${ext.toUpperCase()} does not play in this browser` : 'This track could not be played';
     toast(unsupported && /^aiff?$/i.test(ext) ? `${error} (Safari plays it): skipped` : `${error}: skipped`, 'error');
     syncSoon(0);
