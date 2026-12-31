@@ -2131,9 +2131,15 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .jam-says { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .jam-show { flex: none; }
 .jam-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.jam-called { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 4px; min-height: 40px; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.jam-called { display: flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 40px; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
 .jam-called > span { display: flex; min-width: 0; white-space: pre; }
 .jam-field { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid rgb(var(--wx-outline)); border-radius: var(--wx-radius); background: transparent; color: rgb(var(--wx-on-surface)); font-size: 16px; }
+.jam-dialog { max-width: 780px; container-type: inline-size; }
+@container (max-width: 639px) { .jam-halves { max-width: 380px; margin: 0 auto; } }
+@container (min-width: 640px) { .jam-halves { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; } .jam-in { margin-top: 20px; } }  /* the code, and who is there with the end */
+.jam-badge { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-primary)); color: rgb(var(--wx-on-primary)); font-size: 11px; font-weight: 700;
+  line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+#np-queue, #npf-queue { position: relative; }
 #jam-modal { z-index: 1058; }  /* it opens from Up next: above the drawer, and dimming it */
 @media (max-width: 639px) { #jam-modal { z-index: 1061; } }  /* the whole screen of a phone, over the player bar too: its last button is at the end */
 #jam-modal.active { background: rgb(var(--wx-scrim) / 0.6); }

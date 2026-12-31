@@ -3163,6 +3163,16 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await expect(page).toHaveScreenshot('jam-up-next.png');
   });
 
+  test('a jam runs: every page says so at the button of Up next, and repeat and shuffle rest', async ({ page }) => {
+    await openLibrary(page, { jam: RUNS, queue: TURNS });
+    const button = page.locator('#np-queue');
+    await expect(button.locator('.jam-badge')).toHaveText('4');
+    await expect(button).toHaveAccessibleName('Up next, a jam with 4 people');
+    await expect(button).toHaveAttribute('title', 'Up next, a jam with 4 people');
+    for (const id of ['np-shuffle', 'np-repeat', 'npf-shuffle', 'npf-repeat']) await expect(page.locator(`#${id}`)).toBeDisabled();
+    await expect(page).toHaveScreenshot('jam-badge.png');
+  });
+
   test('your jam: the window, a new name, somebody removed, the end', async ({ page }) => {
     await openLibrary(page, { jam: RUNS, queue: TURNS });
     const said = [];
@@ -3183,7 +3193,8 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await page.getByRole('button', { name: 'Remove Lea' }).click();
     await expect(page.locator('#jam-people li')).toHaveCount(3);
     await expect(page.locator('#jam-code svg')).toHaveCount(0);
-    await expect(page.locator('#jam-minutes')).toHaveText('Nobody new comes in now. Who is in stays in.');
+    await expect(page.locator('#jam-minutes')).toHaveText('Nobody new can join now. Who is in stays in.');
+    await expect(page).toHaveScreenshot('jam-door-closed.png');
     await page.getByRole('button', { name: 'Show a new code' }).click();
     await expect(page.locator('#jam-code svg')).toBeVisible();
     await page.getByRole('button', { name: 'End the jam' }).click();
@@ -3206,6 +3217,8 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await openLibrary(page, { jam: { ...RUNS, player: { udn: 'uuid:other', name: 'Kitchen' } }, queue: TURNS });
     await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
     await expect(page.locator('#jam-line')).toContainText('Jam on Kitchen · 4 people');
+    await expect(page.locator('#np-queue .jam-badge')).toHaveText('4');
+    await expect(page.locator('#npf-shuffle')).toBeEnabled();  // the turns are taken elsewhere
     await expect(page.locator('#queue-list .person')).toHaveCount(0);
     const other = await page.context().newPage(), asked = [];
     other.on('request', r => { if (r.url().includes('/api/jam')) asked.push(r.url()); });

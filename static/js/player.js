@@ -265,7 +265,7 @@ const REPEAT_LABEL = { off: 'Repeat: off', all: 'Repeat: the whole queue', one: 
 /** The repeat and shuffle buttons (the player bar's and the Now Playing screen's): lit when on. */
 function showPlayModes(s) {
   const repeat = s?.repeat || 'off';
-  const ours = !!(s && !s.external && s.queue_length);
+  const ours = !!(s && !s.external && s.queue_length) && !Jam.runsHere();  // in a jam everybody takes turns: the server refuses both
   for (const b of document.querySelectorAll('[data-repeat]')) {
     b.setAttribute('aria-pressed', String(repeat !== 'off'));
     b.title = REPEAT_LABEL[repeat];

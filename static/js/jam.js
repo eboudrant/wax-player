@@ -36,7 +36,7 @@ const Jam = (() => {
     const before = can;
     can = jam || '';
     if (!can) now = null;
-    if (before !== can) _look();
+    if (before !== can || can === 'runs' || running()) _look();  // for the badge, as often as the server is asked how it is
     draw();
   }
 
@@ -52,11 +52,11 @@ const Jam = (() => {
   async function _look() {
     clearTimeout(timer);
     const mine = ++asks;
-    if (!_inSight()) return;
+    if (!can || document.hidden) return;
     const answer = await apiGet('/api/jam', POLL_PATIENCE).catch(() => null);
     if (mine !== asks) return;
     if (answer) _take(answer);
-    timer = setTimeout(_look, LOOK);
+    if (_inSight()) timer = setTimeout(_look, LOOK);
   }
 
   async function _tell(what, body = {}) {
@@ -95,8 +95,24 @@ const Jam = (() => {
     return [i > 0, i >= 0 && i < own.length - 1];
   }
 
-  /** The head of the drawer: the button that starts one, or the line of the one that runs. */
+  /** How many take part, on the button of Up next: every page at home shows that one runs. */
+  function _badge() {
+    const n = running() ? now.guests.length + 1 : 0;
+    const title = !n ? 'Up next' : n === 1 ? 'Up next, a jam with only you' : `Up next, a jam with ${n} people`;
+    for (const id of ['np-queue', 'npf-queue']) {
+      const b = $(id);
+      if (b.title === title) continue;
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      b.querySelector('.jam-badge')?.remove();
+      if (n) b.insertAdjacentHTML('beforeend', `<span class="jam-badge" aria-hidden="true">${n}</span>`);
+    }
+    showPlayModes(playerState);  // repeat and shuffle rest
+  }
+
+  /** The head of the drawer: the button that starts one, or the line of the one that runs. And the button of Up next. */
   function draw() {
+    if (can || $('np-queue').querySelector('.jam-badge')) _badge();
     const here = can && queueIsOpen() && drawerTab === 'queue';  // `can` first: this is asked while the page loads
     $('jam-start').classList.toggle('hidden', !(here && now && !now.running && _here()));
     const line = $('jam-line');
@@ -127,23 +143,26 @@ const Jam = (() => {
     el.className = 'app-modal';
     el.id = MODAL;
     el.innerHTML = `
-      <div class="app-modal-dialog invite-dialog">
+      <div class="app-modal-dialog jam-dialog">
         <div class="app-modal-content bg-surface rounded-xl overflow-y-auto p-5">
           <div class="flex items-center justify-between gap-3">
             <h3 class="font-headline font-bold text-2xl text-on-surface outline-none" tabindex="-1">Your jam</h3>
             <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
           </div>
           <div id="jam-called" class="jam-called"></div>
+          <div class="jam-halves"><div>
           <div id="jam-code" class="mt-5"></div>
           <p id="jam-scan" class="text-lg font-semibold text-on-surface text-center mt-4 empty:hidden"></p>
           <p id="jam-minutes" class="text-sm text-on-surface-v text-center mt-1"></p>
           <div class="flex justify-center mt-3"><button class="btn-ghost-new" data-on-click="Jam.newCode()">Show a new code</button></div>
           <p class="text-sm text-on-surface-v text-center mt-5">Guests can search your music. They cannot play or download it on their phone.</p>
+          </div><div>
           <h4 class="jam-in">In the jam</h4>
           <ul id="jam-people"></ul>
           <label class="jam-skip"><span>Guests may skip</span><input id="jam-may-skip" type="checkbox" role="switch" class="wx-switch" data-on-change="Jam.skip(this)"></label>
           <button class="btn-ghost-new btn-danger jam-end" data-on-click="Jam.end()">End the jam</button>
           <p class="text-sm text-on-surface-v text-center mt-3">It ends by itself after 6 hours</p>
+          </div></div>
         </div>
       </div>`;
     document.body.appendChild(el);
@@ -171,7 +190,7 @@ const Jam = (() => {
       $('jam-scan').textContent = address ? 'Scan to add music' : '';
     }
     const minutes = Math.ceil(left / 60);
-    _say('jam-minutes', address ? `New guests for ${minutes > 1 ? `${minutes} more minutes` : 'less than a minute'}` : 'Nobody new comes in now. Who is in stays in.');
+    _say('jam-minutes', address ? `New guests for ${minutes > 1 ? `${minutes} more minutes` : 'less than a minute'}` : 'Nobody new can join now. Who is in stays in.');
     const html = `<li class="jam-person">${_letter(now)}<span class="flex-1 min-w-0">You</span><span class="jam-much">${esc(now.player?.name || '')}</span><span class="jam-no-x"></span></li>${
       now.guests.map(g => `<li class="jam-person">${_letter(g)}${_name(g.name, 'flex-1 min-w-0')}<span class="jam-much">${g.added ? `added ${g.added}` : 'just joined'}</span>
         <button class="track-action" data-guest="${g.number}" data-on-click="Jam.away(this.dataset.guest)" title="Remove" aria-label="Remove ${esc(g.name)}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>`).join('')}`;
@@ -226,16 +245,16 @@ const Jam = (() => {
 
   function away(number) {
     const g = now?.guests.find(x => x.number === Number(number));
-    if (g && confirm(`Remove ${g.name}? Their waiting songs go too, and the code is over: show a new one for others.`)) _tell('away', { guest: g.number });
+    if (g && confirm(`Remove ${g.name}? Their waiting songs go too. For other guests, show a new code.`)) _tell('away', { guest: g.number });
   }
 
   function end() {
-    if (confirm('End the jam? The songs that wait stay.')) _tell('end');
+    if (confirm('End the jam? The songs that wait stay in your queue.')) _tell('end');
   }
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) _look(); });
 
-  return { seen, drawer, queue, mark, steps, start, open, newCode, rename, typed, named, skip, away, end };
+  return { seen, drawer, runsHere: _runsHere, queue, mark, steps, start, open, newCode, rename, typed, named, skip, away, end };
 })();
 
 Acts.of('Jam', Jam, 'start open newCode rename typed named skip away end');

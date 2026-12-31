@@ -30,7 +30,7 @@ function page() {
     WaxZone: { get: () => p.zone }, waxHeaders: h => h, openNowPlaying: none, drawerTab: 'queue',
     BrowserPlayer: { udn: 'browser:x', press: () => false, comeHere: async () => true, position: () => null, untold: () => false, onState: none },
     Acts: { add: none }, playedEdge: () => 0, Asleep: { hasDevice: async () => true, far: () => false, halted: none, update: none }, Profiles: { heard: none, byMark: () => '' },
-    Jam: { queue: none, drawer: none, steps: () => null, mark: () => '' }, Sleep: any, Podcasts: any, Bookmarks: any, CoverColors: any, Playlists: any, Waveform: any, NowPlaying: any, Marquee: any, Keys: { keep: (at, draw) => draw() },
+    Jam: { queue: none, runsHere: () => false, drawer: none, steps: () => null, mark: () => '' }, Sleep: any, Podcasts: any, Bookmarks: any, CoverColors: any, Playlists: any, Waveform: any, NowPlaying: any, Marquee: any, Keys: { keep: (at, draw) => draw() },
     likesSaid: none, drawLinks: none, artistLink: String, heartButton: () => '', isEpisode: () => false, shownTitle: t => t?.title || '', esc: String, rowKey: () => '',
     fmtDuration: String, holdPlace: (at, draw) => { draw(); return true; }, failureText: String, toast: none, DeviceKinds: { icon: () => '', of: () => '' }, _discTitle: () => '',
     fetch: (url, how) => { p.sent.push([url.replace('/api/player/', ''), JSON.parse(how.body)]); return new Promise(answer => p.held.push(s => answer({ ok: true, json: async () => s }))); },
