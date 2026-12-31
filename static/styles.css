@@ -1143,6 +1143,10 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-line.current .pod-title { color: rgb(var(--wx-primary)); }
 .pod-line.played .pod-title { font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
 .pod-says { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); font-variant-numeric: tabular-nums; }
+.pod-beside { display: flex; min-width: 0; }  /* the podcast's name gives way, the date and the time never */
+.pod-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-when { flex: none; max-width: 100%; white-space: pre; }
+.pod-line .pod-when { white-space: pre-wrap; }  /* the narrowest phone: two lines, nothing is cut */
 .pod-line .pod-more { display: inline-flex; opacity: 1; }
 .pod-end { display: inline-flex; align-items: center; gap: 0.25rem; }
 .pod-end .heart-btn { min-width: 40px; min-height: 40px; }

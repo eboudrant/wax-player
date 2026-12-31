@@ -929,7 +929,7 @@ ${steps && !steps.some(Boolean) ? '' : `
       <span class="line-art">${art}${it.current ? PlayingIcon.html() : ''}</span>
       <div class="min-w-0">
         <p ${rowKey([title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate${episode ? ' queue-episode' : ''}">${esc(title)}</p>
-        <p class="text-xs text-on-surface-v truncate">${episode ? [Podcasts.link(it, Podcasts.follows(it.podcast), true), goesOn && esc(Podcasts.leftText(it))].filter(Boolean).join(' · ') : `${esc(it.artist)} · ${albumLink(it, true)}`}</p>
+        <p class="text-xs text-on-surface-v truncate">${episode ? Podcasts.beside(Podcasts.link(it, Podcasts.follows(it.podcast), true), it, goesOn ? Podcasts.leftText(it) : '') : `${esc(it.artist)} · ${albumLink(it, true)}`}</p>
         ${goesOn ? Podcasts.bar(it) : ''}
       </div>
       <div class="flex items-center">${Jam.mark(it) || Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${episode ? (it.duration ? fmtHours(it.duration) : '') : fmtDuration(it.duration)}</span>${buttons}</div>

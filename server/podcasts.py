@@ -881,7 +881,7 @@ def as_tracks(asked: dict[int, podcastrelay.File | None]) -> dict[int, dict]:
     rows = []
     for some in _parts(list(asked)):
         rows += database.query(
-            "SELECT e.id, e.title, e.duration, e.podcast, e.codec, e.sample_rate, e.bits, e.size, e.lead, e.length, p.title AS name, p.picture"
+            "SELECT e.id, e.title, e.published, e.duration, e.podcast, e.codec, e.sample_rate, e.bits, e.size, e.lead, e.length, p.title AS name, p.picture"
             f" FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id IN ({','.join('?' * len(some))})",  # nosec B608 - only ?
             some,
         )
@@ -963,6 +963,7 @@ def _as_track(e, picture: str, plays: podcastrelay.File | None) -> dict:
         "podcast": e["podcast"],
         "title": e["title"],
         "short_title": _short(e["podcast"], e["title"]),
+        "published": e["published"],
         "artist": e["name"],
         "album": e["name"],
         "album_id": 0,

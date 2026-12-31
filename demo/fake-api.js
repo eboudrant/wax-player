@@ -1006,7 +1006,7 @@
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: isEpisode(t.id) ? !!likedOf()[t.id] : mine().likedTracks.includes(t.id),
-          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, waveform: true, meters: true, meters_coming: false, ...soundOf(t) } : {}) },
+          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, published: t.published, waveform: true, meters: true, meters_coming: false, ...soundOf(t) } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
@@ -1042,7 +1042,7 @@
         index: s.index, version: s.version,
         items: s.queue.map((e, pos) => {
           const t = playable(e.track);
-          if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, short_title: t.short_title, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', ...soundOf(t), by: chosen(e.by), current: pos === s.index,
+          if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, short_title: t.short_title, published: t.published, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', ...soundOf(t), by: chosen(e.by), current: pos === s.index,
             ...(chosen(e.by) === who ? { position: podcastsOf().places[t.id]?.position || 0, played: !!podcastsOf().places[t.id]?.played } : {}) };
           const a = albumNow(t.album_id);
           return { pos, entry: e.entry, id: t.id, title: t.title, artist: t.artist, duration: t.duration, album_id: a.id, album: a.title, art_hash: a.art_hash, ...discOf(t), by: chosen(e.by), current: pos === s.index, ...(jam && e.guest ? { guest: e.guest } : {}) };
