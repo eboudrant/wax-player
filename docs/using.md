@@ -70,6 +70,7 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 - **Now Playing**: a big cover and analog VU meters that move with the music.
 - **Playlists**: each person makes their own, from tracks and albums, at home and away.
 - **Podcasts**: from a link, and each person goes on where they stopped. Off until you turn them on in Settings > Experimental.
+- **A jam**: friends scan a code and add songs to what plays at home, everybody in turn. Off until you turn it on in Settings > Experimental ([how](jam.md)).
 - **History**: every listen, and Play resumes a track where it stopped. Likes, tags and statistics too. Incognito records nothing.
 - **Profiles**: several people, one library. Each has their own likes, history, statistics and theme.
 - **Album pages**: story, label, release date and missing covers, found online. Box sets are grouped as one album.

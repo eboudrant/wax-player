@@ -114,6 +114,7 @@ ONLY_HTTPS = f"max-age={180 * 86400}"
 # What the sign-in page says: the title, the words (<who> is the refused address), a note over the button, the button ("": none)
 ASK = ("Sign in to listen", "Only people on the list of this server get in. Google tells it only your e-mail address.")
 GOOGLE = "Sign in with Google"
+ASK_IN_A_JAM = "Only people on the list of this server get in, and guests of a jam while it runs. Google tells it only your e-mail address."
 PAGES = {
     "": (*ASK, "", GOOGLE),
     "out": (*ASK, "You are signed out here. Sign in again to go on.", GOOGLE),
@@ -826,6 +827,8 @@ class DoorHandler(Handler):
     def _sign_in_page(self, for_device: bool = False):
         why = self._query("why")
         title, words, note, button = PAGES.get(why, PAGES[""])
+        if title == ASK[0] and jam.ready():
+            words = ASK_IN_A_JAM
         who = ""
         if self._cookies[REFUSED] and why == "not_listed":
             with contextlib.suppress(ValueError):

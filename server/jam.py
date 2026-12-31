@@ -3,7 +3,7 @@ wax-player: a jam: friends add songs to what plays at home, from their own brows
 Whoever is at home starts it, for the device that plays. It has a code to scan, and each guest a name of their choice; their songs take turns
 (server/turns.py). One jam at a time.
 
-- `BUILT` is False until all of it is there: then no request and no saved setting can turn it on (`ready`, the one question).
+- While `BUILT` is False no request and no saved setting can turn it on (`ready`, the one question).
 - It is there only while the port for outside may be open (server/signin.py), as guests come in that way.
 - It is in memory only and ends with the server. It also ends by `end`, after LASTS, when nothing has played for QUIET, when its queue goes to a
   browser, when its player is gone for LOST, and with whatever `ready` asks for, also when that is back a moment later. Names, code and passes are gone
@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 
 from server import browser, player, profiles, renderers, signin, turns
 
-BUILT = False  # the way in for guests, and the pages, are still to come
+BUILT = True  # all of it is there. False: nothing turns it on
 SETTING = "jam"
 GOOD = 15 * 60  # seconds for a code
 LASTS = 6 * 3600

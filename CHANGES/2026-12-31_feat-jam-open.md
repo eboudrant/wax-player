@@ -1,0 +1,24 @@
+# A jam: the switch, the guide and the demo
+
+**Date:** 2026-12-31
+**Type:** feat
+
+## Intent
+Prompts summary: a jam, as an experiment: friends add songs to what plays at home, everybody in turn.
+
+The last part. With it the switch **A jam with friends** is in Settings > Experimental, off at first.
+
+## Design
+- Off until an admin turns it on at home, and only while Wax Everywhere is open.
+- While it is on, the page to sign in says the truth: "Only people on the list of this server get in, and guests of a jam while it runs."
+- A guide of its own, `docs/jam.md`: how to start one, what guests can do and what they cannot, who can come in with a code, and how it ends.
+- The demo has a jam too: two invented friends come in after some seconds and add songs in turn. The code there leads nowhere.
+
+## Changes
+- `server/jam.py` `BUILT` is True.
+
+## Verification
+- `tests/test_jam.py`, `tests/test_jam_guests.py`, `tests/demo.test.js`.
+
+## Files modified
+- `server/jam.py`, `server/door.py`, `demo/fake-api.js`, `shared/examples/`, `docs/jam.md`, `docs/listen-from-outside.md`, `docs/using.md`, `docs/README.md`, `tests/test_jam.py`, `tests/test_jam_guests.py`, `tests/demo.test.js`, `CLAUDE.md`

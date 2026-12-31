@@ -72,9 +72,10 @@ class JamTest(Jams):
             self.refuses("off", jam.start, self.pl)
             self.assertNotIn("jam", hello.answer()["can"])
 
-    def test_what_is_in_the_code_today(self):
-        source = (cases.Path(jam.__file__)).read_text()
-        self.assertIn("\nBUILT = False", source, "it is opened on purpose, with the last part")
+    def test_it_is_built_and_off_at_first(self):
+        self.assertIn("\nBUILT = True", cases.Path(jam.__file__).read_text())
+        renderers.save_settings(jam=False)
+        self.assertEqual((jam.ready(), jam.public()), (False, {"on": False, "off": "", "built": True}))
 
     def test_it_needs_the_way_in(self):
         self.assertIn("jam", hello.answer()["can"])

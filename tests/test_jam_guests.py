@@ -153,6 +153,14 @@ class TheDoor(Guests):
         self.assertEqual((nobody[0], nobody[1]["why"]), (401, "out"))
         self.assertEqual(self.ask("POST", "/jam/look", {"code": self.code()}), (200, {"host": "Sam"}))
 
+    def test_the_sign_in_page_says_it_while_the_switch_is_on(self):
+        said = "and guests of a jam while it runs"
+        self.assertIn(said, self.ask("GET", "/auth/")[1].decode())
+        with mock.patch.object(jam, "is_on", lambda: False):
+            page = self.ask("GET", "/auth/")[1].decode()
+        self.assertNotIn("jam", page)
+        self.assertIn("Only people on the list of this server get in.", page)
+
     def test_what_may_run_in_the_page(self):
         _, headers, page = self.raw("GET", "/jam")
         may = dict(d.strip().split(" ", 1) for d in headers["Content-Security-Policy"].split(";"))
