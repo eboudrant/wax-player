@@ -29,7 +29,7 @@ The same as above, with one thing more: a page that you open shows a device at h
 A phone, tablet or browser that plays music itself, or did in the last 15 minutes, stays on its own.
 
 ```mermaid
-flowchart LR
+flowchart TD
   A["A page is opened"] --> Q{"Does it play music itself,<br>or did it just now?"}
   Q -- yes --> S["It stays on its own queue"]
   Q -- no --> H{"Does a device at home play?"}
@@ -79,15 +79,11 @@ With **One queue for every device** there are two differences:
 | **Add to queue** | It comes at the end |
 
 ```mermaid
-flowchart LR
-  subgraph Before
-    direction LR
-    a1["Track 1<br>plays now"] --> a2["Track 2"]
-  end
-  subgraph After["After Play next with X, and Add to queue with Y"]
-    direction LR
-    b1["Track 1<br>plays now"] --> bx["X"] --> b2["Track 2"] --> by["Y"]
-  end
+flowchart TD
+  Before["<b>Before</b><br>1. Track 1, plays now<br>2. Track 2"]
+  Next["<b>Play next</b> with Track X<br>1. Track 1, plays now<br>2. Track X<br>3. Track 2"]
+  End["<b>Add to queue</b> with Track Y<br>1. Track 1, plays now<br>2. Track X<br>3. Track 2<br>4. Track Y"]
+  Before --> Next --> End
 ```
 
 ## Whose listening it is
