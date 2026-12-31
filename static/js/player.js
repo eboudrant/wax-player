@@ -282,19 +282,31 @@ function showPlayModes(s) {
   }
 }
 
+const _modesWished = {};  // repeat and shuffle on their way to the server: { value, zone }
+
+/** Shown at once, and what the next tap goes on from: a state that comes before the answer to `send` is from before. */
+async function _wishMode(name, value, send) {
+  const wish = _modesWished[name] = { value, zone: WaxZone.get() };
+  if (playerState) playerState[name] = value;
+  showPlayModes(playerState);
+  try {
+    await send();
+  } finally {
+    if (_modesWished[name] === wish) delete _modesWished[name];
+  }
+}
+
 function cycleRepeat() {
   const mode = REPEAT_NEXT[playerState?.repeat || 'off'];
-  showPlayModes({ ...playerState, repeat: mode });  // at once; the device's answer confirms it
-  playerCommand('repeat', { mode });
+  _wishMode('repeat', mode, () => playerCommand('repeat', { mode }, QUEUE_PATIENCE));
 }
 
 function toggleShuffle() {
   const on = !playerState?.shuffle;
-  showPlayModes({ ...playerState, shuffle: on });
-  _inQueueTurn(async () => {
+  _wishMode('shuffle', on, () => _inQueueTurn(async () => {
     await playerCommand('shuffle', { on }, QUEUE_PATIENCE);
     _queueVersion = -1;  // dealt anew
-  });
+  }));
 }
 
 function togglePlay() {
@@ -428,13 +440,14 @@ function _showPosition(pos, dur) {
 function _seekCommand(position) {
   _optimistic({ pos: position });
   _seeking = true;
-  playerCommand('seek', { position: Math.round(position) }).finally(() => { _seeking = false; });
+  playerCommand('seek', { position: Math.round(position) })
+    .finally(() => { _seeking = document.getElementById('np-seek').classList.contains('dragging'); });  // a finger may hold it again
 }
 
 function initSeekBar() {
   const seek = document.getElementById('np-seek');
   if (!seek) return;
-  let drag = null;  // { pointerId, pos }
+  let drag = null;  // { pointerId, pos, track }
   const duration = () => playerState?.track?.duration || 0;
   attachSeekTip(seek, duration);
   const posAt = e => {
@@ -449,9 +462,9 @@ function initSeekBar() {
   const end = (e, commit) => {
     if (!drag || e.pointerId !== drag.pointerId) return;
     seek.classList.remove('dragging');
-    const pos = drag.pos;
+    const { pos, track } = drag;
     drag = null;
-    if (commit) _seekCommand(pos);
+    if (commit && playerState?.track?.id === track) _seekCommand(pos);  // not in the next one, which began meanwhile
     else _seeking = false;
   };
   seek.addEventListener('pointerdown', e => {
@@ -460,7 +473,7 @@ function initSeekBar() {
     seek.setPointerCapture(e.pointerId);
     seek.classList.add('dragging');
     _seeking = true;  // polling must not move the thumb under the pointer
-    drag = { pointerId: e.pointerId, pos: 0 };
+    drag = { pointerId: e.pointerId, pos: 0, track: playerState.track.id };
     preview(posAt(e));
   });
   seek.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.pointerId) preview(posAt(e)); });
@@ -695,6 +708,7 @@ function _applyState(s, sent) {
     clearTimeout(_volumeTimer);
     _volumeTouched = 0;
   }
+  for (const [name, wish] of Object.entries(_modesWished)) if (wish.zone === WaxZone.get()) s[name] = wish.value;
   _levelAt = Date.now();
   const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
   if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
@@ -717,7 +731,11 @@ function _applyState(s, sent) {
   CoverColors.update(t);
   Podcasts.onState(s);
   if (typeof NowPlaying !== 'undefined') NowPlaying.update(s);
-  if (!visible) return;
+  if (!visible) {
+    _markCurrentTrack();
+    if (queueIsOpen() && drawerTab === 'album') loadDrawerAlbum();
+    return;
+  }
 
   const art = document.getElementById('np-art');
   const now = !t && s.external ? s.now : null;  // the device's own playback (radio, Spotify...), when it tells
@@ -910,12 +928,14 @@ function _queueRowHtml(it, total, current = -1) {
 
 /** `opened`: the list is looked at anew, from what plays. Else it stays where it was scrolled to. */
 async function _loadQueue(force = false, opened = false) {
+  const zone = WaxZone.get();
   let q;
   try {
     q = await apiGet('/api/player/queue', POLL_PATIENCE);
   } catch (e) {
     return false;  // the list stays; the next state that tells of a change asks again
   }
+  if (WaxZone.get() !== zone) return false;  // of the device before: the one chosen since is asked too
   if (!force && q.version === _queueVersion) return true;
   _queueVersion = q.version;
   _queueShown = q;
@@ -1014,7 +1034,8 @@ const _queueKey = it => it.entry || it.pos;  // another server's queue may come 
 
 function _queueChange(op, key, by = 0) {
   return _inQueueTurn(async () => {
-    if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return toast(UNREACHABLE, 'error');  // changed elsewhere, or the last answer was lost
+    const zone = WaxZone.get();
+    if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return zone === WaxZone.get() ? toast(UNREACHABLE, 'error') : undefined;  // changed elsewhere, or the last answer was lost
     const { items, index } = _queueShown;
     const it = items.find(i => _queueKey(i) === key);
     if (!it) return;  // gone meanwhile
