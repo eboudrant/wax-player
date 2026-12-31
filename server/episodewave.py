@@ -13,9 +13,10 @@ plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg
   stop has cut off, as for an update, waits for SOON only: nothing was wrong with it.
 - It must be the file that plays, by its place and its size, whole: another one can have other advertising in it, and other lengths.
 - It comes in by the one way out (server/outward.py). ffmpeg never gets an address. An MP3 or AAC file is read for the outline while it comes
-  (`_Meanwhile`): we hand its bytes on, and a page that asks for the part so far is given it, from memory. What is kept is of a whole file of
-  the right size only: else the part is dropped. Every other kind, and the levels, are read once the file is whole. A stranger made it: ffmpeg is
-  told what it is, by its first bytes, and may open nothing else, read no list of other files, and decode a few kinds of sound only. It has a small
+  (`_Meanwhile`), when the publisher says that it has the size of the one that plays: we hand its bytes on, and the fetch never waits for ffmpeg.
+  The part so far is in memory, for the page of the person it is made for, at home. Kept is only what comes of a whole file, all of it handed on,
+  with ffmpeg at a good end: else the whole file is measured. So is every other kind, one made ahead of time, and the levels of all. A stranger made it:
+  ffmpeg is told what it is, by its first bytes, and may open nothing else, read no list of other files, and decode a few kinds of sound only. It has a small
   environment, an end to its time, and the lowest priority. Nothing it says is kept but POINTS numbers.
 - The outline is kept before the levels are begun, and stays when they fail. One without levels, from before there were any or as they were
   pruned, is fetched for again under the same rules: `due` says from when on. What the file itself is to blame for is not tried again.
@@ -40,7 +41,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO
 
-from server import config, database, episodeformat, episodelevels, meters, outward, podcastrelay, podcasts, waveform
+from server import config, database, episodeformat, episodelevels, meters, outward, podcastrelay, podcasts, profiles, waveform
 
 log = logging.getLogger("wax-player")
 
@@ -55,6 +56,7 @@ SPARE = 3  # the disk has room for so many of them
 LOOKS = 16_000_000  # bytes between two looks at the disk
 SLICE = 0.5  # seconds of sound that ffmpeg measures at once
 MOST_SECONDS = 900.0  # for ffmpeg, each time
+AFTER = 180.0  # for one that reads as the file comes, from the last piece on
 LINES = 400  # bytes of ffmpeg's words for a frame of the levels, about twice what they are
 ENDED = (255, -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL)  # how ffmpeg ends when somebody else ends it: the system at a stop, or for want of memory
 SEEN = 5.0  # seconds that a page's look is good for
@@ -77,11 +79,13 @@ class _Refused(_No):
 
 
 class _Job:
-    def __init__(self, number: int, key: str = "", ahead: bool = False):
+    def __init__(self, number: int, key: str = "", ahead: bool = False, who: str = ""):
         self.number, self.key, self.stopped, self.process = number, key, False, None
+        self.who = who  # plays it
         self.ahead = ahead  # nobody plays it
         self.ends = False  # its work is done, or went wrong: only words are written now
         self.over = threading.Event()
+        self.size = 0  # bytes of the file that is fetched
         self.part: list[float] = []  # the levels of its slices so far, while it comes
         self.was, self.got = "", 0  # what became of it (episodeahead.py), and the bytes that came
 
@@ -152,22 +156,19 @@ def levels(number: int, mine: bool) -> dict | None:
     return episodelevels.get(key, _size(key), duration) if points and fits else None
 
 
-def coming(number: int) -> bool:
-    """A part of its outline can be had, and the rest is on its way."""
+def coming(number: int, who: str) -> bool:
+    """A part of its outline can be had, and the rest is on its way. Only for whom it is made: a line that grows tells that somebody listens now."""
     job = _job
-    return bool(job and job.number == number and job.part and not job.stopped)
+    mine = job and job.number == number and job.part and not job.stopped and job.who == who and not profiles.setting("incognito", who)
+    plays = podcastrelay.known(number)  # another file than the one that plays by now: its bars would stand in the wrong places
+    return bool(mine and (not plays or plays.size == job.size) and config.WAVEFORM and podcasts.ready() and podcasts.follows(number, who))
 
 
-def part(number: int, mine: bool) -> dict | None:
-    """What there is of an outline that is being made: `points` for the seconds up to `until`, evenly. `mine`: only for who follows the podcast."""
+def part(number: int, who: str) -> dict | None:
+    """What there is of an outline that is being made: `points` for the seconds up to `until`, evenly. For home only."""
     job = _job
-    if not config.WAVEFORM or not podcasts.ready() or not coming(number):
+    if not coming(number, who):
         return None
-    if mine:
-        try:
-            podcasts.episode(number)
-        except podcasts.NotHere:
-            return None
     levels = job.part[:]
     n = min(len(levels), waveform.POINTS)
     return {"until": len(levels) * SLICE, "points": waveform.levels(_shared_out(levels, n), n, LOUD)}
@@ -187,14 +188,14 @@ def all_there(number: int, key: str) -> bool:
 def words(number: int, who: str, duration: float, outside: bool, quiet: bool) -> dict:
     """For a page that shows the meters: whether the levels are here, and whether they are to come while this plays, queued by `who`. It never says
     why they do not come: the publisher, the disk, `quiet` (private listening), or that nobody follows it."""
-    asked = number, who, outside, quiet, duration > episodelevels.LONGEST
+    asked = number, who, outside, quiet, profiles.current() == who, duration > episodelevels.LONGEST
     until, said = _seen.get(asked, (0.0, {}))
     now = time.monotonic()
     if now < until:
         return said
     if len(_seen) > 100:
         _seen.clear()
-    said = {"meters": False, "meters_coming": False}
+    said = {"waveform_coming": not outside and not quiet and asked[-2] and coming(number, who), "meters": False, "meters_coming": False}
     if config.WAVEFORM and podcasts.ready() and (mine := podcasts.follows(number, who) or not outside):
         key = _key(number)
         points, _, due, fits = _row(number, key)
@@ -223,7 +224,7 @@ def want(number: int, who: str) -> None:
     with _turn:
         if _job:
             return
-        _job = job = _Job(number, key)
+        _job = job = _Job(number, key, who=who)
     try:
         threading.Thread(target=_make, args=(job, key), name="episode outline", daemon=True).start()
     except RuntimeError:  # no thread to be had
@@ -312,6 +313,7 @@ def _make(job: _Job, key: str) -> None:
             plays = podcastrelay.known(job.number)
             if not plays:
                 raise _No("nobody knows its file", SOON)
+            job.size = plays.size
             log.info("an episode is fetched for its waveform%s (%d MB)", " ahead of time" if job.ahead else "", round(plays.size / 1e6))
             try:
                 _outline(job, plays, key)
@@ -368,7 +370,7 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=where)  # for the server's user only
     points, _, _, fits = _row(job.number, key)
-    meanwhile = None if points and fits else _Meanwhile(job, Path(name))
+    meanwhile = None if job.ahead or points and fits else _Meanwhile(job, Path(name), plays.size)
     try:
         with os.fdopen(fd, "wb") as out:
             try:
@@ -385,6 +387,7 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
             seconds, points = (meanwhile and meanwhile.all_of_it()) or _measure(job, Path(name), kind)
             with database.lock():  # as in `_make`. The levels are to come: a server that ends now does not fetch it at each start
                 _keep(key, seconds, points, job.wait(SOON if job.stopped else AGAIN), plays.size)
+            job.part = []  # all of it is there
             log.info("an episode has its waveform")
         _saw(job.number, plays.size, sound, seconds)
         if seconds > episodelevels.LONGEST:
@@ -437,7 +440,7 @@ def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None
                     if shutil.disk_usage(folder()).free + got < SPARE * size:
                         raise _No("the disk is too full", SOON)
                 out.write(piece)
-                if meanwhile and kind:
+                if meanwhile and kind and said:
                     out.flush()
                     meanwhile.begin(kind)
                 time.sleep(max(0.0, min(1.0, got / PACE - (time.monotonic() - began))))
@@ -542,8 +545,9 @@ def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
 class _Meanwhile:
     """Reads the outline of a file that is still coming. Whatever goes wrong here, the whole file is read afterwards as if this had not been."""
 
-    def __init__(self, job: _Job, path: Path):
-        self._job, self._path = job, path
+    def __init__(self, job: _Job, path: Path, size: int):
+        self._job, self._path, self._size = job, path, size
+        self._given = 0  # bytes that ffmpeg took
         self._here = threading.Event()  # all of the file, or no more of it
         self._well = False
         self._reads: threading.Thread | None = None
@@ -568,6 +572,7 @@ class _Meanwhile:
                 if piece := f.read(outward.PIECE):
                     to.write(piece)
                     to.flush()
+                    self._given += len(piece)
                 elif last:
                     return
                 else:
@@ -578,14 +583,15 @@ class _Meanwhile:
         self._here.set()
         if not self._reads:
             return None
-        self._reads.join(MOST_SECONDS)
+        self._reads.join(AFTER)
         if self._reads.is_alive():
             self.end()
             return None
         levels = self._job.part
         if self._job.stopped:
             raise _No("stopped", SOON)
-        return _whole(levels) if self._well and levels and max(levels) > -math.inf else None
+        # a pipe that closed too early looks to ffmpeg like a good end
+        return _whole(levels) if self._well and self._given == self._size and levels and max(levels) > -math.inf else None
 
     def end(self) -> None:
         """Nothing is left running, before the file goes."""

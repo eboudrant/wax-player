@@ -754,8 +754,8 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
 .np-seek.tall .np-wave, .npf-seek.tall .npf-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .np-seek.wave .np-wave, .npf-seek.wave .npf-wave { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {  /* it comes over the line */
-  .plays-episode .wave .np-wave, .plays-episode .wave .npf-wave { transition: opacity 0.3s; }
-  .plays-episode .wave .np-seek-line, .plays-episode .wave .np-thumb, .plays-episode .wave .npf-seek-line, .plays-episode .wave .npf-thumb { transition: opacity 0.3s, visibility 0.3s; }
+  .plays-episode .tall .np-wave, .plays-episode .tall .npf-wave { transition: opacity 0.2s; }  /* it comes, and goes again when its fetch breaks off */
+  .plays-episode .tall:is(.wave, :not(.dragging, :hover)) :is(.np-seek-line, .np-thumb, .npf-seek-line, .npf-thumb) { transition: opacity 0.2s, visibility 0.2s; }
 }
 .np-seek.tall .np-wave-time {
   display: block;

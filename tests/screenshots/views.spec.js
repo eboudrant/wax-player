@@ -2914,13 +2914,40 @@ test.describe('Player', () => {
     asked = 0;  // the track before it was asked for
     await page.waitForTimeout(1500);
     expect(asked, 'nothing is asked for before it is said').toBe(0);
+    // how high the first bars stand, frame by frame
+    const watch = () => page.evaluate(() => {
+      const c = document.getElementById('np-wave');
+      window.__steps = new Set();
+      const look = () => {
+        const d = c.getContext('2d').getImageData(Math.floor(c.width * 0.13), 0, 3, Math.floor(c.height * 0.6)).data;
+        window.__steps.add(d.filter((v, i) => i % 4 === 3 && v > 100).length);
+        window.__looks = requestAnimationFrame(look);
+      };
+      cancelAnimationFrame(window.__looks);
+      look();
+    });
+    const steps = () => page.evaluate(() => window.__steps.size);
+    await watch();
     await say({ waveform_coming: true }, 9060 * 0.4);
     await expect(page.locator('#np-seek')).toHaveClass(/wave/);
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
     expect((await tall()).slice(5), 'what is to come is flat').toEqual(Array(5).fill(false));
+    expect(await steps(), 'they rise').toBeGreaterThan(4);
+    const box = await page.locator('#np-seek').boundingBox();
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height / 2);
     until = 9060 * 0.8;
+    await page.waitForTimeout(3500);
+    expect((await tall()).slice(5), 'nothing moves under a finger').toEqual(Array(5).fill(false));
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(6);
     expect((await tall())[9]).toBe(false);
+    await say({ waveform: true, waveform_coming: false });
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
+    await say({ waveform: false, waveform_coming: true }, 9060 * 0.3);  // played again, and it is another file now
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeLessThan(5);
     await say({ waveform: true, waveform_coming: false });
     await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
     await page.waitForTimeout(1200);
@@ -2929,6 +2956,11 @@ test.describe('Player', () => {
     expect(asked, 'it is asked for once when it is whole').toBe(then);
     await say({ waveform: false, waveform_coming: false });  // another file plays by now
     await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await watch();
+    await say({ waveform_coming: true }, 9060 * 0.4);
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
+    expect(await steps(), 'or are there at once').toBeLessThan(4);
   });
 
   test('no waveform: plain seek line', async ({ page }) => {

@@ -12,10 +12,11 @@ const Waveform = (() => {
   // a theme can ask for blocks (--wx-wave-block: their width in pixels, heights in whole blocks) and a pointer where the
   // played part ends (--wx-wave-pointer: its colour)
   const SPLIT = 0.68;  // the bars above the base line; the reflection below takes the rest
-  const RISES = 300;    // ms
+  const RISES = 300, SETTLES = 400;  // ms: a part that has just come, and the last step, when all of it is there
   const ASKS = 2000;    // ms between two looks at one that grows
   let wave = null;      // { trackId, points, until }: one shape, drawn in every seek bar. until: it goes so far, in seconds; none: it is whole
   let asked = 0;        // when a part was asked for last
+  let plain = null;     // the episode that was seen without any: its first part rises, one that was there before simply stands
   let loadingId = null;
   let room = false;     // an episode plays: its waveform can come while it does, so its place is kept free
   let comes = null;     // the episode whose waveform is being made
@@ -63,7 +64,7 @@ const Waveform = (() => {
 
   /** The part so far of one that is being made. */
   async function _part(trackId) {
-    if (loadingId || (wave && !wave.until) || performance.now() - asked < ASKS) return;
+    if (loadingId || !Object.values(TARGETS).some(t => t.dur) || performance.now() - asked < ASKS) return;
     asked = performance.now();
     let data = null;
     try {
@@ -76,9 +77,11 @@ const Waveform = (() => {
     if (first) _mode(); else draw();
   }
 
+  const _held = () => Object.values(TARGETS).some(t => el(t.seek)?.classList.contains('dragging'));
+
   function _mode() {
     const seeks = Object.values(TARGETS).map(t => el(t.seek)).filter(Boolean);
-    waits = !!wave && seeks.some(e => e.classList.contains('dragging'));  // not under a finger: when it lets go
+    waits = !!wave && _held();  // not under a finger: when it lets go
     if (waits) return;
     const tall = !!wave || room;
     for (const e of seeks) {
@@ -96,13 +99,18 @@ const Waveform = (() => {
     comes = room && !t.waveform && t.waveform_coming ? t.id : null;
     if (comes) {
       loadingId = null;
-      if (waits || room !== had || (wave && wave.trackId !== comes)) { if (wave?.trackId !== comes) wave = null; _mode(); }
+      if (none === comes) none = null;  // there was none, and now there will be
+      const other = wave && (wave.trackId !== comes || !wave.until);  // of another track, or of the file that played before
+      if (other) wave = null;
+      if (waits || room !== had || other) _mode();
       _part(comes);
       return;
     }
     if (!t || s.external || (isEpisode(t) && !t.waveform)) {  // an episode has one a while after it was played first
-      wave = null;
+      plain = room ? t.id : null;
       loadingId = null;
+      if (wave?.until && wave.trackId === t?.id && _held()) return;  // the part was dropped: at the next look after the finger let go
+      wave = null;
       _mode();
       return;
     }
@@ -143,7 +151,7 @@ const Waveform = (() => {
   /** The heights at this moment: a part that has just come rises, and the last step, when the loudest place is known, is soft as well. */
   function _now(c) {
     if (!c.rises) return c.bars;
-    const x = (performance.now() - c.rises.at) / RISES;
+    const x = (performance.now() - c.rises.at) / c.rises.ms;
     if (x >= 1) {
       c.rises = null;
       return c.bars;
@@ -176,10 +184,12 @@ const Waveform = (() => {
     const step = h2 => (colors.block ? Math.max(colors.block, Math.ceil(h2 / colors.block) * colors.block) : h2);
     const n = Math.max(1, Math.floor((w + gap) / (bw + gap)));
     if (!t.cache || t.cache.wave !== wave || t.cache.n !== n || (wave.until && t.cache.dur !== t.dur)) {  // redrawn every frame
-      const was = t.cache;
-      t.cache = { wave, n, dur: t.dur, bars: _bars(n, t.dur) };
-      const grows = was ? was.wave.until && was.wave.trackId === wave.trackId && was.n === n : wave.until;
-      if (grows && motionOk()) t.cache.rises = { from: was ? _now(was) : new Float32Array(n).fill(0.04), at: performance.now() };
+      const was = t.cache?.wave.trackId === wave.trackId && t.cache.n === n && t.cache.wave.until ? t.cache : null;
+      if (!was || !_held()) {  // nothing moves under a finger
+        t.cache = { wave, n, dur: t.dur, bars: _bars(n, t.dur) };
+        const from = was ? _now(was) : wave.until && plain === wave.trackId ? new Float32Array(n).fill(0.04) : null;
+        if (from && motionOk()) t.cache.rises = { from, at: performance.now(), ms: wave.until ? RISES : SETTLES };
+      }
     }
     const bars = _now(t.cache);
     if (t.cache.rises && !t.next) t.next = requestAnimationFrame(() => { t.next = 0; _draw(t); });

@@ -591,7 +591,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
         if m and podcasts.is_one(int(m.group(1))):  # what is here: only an episode that plays gets one
             number, mine = int(m.group(1)), self._outside()
-            data = episodewave.get(number, mine) or (episodewave.part(number, mine) if self._query("part") == "1" else None)
+            data = episodewave.get(number, mine)
+            if not data and self._query("part") == "1" and not mine and (data := episodewave.part(number, profiles.current())):
+                return self.send_json(data, headers={"Cache-Control": "no-store"})
             return self.send_json(data) if data else self._404()
         if m:
             track = database.get_track(int(m.group(1))) if config.WAVEFORM else None

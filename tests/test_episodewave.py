@@ -186,7 +186,7 @@ class Outlines(test_podcastrelay.Publisher):
     def some(self, seconds):
         end = time.monotonic() + 10
         while time.monotonic() < end:
-            if (part := episodewave.part(self.number, mine=False)) and part["until"] >= seconds:
+            if (part := episodewave.part(self.number, "main")) and part["until"] >= seconds:
                 return part
             time.sleep(0.01)
         self.fail(f"no part of it: {episodewave._job and vars(episodewave._job)}")
@@ -202,15 +202,15 @@ class Outlines(test_podcastrelay.Publisher):
             self.assertLess(part["until"], 25)
             self.assertEqual(len(part["points"]), part["until"] / episodewave.SLICE)
             self.assertGreater(min(part["points"][22:28]), max(part["points"][2:18]) + 60)
-            self.assertTrue(episodewave.coming(self.number))
+            self.assertTrue(episodewave.coming(self.number, "main"))
             self.assertIsNone(episodewave.get(self.number, mine=False), "who does not ask for a part is not given one")
             self.assertGreaterEqual(json.loads(self.get(f"/api/tracks/{self.number}/waveform?part=1")[2])["until"], part["until"])
             self.assertEqual(self.get(f"/api/tracks/{self.number}/waveform")[0], 404)
-            self.assertTrue(player._track(self.number)["waveform_coming"])
+            self.assertTrue(self.grows())
+            self.assertIn("no-store", self.get(f"/api/tracks/{self.number}/waveform?part=1")[1].get_all("Cache-Control"))
             gate.set()
             self.over()
-            self.assertFalse(episodewave.coming(self.number))
-            self.assertIsNone(episodewave.part(self.number, mine=False))
+            self.assertIsNone(episodewave.part(self.number, "main"))
             got = episodewave.get(self.number, mine=False)
             self.assertAlmostEqual(got["duration"], 40, delta=0.6)
             self.again()
@@ -228,26 +228,76 @@ class Outlines(test_podcastrelay.Publisher):
             self.some(5)
             if stopped:
                 episodewave.stop()
-                self.assertFalse(episodewave.coming(self.number))
+                self.assertFalse(episodewave.coming(self.number, "main"))
             gate.set()
             self.over()
-            self.assertIsNone(episodewave.part(self.number, mine=False))
+            self.assertIsNone(episodewave.part(self.number, "main"))
             self.assertIsNone(episodewave.get(self.number, mine=False))
             self.assertFalse([t for t in threading.enumerate() if "as it comes" in t.name], "nothing goes on")
             self.assertEqual(list(episodewave.folder().glob("*")), [])
 
-    def test_a_part_only_for_who_follows_from_outside(self):
+    def test_a_part_only_for_whom_it_is_made(self):
         robin = profiles.add("Robin")
         self.sound = mp3(seconds=40, quiet=10)
         gate = self.slowly(self.sound, len(self.sound) // 2)
         self.plays()
         episodewave.want(self.number, "main")
         self.some(5)
-        self.assertIsNotNone(episodewave.part(self.number, mine=True))
+        path = f"/api/tracks/{self.number}/waveform?part=1"
+        self.assertEqual(self.get(path)[0], 200)
         with profiles.use(robin):
-            self.assertIsNone(episodewave.part(self.number, mine=True))
-        self.assertIsNone(episodewave.part(self.number + 1, mine=False))
+            self.assertFalse(self.grows(), "somebody else looks at what main plays")
+        self.assertIsNone(episodewave.part(self.number, robin))
+        self.assertEqual(self.get(path, X_Wax_Profile=robin)[0], 404)
+        self.assertNotEqual(self.get(path, where=self.door)[0], 200)
+        self.assertFalse(self.grows(outside=True))
+        self.assertFalse(self.grows(quiet=True))
+        self.assertIsNone(episodewave.part(self.number + 1, "main"))
+        self.plays(size=5)
+        self.assertFalse(self.grows(), "another file plays by now")
+        self.plays()
+        self.assertTrue(self.grows())
+        profiles.keep("incognito", True, "main")
+        self.assertIsNone(episodewave.part(self.number, "main"), "in private since")
         gate.set()
+
+    def test_only_when_the_size_is_said_before(self):
+        def no_length(h):
+            h.close_connection = True
+            h.send_response(200)
+            h.end_headers()
+            h.wfile.write(self.sound)
+
+        self.server.answers["/walk1.mp3"] = no_length
+        self.assertIsNotNone(self.wants())
+        self.assertFalse([c for c, _ in self.ran if "pipe:0" in c])
+
+    def test_one_made_ahead_has_no_part(self):
+        self.plays()
+        job = episodewave.ahead(self.number, episodewave._key(self.number))
+        self.assertTrue(job.over.wait(10))
+        self.assertTrue(episodewave.there(self.number))
+        self.assertFalse([c for c, _ in self.ran if "pipe:0" in c])
+
+    def test_ffmpeg_that_was_not_given_all_of_it(self):
+        """It ends well when its input ends: that says nothing of the rest."""
+        self.sound = mp3(seconds=40, quiet=10)
+        real = episodewave._Meanwhile._feed
+
+        def gives_up(self, to):
+            real_write, came = to.write, []
+
+            def write(piece):
+                if came:
+                    raise OSError
+                came.append(piece)
+                return real_write(piece[: len(piece) // 2])
+
+            real(self, mock.Mock(write=write, flush=to.flush, __enter__=lambda s: s, __exit__=lambda *a: to.close()))
+
+        with mock.patch.object(episodewave._Meanwhile, "_feed", gives_up):
+            self.assertAlmostEqual(self.wants()["duration"], 40, delta=0.6)
+        self.assertEqual(len(self.ran), 3, "read once more, whole")
 
     def test_an_mp4_is_read_when_it_is_whole(self):
         self.sound = sound("-c:a", "aac", "-f", "mp4")
@@ -257,14 +307,40 @@ class Outlines(test_podcastrelay.Publisher):
     def test_whatever_goes_wrong_meanwhile_the_whole_file_is_read(self):
         self.sound = mp3(seconds=40, quiet=10)
         got = self.wants()
-        for command in (["/bin/sh", "-c", "exit 1"], ["/bin/sh", "-c", "kill -TERM $$"], ["/nowhere/ffmpeg"], ["/bin/sh", "-c", "sleep 9"]):
+        real = episodewave._command
+        for ends in ("exit 1", "kill -TERM $$", "exec sleep 60", None):
             self.again()
-            real = episodewave._command
+            command = ["/bin/sh", "-c", ends] if ends else ["/nowhere/ffmpeg"]
             with (
-                mock.patch.object(episodewave, "_command", lambda path, kind, command=command, real=real: real(path, kind) if path else command),
-                mock.patch.object(episodewave, "MOST_SECONDS", 1.5),
+                self.subTest(ends),
+                mock.patch.object(episodewave, "_command", lambda path, kind, command=command: real(path, kind) if path else command),
+                mock.patch.object(episodewave, "AFTER", 0.5),
             ):
                 self.alike(self.wants(), got)
+
+    def test_a_disk_that_fails_while_it_is_handed_on(self):
+        self.sound = mp3(seconds=40, quiet=10)
+        real, left = Path.open, [1]
+
+        def opened(path, *a, **kw):
+            f = real(path, *a, **kw)
+            if path.parent != episodewave.folder() or not left:
+                return f
+            left.clear()
+            whole, reads = f.read, [None, None]
+
+            def read(n):
+                if not reads:
+                    raise OSError("the disk")
+                reads.pop()
+                return whole(n)
+
+            return mock.MagicMock(read=read, __enter__=lambda s: s, __exit__=lambda *_: f.close())
+
+        with mock.patch.object(Path, "open", opened):
+            self.assertAlmostEqual(self.wants()["duration"], 40, delta=0.6)
+        self.assertFalse(left)
+        self.assertEqual(len(self.ran), 3)
 
     # ── what a stranger may send ──
 
@@ -343,7 +419,7 @@ class Outlines(test_podcastrelay.Publisher):
         slow = "import sys, time\nprint('RMS_level=-3', flush=True)\ntime.sleep(60)"
         with (
             mock.patch.object(episodewave, "_command", lambda path, kind: [shutil.which("python3"), "-c", slow]),
-            mock.patch.object(episodewave, "MOST_SECONDS", 0.3),
+            mock.patch.multiple(episodewave, MOST_SECONDS=0.3, AFTER=0.3),
         ):
             self.assertIsNone(self.wants())
         self.again()
@@ -575,9 +651,17 @@ class Outlines(test_podcastrelay.Publisher):
     def bytes_of(self, got):
         return base64.b64decode(got["levels"])
 
-    def says(self, who="main", duration=8.0, outside=False, quiet=False):
+    def words(self, who="main", duration=8.0, outside=False, quiet=False):
         episodewave._seen.clear()
-        return tuple(episodewave.words(self.number, who, duration, outside, quiet).values())
+        return episodewave.words(self.number, who, duration, outside, quiet)
+
+    def grows(self, **how):
+        return self.words(**how)["waveform_coming"]
+
+    def says(self, **how):
+        """(there are levels, they are to come)"""
+        said = self.words(**how)
+        return said["meters"], said["meters_coming"]
 
     def no_levels(self):
         """As an older version left it."""
