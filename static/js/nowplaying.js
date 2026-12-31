@@ -446,6 +446,7 @@ const NowPlaying = (() => {
       e.preventDefault();
       seek.setPointerCapture(e.pointerId);
       seek.classList.add('dragging');
+      Jumps.drop();
       const dot = Bookmarks.press(xOf(e), seek.clientWidth, e.pointerType);
       seekDrag = { pointerId: e.pointerId, pos: posAt(e), track: playerState.track.id, from: e.clientX, still: true, dot };
       if (!dot) _showPosition(seekDrag.pos);
@@ -528,18 +529,15 @@ const NowPlaying = (() => {
     $('npf-title').title = t?.title || title;
     const artistHtml = idle ? esc(artist) : episode ? Podcasts.link(t) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
     drawLinks($('npf-artist'), artistHtml);
-    const album = $('npf-album');
+    const albumHtml = t && !episode ? albumLink(t) : esc(albumName);
     if (episode) _showDay(t);
-    else album.textContent = albumName;
-    album.disabled = !t;
-    album.onclick = t ? () => openDrawer('album') : null;
+    else drawLinks($('npf-album'), albumHtml);
     const aboutIt = episode ? 'About this episode' : "The album's details";
     $('npf-details-btn').title = $('npf-cover').title = aboutIt;
     $('npf-details-btn').setAttribute('aria-label', aboutIt);
     $('npf-d-title').textContent = t?.title || title;
     drawLinks($('npf-d-artist'), artistHtml);
-    $('npf-d-album').textContent = albumName;
-    $('npf-d-album').disabled = !t;
+    if (!episode) drawLinks($('npf-d-album'), albumHtml);
     cover.disabled = idle;  // nothing to tell about
     _showSide();
     _showFacts(t, now);
@@ -626,7 +624,8 @@ const NowPlaying = (() => {
   function _showDay(t) {
     const sound = fmtSound(t);
     const html = [esc(episodeDay), sound && `<span class="npf-sound">${esc(sound)}</span>`].filter(Boolean).join(' · ');
-    if ($('npf-album').innerHTML !== html) $('npf-album').innerHTML = html;
+    drawLinks($('npf-album'), html && `<button data-on-click="NowPlaying.openDrawer('album')" title="About this episode">${html}</button>`);
+    drawLinks($('npf-d-album'), esc(episodeDay));
   }
 
   async function _showEpisode(t) {
@@ -639,7 +638,7 @@ const NowPlaying = (() => {
     _showTrackLine(t);
     $('npf-d-about').innerHTML = '';
     $('npf-details').scrollTop = 0;
-    const say = day => { $('npf-d-album').textContent = episodeDay = day; _showDay(t); };
+    const say = day => { episodeDay = day; _showDay(t); };
     say('');
     let e;
     try { e = await Podcasts.withNotes(t.id); } catch (err) {

@@ -92,11 +92,11 @@ async function renderStats() {
     ${_lastListening ? `<div class="space-y-12 mb-12">${_listeningDetailHtml(detail)}</div>` : ''}
     <div class="grid md:grid-cols-2 gap-x-12 gap-y-12">
       ${section('Top albums', s.top_albums.map((a, i) => _statRow(i + 1, _cover(a.art_hash), a.album, esc(a.artist || ''), `${a.plays}×`, a.id ? `showAlbum(${a.id})` : '')).join(''))}
-      ${section('Top tracks', s.top_tracks.map((tr, i) => _statRow(i + 1, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${esc(tr.album)}`, `${tr.plays}×`,
+      ${section('Top tracks', s.top_tracks.map((tr, i) => _statRow(i + 1, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${albumLink(tr, true)}`, `${tr.plays}×`,
         tr.id ? `playFromTrack(${tr.album_id}, ${tr.id})` : '')).join(''))}
       ${section('Top artists', s.top_artists.map((ar, i) => _statRow(i + 1, '<div class="w-10 h-10 rounded-full bg-surface-high flex items-center justify-center"><i class="bi bi-person text-outline"></i></div>',
         ar.artist, `${ar.tracks} tracks`, `${ar.plays}×`, '')).join(''))}
-      ${section('Recently played', s.recent.map(r => _statRow(0, _cover(r.art_hash), r.title, `${esc(r.artist)} · ${esc(r.album)}`, _ago(r.played_at), r.album_id ? `showAlbum(${r.album_id})` : '')).join(''))}
+      ${section('Recently played', s.recent.map(r => _statRow(0, _cover(r.art_hash), r.title, `${esc(r.artist)} · ${esc(r.album)}`, _ago(r.played_at), r.album_id ? `showAlbum(${r.album_id}, ${r.id})` : '')).join(''))}
     </div>`;
 }
 
@@ -339,7 +339,7 @@ function _listeningDetailHtml(s) {
   const lib = s.library;
   const meter = (n, total, label) => _barRow(label, n, total, `${n.toLocaleString()} of ${total.toLocaleString()} · ${total ? Math.max(n ? 1 : 0, Math.round((n / total) * 100)) : 0}%`);
   const skipped = s.most_skipped.map(tr => _statRow(0, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${esc(tr.album)}`,
-    `${tr.skips} of ${tr.listens}`, tr.album_id ? `showAlbum(${tr.album_id})` : '')).join('');
+    `${tr.skips} of ${tr.listens}`, tr.album_id ? `showAlbum(${tr.album_id}, ${tr.id})` : '')).join('');
   const full = s.top_full_albums.map((a, i) => _statRow(i + 1, _cover(a.art_hash), a.album, esc(a.artist || ''), `${a.times}×`, a.id ? `showAlbum(${a.id})` : '')).join('');
   const o = s.outcomes;
   const closed = o.finished + o.skipped + o.stopped;

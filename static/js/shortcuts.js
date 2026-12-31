@@ -53,8 +53,8 @@ const Shortcuts = (() => {
   }
 
   function player() {
-    const id = playerState?.track?.album_id, podcast = isEpisode(playerState?.track) && Podcasts.follows(playerState.track.podcast) && playerState.track.podcast;
-    return [...(podcast ? [{ name: 'Go to the podcast', icon: 'bi-mic', run: () => Podcasts.open(podcast) }, { line: true }] : []), ...(id ? [{ name: 'Go to the album', icon: 'bi-vinyl', run: () => showAlbum(id) }, { line: true }] : []), ..._look()];
+    const t = playerState?.track, id = t?.album_id > 0 && t.album_id < 1e12 && t.album_id, podcast = isEpisode(t) && Podcasts.follows(t.podcast) && t.podcast;
+    return [...(podcast ? [{ name: 'Go to the podcast', icon: 'bi-mic', run: () => Podcasts.open(podcast, t.id) }, { line: true }] : []), ...(id ? [{ name: 'Go to the album', icon: 'bi-vinyl', run: () => showAlbum(id, t.id) }, { line: true }] : []), ..._look()];
   }
 
   return {

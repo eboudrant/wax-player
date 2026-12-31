@@ -360,7 +360,7 @@ function _anchorTo(s, dur) {
       if (_shownPos - pos < 2) floor = _shownPos;  // more than that: it plays in this page and began again, whose clock knew it first
     }
   }
-  _anchor = { key, pos, floor, at: now, dur, playing: !!s.playing, here: !!s.track && s.renderer?.udn === BrowserPlayer.udn };
+  _anchor = { key, pos, floor, at: now, dur, playing: !!s.playing, here: !!s.track && s.renderer?.udn === BrowserPlayer.udn && !Jumps.waits() };
 }
 
 /** Optimistic change before the device confirms it: a seek, play or pause. */
@@ -438,6 +438,7 @@ function _showPosition(pos, dur) {
 }
 
 function _seekCommand(position) {
+  Jumps.drop();
   _optimistic({ pos: position });
   _seeking = true;
   playerCommand('seek', { position: Math.round(position) })
@@ -473,6 +474,7 @@ function initSeekBar() {
     seek.setPointerCapture(e.pointerId);
     seek.classList.add('dragging');
     _seeking = true;  // polling must not move the thumb under the pointer
+    Jumps.drop();
     drag = { pointerId: e.pointerId, pos: 0, track: playerState.track.id };
     preview(posAt(e));
   });
@@ -927,7 +929,7 @@ ${steps && !steps.some(Boolean) ? '' : `
       <span class="line-art">${art}${it.current ? PlayingIcon.html() : ''}</span>
       <div class="min-w-0">
         <p ${rowKey([title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate${episode ? ' queue-episode' : ''}">${esc(title)}</p>
-        <p class="text-xs text-on-surface-v truncate">${episode ? esc([it.album, goesOn && Podcasts.leftText(it)].filter(Boolean).join(' · ')) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
+        <p class="text-xs text-on-surface-v truncate">${episode ? [Podcasts.link(it, Podcasts.follows(it.podcast), true), goesOn && esc(Podcasts.leftText(it))].filter(Boolean).join(' · ') : `${esc(it.artist)} · ${albumLink(it, true)}`}</p>
         ${goesOn ? Podcasts.bar(it) : ''}
       </div>
       <div class="flex items-center">${Jam.mark(it) || Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${episode ? (it.duration ? fmtHours(it.duration) : '') : fmtDuration(it.duration)}</span>${buttons}</div>

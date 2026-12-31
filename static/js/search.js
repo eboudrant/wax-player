@@ -38,11 +38,11 @@ function _trackResultHtml(t) {
     ? `<img alt="" src="/art/${esc(t.art_hash)}-300.jpg" loading="lazy" class="w-10 h-10 rounded object-cover">`
     : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   return `
-    <div class="queue-row track-row-search" data-track-id="${t.id}" data-on-click="playFromTrack(${t.album_id}, ${t.id})" title="Play the album from this track">
+    <div class="queue-row track-row-search" data-track-id="${t.id}" data-album="${t.album_id}" data-on-click="playFromTrack(${t.album_id}, ${t.id})" title="Play the album from this track">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([t.title, t.artist].filter(Boolean).join(', '))} data-slide class="text-sm text-on-surface truncate">${esc(t.title)}</p>
-        <p class="text-xs text-on-surface-v truncate">${esc(t.artist)} · <span class="hover:text-primary" data-act="link" role="link" tabindex="0" data-on-click="event.stopPropagation();showAlbum(${t.album_id}, ${t.id})">${esc(t.album)}</span>${_discTitle(t.disc_name, t.album) ? ` · ${esc(t.disc_name)}` : ''}</p>
+        <p class="text-xs text-on-surface-v truncate">${esc(t.artist)} · ${albumLink(t, true)}${_discTitle(t.disc_name, t.album) ? ` · ${esc(t.disc_name)}` : ''}</p>
       </div>
       <div class="flex items-center gap-2">
         <span class="track-actions-always" data-on-click="event.stopPropagation()">

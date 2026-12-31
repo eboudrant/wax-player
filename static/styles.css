@@ -261,6 +261,7 @@ body { overscroll-behavior: none; }
 @media (hover: hover) {
   .wx-link:hover { color: rgb(var(--wx-primary)); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 }
+@media (hover: none) { .wx-link.by-mouse { pointer-events: none; } }  /* the name in a line of a list: a finger there plays the line */
 .wx-link:active { color: rgb(var(--wx-primary)); }
 .wx-link:focus-visible { color: rgb(var(--wx-primary)); outline: 2px solid rgb(var(--wx-primary)); outline-offset: 1px; }
 /* a line cut with an ellipsis cuts what sticks out of it too (the ring, the zone to touch): room around it, the layout unchanged */
@@ -1206,11 +1207,13 @@ body:not(.has-bookmarks) #npf-bookmark { visibility: hidden; }
 .mark-remove { color: rgb(var(--wx-danger)); }
 .about-text .pod-notes { white-space: pre-line; overflow-wrap: anywhere; }
 .pod-links { font-size: var(--wx-text-sm); line-height: 2; overflow-wrap: anywhere; }
-/* what an episode has in place of what a track has: 30 seconds back and forward, no shuffle and no repeat */
+/* what an episode has in place of what a track has: 10 seconds back and forward, no shuffle and no repeat */
 body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: none; }
-.jump-30 { position: relative; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35em; line-height: 1; }
-.np-btn .jump-30 { font-size: 26px; }  /* in the small bar: the number must be read */
-.jump-30 b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: 0.08em; font-family: var(--wx-font-body); font-size: 0.34em; font-weight: 800; letter-spacing: 0; }
+.jump-by { position: relative; display: inline-flex; align-items: center; justify-content: center; font-size: 1.35em; line-height: 1; }
+.np-btn .jump-by { font-size: 26px; }  /* in the small bar: the number must be read */
+.jump-by i { transition: rotate 0.6s cubic-bezier(0.3, 1.3, 0.5, 1); }  /* a turn with each tap (jumps.js), a little too far and back */
+.jump-by b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-top: 0.08em; font-family: var(--wx-font-body); font-size: 0.34em; font-weight: 800; letter-spacing: 0; }
+.jump-by b.long { font-size: 0.27em; }
 
 /* ── browse: tabs, genre / tag / folder cards, the track list ── */
 .browse-tab {
@@ -1694,12 +1697,12 @@ body:not(.plays-episode) .np-full.stage-meters .npf-title, body.plays-episode .n
 body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sliding) { -webkit-line-clamp: 3; }  /* the narrow column beside the big meters */
 .npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-scale)); margin-top: 0.3em; --wx-link-above: 8px; --wx-link-below: 8px; }
 .npf-album {
-  display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: block; max-width: 100%; margin-top: 0.6em; --wx-link-above: 8px; --wx-link-below: 8px; text-align: left; color: rgb(var(--wx-npf-album));
   font-family: var(--wx-font-body); font-size: var(--wx-text-xs); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
 }
 .npf-sound { letter-spacing: 0.04em; text-transform: none; }
-.npf-album:hover:not(:disabled) { color: rgb(var(--wx-npf-album-hover)); text-decoration: underline; }
-.npf-album:disabled { cursor: default; }
+.npf-album button { font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; }
+@media (hover: hover) { .npf-album :is(a, button):hover { color: rgb(var(--wx-npf-album-hover)); text-decoration: underline; } }
 .npf-facts { font-family: var(--wx-font-body); font-size: calc(13px * var(--wx-scale)); color: rgb(var(--wx-outline)); }
 .npf-facts:empty { display: none; }
 .npf-seek { position: relative; height: 32px; cursor: pointer; touch-action: none; }

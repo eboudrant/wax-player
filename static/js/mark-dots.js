@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────
 //  The bookmarks of an episode are dots on its timeline: which ones lie so close that they are one place for a finger, where a drag
-//  snaps and lets go, and what a tap means. Rules of every client (shared/cases/bookmark-dots.json), in pixels of the timeline (points,
-//  dp elsewhere). Only sums: bookmarks.js shows them, nowplaying.js has the finger.
+//  snaps and lets go, and what a tap means. Rules of every client (shared/cases/bookmark-dots.json), in a client's own points
+//  (here pixels). Only sums: bookmarks.js shows them, nowplaying.js has the finger.
 // ─────────────────────────────────────────────────────────────────
 
 const MarkDots = (() => {

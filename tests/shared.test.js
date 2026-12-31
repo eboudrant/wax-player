@@ -376,7 +376,7 @@ test('where the track is: the cases, on the page\'s own code', () => {
   for (const c of json('cases/position.json').cases) {
     const clock = { now: 0 };
     const page = vm.createContext({ Acts,
-      Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, BrowserPlayer: { udn: 'browser:x', position: () => null },
+      Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, Jumps: { waits: () => false }, BrowserPlayer: { udn: 'browser:x', position: () => null },
     });
     vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/player.js'), 'utf8'), page);
     page._showPosition = () => {};  // draws; what it remembers is kept below
@@ -393,7 +393,7 @@ test('where the track is: the cases, on the page\'s own code', () => {
 test('a song that plays in this page starts again: the bar goes back with it', () => {
   const clock = { now: 0, own: 31 };
   const page = vm.createContext({ Acts,
-    Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, BrowserPlayer: { udn: 'browser:x', position: () => clock.own },
+    Date: { now: () => clock.now }, requestAnimationFrame() {}, document: { addEventListener() {}, getElementById: () => null }, Jumps: { waits: () => false }, BrowserPlayer: { udn: 'browser:x', position: () => clock.own },
   });
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/player.js'), 'utf8'), page);
   page._showPosition = () => {};

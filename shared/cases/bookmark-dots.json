@@ -1,6 +1,6 @@
 {
  "about": [
-  "The bookmarks of an episode are dots on its timeline. `dots` are their places on it, from its beginning, in points (iOS), dp (Android) or CSS pixels, in order.",
+  "The bookmarks of an episode are dots on its timeline. `dots` are their places on it, from its beginning, in a client's own points, in order.",
   "groups: a dot nearer than 16 to the FIRST dot of a group belongs to it. A group is one place for a finger; `at` is the middle between its first and its last dot. [number of the first dot, how many, at].",
   "drag: the finger's places one after another -> the number of the group that holds it, -1 for none. The nearest group within 8 holds it (0 between its first and last dot), also when another one held before; with none so near, the one before holds on until it is 12 away. The first place is where the finger went down: a group within 8 of it holds nothing until the finger was 12 away from it once, or another one held. While one holds, the timeline shows its `at`.",
   "lifted while one dot holds: it plays from that bookmark. While a group of several holds: the music does not move, the zoomed piece stays open until one is chosen.",

@@ -3599,7 +3599,7 @@ test.describe('Now Playing screen', () => {
 
   test('album info on the Album tab', async ({ page }) => {
     await openScreen(page);
-    await page.locator('#npf-album').click();
+    await page.evaluate(() => NowPlaying.openDrawer('album'));
     await expect(page.locator('#album-panel')).toBeVisible();
     await expect(page.locator('#album-panel .track-current .track-now')).toBeVisible();  // the playing track stands out
     await expect(page.locator('#drawer-album-info')).toContainText('About this album');
@@ -5392,7 +5392,7 @@ test.describe('Pages', () => {
     await expect(row).toBeVisible();
     await row.locator('[data-act="row"]').focus();
     await page.keyboard.press('Tab');
-    await expect(row.locator('[data-act="link"]')).toBeFocused();
+    await expect(row.locator('a.wx-link')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#album\/\d+/);
     await page.goBack();
@@ -7967,14 +7967,14 @@ test.describe('podcasts', () => {
     await expect(title(1)).toBeFocused();
   });
 
-  test('an episode plays: 30 seconds back and forward, no shuffle, a heart, its notes, what its file is', async ({ page }) => {
+  test('an episode plays: 10 seconds back and forward, no shuffle, a heart, its notes, what its file is', async ({ page }) => {
     await openOne(page);
     const sent = [];
     page.on('request', r => { if (r.url().includes('/api/player/')) sent.push([new URL(r.url()).pathname.slice(12), r.postDataJSON()]); });
     await page.locator('.pod-line').nth(1).click();
     await expect(page.locator('body')).toHaveClass(/plays-episode/);
     await page.locator('#now-playing .for-episode').last().click();
-    await expect.poll(() => sent.filter(([c]) => c !== 'queue').map(([c, b]) => [c, b.episode ? 'episode' : b.seconds])).toEqual([['play', 'episode'], ['jump', 30]]);
+    await expect.poll(() => sent.filter(([c]) => c !== 'queue').map(([c, b]) => [c, b.episode ? 'episode' : b.seconds])).toEqual([['play', 'episode'], ['jump', 10]]);
     for (const id of ['#np-next', '#np-prev', '#now-playing [data-shuffle]']) await expect(page.locator(id)).toBeHidden();
     await expect(page.locator('#now-playing [data-like^="episode:"]')).toHaveCount(1);
     await expect(page.locator('.pod-line.current')).toHaveCount(1);
@@ -7988,6 +7988,92 @@ test.describe('podcasts', () => {
     await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
     await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
     await expect(page.locator('#npf-next')).toBeVisible();
+  });
+
+  test('quick taps on 10 seconds add up into one jump; the other button takes away; another episode or the timeline drops what waits', async ({ page }) => {
+    await openOne(page);
+    const sent = [];
+    page.on('request', r => { if (r.url().endsWith('/api/player/jump')) sent.push(r.postDataJSON().seconds); });
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => openNowPlaying());
+    const back = page.locator('#np-full [data-jump="-1"]'), on = page.locator('#np-full [data-jump="1"]'), at = () => page.evaluate(() => _expected());
+    await expect(on).toHaveAttribute('aria-label', 'Forward 10 seconds');
+    // in one go: a slow machine must not make two jumps of them
+    const taps = ways => page.evaluate(w => w.map(way => {
+      document.querySelector(`#np-full [data-jump="${way}"]`).click();
+      return [...document.querySelectorAll('#np-full [data-jump] b')].map(b => b.textContent).join(' ');
+    }), ways);
+    const from = await at();
+    expect(await taps([1, 1, 1, -1])).toEqual(['10 10', '10 20', '10 30', '10 20']);
+    expect(await at()).toBeCloseTo(from + 20, 0);  // shown before anything is sent
+    expect(sent).toEqual([]);
+    await expect.poll(() => sent).toEqual([20]);
+    await expect(on.locator('b')).toHaveText('10');
+    await expect(page.locator('#jump-say')).toHaveText('20 seconds forward');
+    expect(await taps([1, -1])).toEqual(['10 10', '10 10']);  // nothing
+    expect(await taps([-1, -1])).toEqual(['10 10', '20 10']);
+    await expect.poll(() => sent).toEqual([20, -20]);
+    expect((await taps(Array(10).fill(1))).at(-1)).toBe('10 100');
+    await expect(on.locator('b')).toHaveClass(/long/);
+    await page.locator('#npf-seek').click({ position: { x: 120, y: 10 } });
+    await expect(on.locator('b')).toHaveText('10');
+    await taps([1]);
+    await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
+    await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
+    await page.waitForTimeout(700);
+    expect(sent).toEqual([20, -20]);
+    await expect(back.locator('b')).toHaveText('10');
+  });
+
+  test('from an episode to its podcast: the player, the liked ones, Up next with a mouse', async ({ page }, info) => {
+    await openOne(page);
+    const inSight = async id => {
+      await expect(page).toHaveURL(/#podcast\/\d+$/);
+      await expect(page.locator(`#podcast-lines [data-episode="${id}"]`)).toBeInViewport();
+    };
+    const id = await page.locator('.pod-line').last().getAttribute('data-episode'), last = page.locator(`.pod-line[data-episode="${id}"]`);  // more may come below it
+    await last.locator('.pod-more').click();
+    await expect(page.getByRole('menuitem', { name: 'Go to the podcast' })).toHaveCount(0);  // this is its page
+    await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    await last.click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => { location.hash = '#library/podcasts'; });
+    await page.getByRole('button', { name: 'Liked' }).click();
+    await page.locator(`.pod-liked[data-episode="${id}"] .pod-more`).click();
+    await page.getByRole('menuitem', { name: 'Go to the podcast' }).click();
+    await inSight(id);
+    await page.evaluate(() => { location.hash = '#library/albums'; openNowPlaying(); });
+    await page.locator('#npf-artist a').click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await inSight(id);
+    await page.evaluate(() => { location.hash = '#library/albums'; openQueue(); });
+    const line = page.locator('#queue-list .queue-row.current');
+    await expect(line.locator('a.wx-link')).toHaveText('Night Drive');
+    expect(await line.locator('a.wx-link').evaluate(a => getComputedStyle(a).pointerEvents)).toBe(info.project.name === 'mobile' ? 'none' : 'auto');
+  });
+
+  test('from a track to its album: the menu of a line, the name in Now Playing', async ({ page }, info) => {
+    await openLibrary(page, { live: true });
+    await page.locator('#filter-input').fill('paper');
+    const row = page.locator('#library-tracks .queue-row').first(), id = await row.getAttribute('data-track-id');
+    if (info.project.name === 'mobile') {
+      await row.locator('.track-menu').click();
+      await expect(page.getByRole('menuitem')).toHaveText(['Play next', 'Add to queue', 'Add to a playlist', 'Go to the album']);
+      await page.getByRole('menuitem', { name: 'Go to the album' }).click();
+    } else await row.locator('a.wx-link').click();
+    await expect(page).toHaveURL(/#album\/\d+$/);
+    await expect(page.locator(`#detail-body .track-row[data-track-id="${id}"]`)).toBeInViewport();
+    await page.evaluate(t => { playerCommand('play', { track_ids: [t] }); }, Number(id));
+    await page.goBack();
+    await page.evaluate(() => openNowPlaying());
+    await page.locator('#npf-album a').click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator(`#detail-body .track-row[data-track-id="${id}"]`)).toBeInViewport();
+    if (info.project.name !== 'mobile') return;
+    await page.locator(`#detail-body .track-row[data-track-id="${id}"] .track-dots`).click();
+    await expect(page.getByRole('menuitem', { name: 'Add to queue' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Go to the album' })).toHaveCount(0);
   });
 
   test('an episode is liked: from its three dots, while it plays, and all of them on the tab', async ({ page }) => {
