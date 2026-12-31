@@ -4043,6 +4043,9 @@ test.describe('Device test', () => {
     await expect(page.locator('#devicetest-send')).toHaveAttribute('href', /fw=1\.4$/);
     await expect(page.locator('#devicetest-send')).toHaveAttribute('rel', 'noopener noreferrer');
     expect(asked).toEqual(['', '1.4']);
+    const copy = page.locator('#devicetest-modal button', { hasText: 'Copy' });
+    await expect(copy).toBeFocused();  // nothing was drawn anew
+    await copy.blur();
     await expect(page.locator('#devicetest-modal .app-modal-content')).toHaveScreenshot('devicetest-report.png');
   });
 
@@ -8059,6 +8062,15 @@ test.describe('playlists', () => {
     await expect.poll(() => titles(page)).toEqual([before[1], before[0], ...before.slice(2)]);
   });
 
+  test('review: a double click takes one track out, not two', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page);
+    await page.locator('.pl-out').first().dblclick();
+    await page.waitForTimeout(200);
+    expect(await titles(page)).toEqual(before.slice(1));
+    expect(await page.evaluate(() => Playlists.nameOf('fake-playlist-0001'))).not.toBe('');
+  });
+
   test('a playlist changed elsewhere meanwhile is shown as it is', async ({ page }) => {
     await openOne(page);
     await page.evaluate(() => apiPost('/api/playlists/fake-playlist-0001/add', { track_ids: [902] }));
@@ -8610,6 +8622,55 @@ test.describe('library: late answers and lost ones', () => {
     expect((await page.evaluate(() => apiGet('/api/albums/2'))).tags).toEqual(['rainy day', 'long drive']);
   });
 
+  test('review: a tag that could not be saved is in the field again, and one being typed stays when the page is drawn anew', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.goto('/#album/2');
+    const field = page.locator('#album-tags .tag-input');
+    await page.route('**/api/albums/2/tags', route => route.abort());
+    await field.fill('rainy day');
+    await field.press('Enter');
+    await expect(page.locator('#album-tags .tag-chip')).toHaveCount(0);
+    await expect(field).toHaveValue('rainy day');
+    await page.evaluate(() => reloadAlbumPage());
+    await expect(field).toHaveValue('rainy day');
+    await expect(field).toBeFocused();
+  });
+
+  test('review: tracks found late do not come onto another tab', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    let go;
+    const held = new Promise(r => { go = r; });
+    await page.route('**/api/search?*', async route => { await held; return route.fallback(); });
+    const asked = page.waitForRequest('**/api/search?*');
+    await page.locator('#filter-input').fill('pa');
+    await asked;
+    await page.evaluate(() => setBrowse('artists'));
+    const here = page.waitForResponse('**/api/search?*');
+    go();
+    await here;
+    await page.waitForTimeout(100);
+    await expect(page.locator('#library-tracks')).toBeHidden();
+  });
+
+  test('review: a letter typed and taken back while the tracks load: they come all the same', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    let go;
+    const held = new Promise(r => { go = r; });
+    let first = true;
+    await page.route('**/api/tracks?*', async route => { if (first) { first = false; await held; } return route.fallback(); });
+    const asked = page.waitForRequest('**/api/tracks?*');
+    await page.evaluate(() => setBrowse('tracks'));
+    await asked;
+    const here = page.waitForResponse('**/api/tracks?*');
+    await page.evaluate(() => { document.getElementById('filter-input').value = 'x'; });
+    go();
+    await here;
+    await page.waitForTimeout(100);
+    await expect(page.locator('.tl-track')).toHaveCount(0);
+    await page.evaluate(() => { document.getElementById('filter-input').value = ''; renderTrackList(); });
+    await expect(page.locator('.tl-track').first()).toBeVisible();
+  });
+
   test('a tag saved late does not come onto the next album', async ({ page }) => {
     await openLibrary(page, { live: true });
     await page.goto('/#album/2');
@@ -8617,7 +8678,7 @@ test.describe('library: late answers and lost ones', () => {
     let go;
     const held = new Promise(r => { go = r; });
     await page.route('**/api/albums/2/tags', async route => { await held; return route.fallback(); });
-    await page.evaluate(() => addAlbumTag(2, 'rainy day'));
+    await page.evaluate(() => { addAlbumTag(2, 'rainy day'); });
     await page.goto('/#album/4');
     await expect(page.locator('#album-tags')).toHaveAttribute('data-album-id', '4');
     const saved = page.waitForResponse('**/api/albums/2/tags');

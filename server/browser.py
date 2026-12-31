@@ -134,6 +134,7 @@ class BrowserDevice(Device):
                 self.uri, self.next_uri = str(args.get("CurrentURI", "")), ""
                 self.load += 1
                 self.want, self.transport, self.position, self.duration, self.error = "STOPPED", "STOPPED", 0.0, 0.0, ""
+                self.seek_to = 0.0  # a jump in the track before that the page has not heard of yet is none in this one
             elif action == "SetNextAVTransportURI":
                 self.next_uri = str(args.get("NextURI", ""))
             elif action == "Play":

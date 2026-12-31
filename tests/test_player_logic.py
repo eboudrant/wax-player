@@ -3,6 +3,7 @@ duration reset, a renderer found again at a new address, a damaged queue file.""
 
 import http.server
 import json
+import sqlite3
 import tempfile
 import threading
 import time
@@ -198,6 +199,308 @@ class PlayerLogicTest(unittest.TestCase):
         s = self.stuck()  # the last of the queue
         self.assertEqual((s["index"], s["playing"]), (2, False))
         self.assertIn("could not play Song 3", s["error"])
+
+    # ── found by reading all of it ──
+
+    def other(self, dev: ScriptedRenderer, actions=("SetAVTransportURI", "Play")) -> player.Player:
+        """The player of one more device."""
+        streammagic._known[dev.udn] = False
+        with renderers._lock:
+            renderers._devices[dev.udn] = dev
+        self.addCleanup(renderers._devices.pop, dev.udn, None)
+        player._action_cache[dev.udn] = set(actions)
+        pl = player.Player(poll=False, udn=dev.udn)
+        pl.device = dev
+        return pl
+
+    def test_the_server_started_again_while_music_plays_and_moves_on_at_the_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.poll("PLAYING", 100)
+            self.pl.queue_file = Path(tmp) / "q.json"
+            self.pl.version += 1
+            self.pl._save_queue()
+            self.pl = player.Player(queue_file=self.pl.queue_file, poll=False)
+            self.pl.device = self.dev
+            self.poll("PLAYING", 150)
+            self.poll("PLAYING", 197)
+            self.assertEqual((self.poll("STOPPED", 0)["index"], self.dev.transport), (1, "PLAYING"))
+
+    def test_played_again_on_the_device_itself_it_moves_on_too(self):
+        for how in ("its remote", "silent for long"):
+            with self.subTest(how):
+                self.pl.play_tracks([1, 2, 3], 0)
+                self.poll("PLAYING", 100)
+                self.poll("STOPPED", 0) if how == "its remote" else self.pl._gone()
+                self.poll("PLAYING", 100)
+                self.poll("PLAYING", 197)
+                self.assertEqual(self.poll("STOPPED", 0)["index"], 1)
+
+    def test_a_stop_near_the_end_stays_a_stop_also_when_the_device_says_playing_once_more(self):
+        self.poll("PLAYING", 196)
+        self.pl.stop()
+        self.poll("PLAYING", 197)
+        self.assertEqual((self.poll("STOPPED", 0)["index"], self.dev.transport), (0, "STOPPED"))
+
+    def test_a_track_that_left_the_library_is_passed_over(self):
+        self.addCleanup(lambda: database.conn().execute("UPDATE tracks SET id = id - 900 WHERE id > 900"))
+        gone = lambda n: database.conn().execute("UPDATE tracks SET id = id + 900 WHERE id = ?", (n,))  # noqa: E731
+        gone(2)
+        self.poll("PLAYING", 197)
+        self.assertEqual((self.poll("STOPPED", 0)["index"], self.dev.transport), (2, "PLAYING"))
+        self.pl.previous()
+        self.assertEqual(self.pl.index, 0)
+        self.assertEqual(self.pl.next()["index"], 2)
+        self.assertFalse(self.pl.state()["has_next"])
+        self.pl.play_tracks([1, 2, 3], 0)
+        gone(3)
+        self.assertFalse(self.pl.state()["has_next"])
+        self.poll("PLAYING", 197)
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["index"], s["error"], self.pl.ended), (0, "", True))
+
+    def test_a_device_that_is_off_does_not_take_the_music(self):
+        off = ScriptedRenderer("uuid:off", "10.0.0.33")
+        off.name = "Shed"
+        dst = self.other(off)
+        off.call = mock.Mock(side_effect=UpnpError("Shed unreachable: timed out"))
+        for everything in (False, True):
+            self.poll("PLAYING", 100)
+            with self.assertRaisesRegex(UpnpError, "Shed does not answer: the music stays where it is"):
+                player.transfer(self.pl, dst, everything)
+            self.assertEqual((self.dev.transport, len(self.pl.queue), dst.queue), ("PLAYING", 3, []))
+
+    def test_a_stopped_queue_moves_to_a_device_with_something_paused_and_play_is_for_the_queue(self):
+        two = ScriptedRenderer("uuid:two", "10.0.0.21")
+        dst = self.other(two)
+        dst.play_tracks([3], 0)
+        two.transport, two.rel, two.dur = "PAUSED_PLAYBACK", 50, 200
+        dst.poll_once()
+        self.poll("PLAYING", 50)
+        self.poll("STOPPED", 0)
+        player.transfer(self.pl, dst, True)
+        dst.resume()
+        self.assertEqual((dst._queue_pos(two.uri), two.transport, dst.state()["external"]), (0, "PLAYING", False))
+
+    def later(self, seconds, *seen):
+        real = time.time
+        with mock.patch.object(player.time, "time", side_effect=lambda: real() + seconds):
+            return self.poll(*seen)
+
+    def test_a_pause_at_the_change_of_tracks_stays_one_when_the_device_stops_by_itself(self):
+        standby = {"standby": True, "volume_db": None, "volume_percent": None}
+        for asleep in (False, True):
+            self.pl.play_tracks([1, 2, 3], 0)
+            self.poll("PLAYING", 197)
+            self.dev.uri = self.pl._item(1)[0]
+            self.poll("PAUSED_PLAYBACK", 0)
+            if asleep:
+                with mock.patch.object(streammagic, "zone", return_value=standby):
+                    self.later(1300, "PAUSED_PLAYBACK", 0)
+            for seconds in (3600, 3601, 3608):
+                self.later(seconds, "NO_MEDIA_PRESENT" if asleep else "STOPPED", 0)
+            self.assertEqual((self.pl.index, self.dev.transport), (1, "NO_MEDIA_PRESENT" if asleep else "STOPPED"))
+
+    def test_a_track_it_cannot_play_started_while_the_device_was_paused(self):
+        self.poll("PAUSED_PLAYBACK", 50)
+        self.pl.jump(1)
+        self.poll("PAUSED_PLAYBACK", 50)  # from before
+        for seconds in (2, 9):
+            s = self.later(seconds, "STOPPED", 0)
+        self.assertEqual((s["index"], self.dev.transport), (2, "PLAYING"))
+
+    def test_next_and_stop_on_the_remote_while_the_track_loads(self):
+        self.poll("PLAYING", 50)
+        self.dev.uri = self.pl._item(1)[0]
+        self.poll("TRANSITIONING", 0, 0)
+        for seconds in (1, 3, 8):
+            self.later(seconds, "STOPPED", 0)
+        self.assertEqual((self.pl.index, self.dev.transport), (1, "STOPPED"))
+
+    def test_a_stop_near_the_end_that_the_device_is_slow_to_take(self):
+        self.poll("PLAYING", 196)
+        real = self.dev.call
+
+        def slow(service_type, action, **args):
+            if action == "Stop":
+                self.poll("PLAYING", 197)
+                self.poll("STOPPED", 0)
+            return real(service_type, action, **args)
+
+        with mock.patch.object(self.dev, "call", slow):
+            self.pl.stop()
+        self.assertEqual((self.pl.index, self.dev.transport), (0, "STOPPED"))
+
+    def test_a_stop_near_the_end_and_a_device_that_is_late(self):
+        self.poll("PLAYING", 195)
+        self.pl.stop()
+        self.later(3.5, "PLAYING", 199)
+        self.later(4.5, "STOPPED", 0)
+        self.assertEqual((self.pl.index, self.dev.transport), (0, "STOPPED"))
+
+    def test_a_pause_between_two_tracks_and_a_device_that_is_late(self):
+        self.poll("PLAYING", 197)
+        real = self.dev.call
+
+        def call(service_type, action, **args):
+            if action == "Pause":
+                self.dev.transport = "STOPPED"
+                refused = UpnpError("701")
+                refused.code = 701
+                raise refused
+            return real(service_type, action, **args)
+
+        self.pl._said = ("", 0.0)  # it was started a while ago
+        with mock.patch.object(self.dev, "call", call):
+            self.pl.pause()
+        self.poll("PLAYING", 199)
+        self.poll("STOPPED", 0)
+        self.assertEqual((self.pl.index, self.dev.transport), (0, "STOPPED"))
+
+    def test_the_sleep_timers_hour_passed_while_the_server_was_away(self):
+        self.poll("PLAYING", 100)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.pl.queue_file = Path(tmp) / "queue.json"
+            self.pl.sleep.set(10)
+            self.pl.sleep.at = time.time() - 3600
+            self.pl.version += 1
+            self.pl._save_queue()
+            self.pl = player.Player(queue_file=self.pl.queue_file, poll=False)
+            self.pl.device = self.dev
+            self.poll("PLAYING", 150)
+            self.poll("PLAYING", 197)
+            self.poll("STOPPED", 0)
+        self.assertEqual((self.pl.index, self.dev.transport), (0, "STOPPED"))
+
+    def test_another_app_took_over_before_our_track_was_seen(self):
+        self.dev.uri = "http://10.0.0.99/x.mp3"
+        self.later(5, "PLAYING", 5)
+        self.dev.uri = ""
+        for seconds in (6, 9, 15):
+            self.later(seconds, "STOPPED", 0)
+        self.assertEqual((self.pl.index, self.dev.uri), (0, ""))
+
+    def test_a_radio_is_still_on_when_one_question_has_no_answer(self):
+        radio = {"state": "play", "title": "R", "artist": "", "album": "", "art_url": "", "source": "Radio", "position": 5, "duration": 0, "encoding": ""}
+        self.poll("PLAYING", 50)
+        self.dev.uri = ""
+        with mock.patch.object(streammagic, "now_playing", side_effect=[radio, None]), mock.patch.dict(streammagic._known, {self.dev.udn: True}):
+            self.assertEqual([self.later(n, "STOPPED", 0)["external"] for n in (10, 11)], [True, True])
+
+    def test_a_device_that_answers_only_once_it_is_awake_takes_the_music(self):
+        two = ScriptedRenderer("uuid:two", "10.0.0.21")
+        dst = self.other(two)
+        dst.poll_once()
+        dst.standby = True
+        awake, real = [], two.call
+
+        def call(*a, **k):
+            if not awake:
+                raise UpnpError("no answer")
+            return real(*a, **k)
+
+        self.poll("PLAYING", 100)
+        with mock.patch.object(two, "call", call), mock.patch.object(streammagic, "set_power", side_effect=lambda dev, on: awake.append(on)):
+            self.assertTrue(player.transfer(self.pl, dst, False))
+        self.assertEqual(two.transport, "PLAYING")
+
+    def test_a_next_track_taken_out_does_not_play_on_a_device_that_kept_it(self):
+        for tracks, plays in (((1, 2, 3), "PLAYING"), ((1, 2), "STOPPED")):
+            dev = QueueingRenderer()
+            pl = self.other(dev, ("SetNextAVTransportURI",))
+            real = dev.call
+
+            def call(service_type, action, real=real, **args):
+                if action == "SetNextAVTransportURI" and not args["NextURI"]:
+                    raise UpnpError("402")
+                return real(service_type, action, **args)
+
+            dev.call = call
+            pl.play_tracks(list(tracks), 0)
+            dev.transport, dev.rel, dev.dur = "PLAYING", 100, 200
+            pl._poll()
+            pl.remove(1)
+            dev.rel = 199
+            pl._poll()
+            dev.track_ends()  # on to the one that was taken out
+            pl._poll()
+            self.assertEqual((dev.transport, pl.state()["external"]), (plays, False))
+            if plays == "PLAYING":
+                self.assertEqual((pl._queue_pos(dev.uri), pl.queue[pl.index].track), (1, 3))
+
+    def test_a_next_track_that_the_device_cannot_play_is_passed_over_too(self):
+        self.poll("PLAYING", 197)
+        self.dev.uri = self.pl._item(1)[0]  # it went on by itself
+        self.poll("TRANSITIONING", 0, 0)
+        s = self.stuck()
+        self.assertEqual(s["index"], 2)
+        self.assertIn("could not play Song 2", s["error"])
+
+    def test_the_end_of_a_track_seen_while_the_device_changes_over(self):
+        self.poll("PLAYING", 197)
+        self.poll("TRANSITIONING", 199)
+        self.assertEqual(self.poll("STOPPED", 0)["index"], 1)
+
+    def test_after_the_sleep_timer_the_next_track_begins_at_its_start(self):
+        with mock.patch.object(player, "_resume_point", return_value=120.0), mock.patch.object(self.pl, "_seek_once_playing") as seek:
+            self.pl.set_sleep(after="track")
+            self.poll("PLAYING", 197)
+            self.assertEqual(self.poll("STOPPED", 0)["index"], 1)
+            self.pl.resume()
+            self.assertEqual((self.pl.index, seek.call_count), (1, 0))
+            self.poll("PLAYING", 60)
+            self.poll("STOPPED", 0)
+            self.pl.resume()
+            seek.assert_called_once_with(120.0)  # stopped part way: from there, as ever
+
+    def test_what_another_app_played_is_over_and_our_queue_shows_again(self):
+        self.poll("PLAYING", 100)
+        self.dev.uri = "http://10.0.0.99/x.mp3"
+        self.assertTrue(self.poll("PLAYING", 5)["external"])
+        self.dev.uri = ""
+        s = self.poll("NO_MEDIA_PRESENT", 0)
+        self.assertEqual((s["external"], s["track"]["title"], s["has_next"]), (False, "Song 1", True))
+
+    def test_a_queue_changed_just_before_the_server_stops_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(player._zones, {self.dev.udn: self.pl}, clear=True):
+            self.pl.queue_file = Path(tmp) / "q.json"
+            self.pl.add([1])
+            player.keep_places()
+            self.assertEqual(len(player.Player(queue_file=self.pl.queue_file, poll=False).queue), 4)
+            self.pl.queue_file = None
+
+    def test_one_queue_that_cannot_be_saved_keeps_no_other_from_it(self):
+        broken = mock.Mock(lock=threading.RLock())
+        broken._save_queue.side_effect = sqlite3.OperationalError("database is locked")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(player._zones, {"a": broken, self.dev.udn: self.pl}, clear=True):
+            self.pl.queue_file = Path(tmp) / "q.json"
+            self.pl.add([1])
+            player.keep_places()
+            self.assertTrue(broken._save_queue.called)
+            self.assertEqual(len(player.Player(queue_file=self.pl.queue_file, poll=False).queue), 4)
+            self.pl.queue_file = None
+
+    def test_two_that_save_the_queue_at_once_leave_the_newer_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.pl.queue_file = Path(tmp) / "q.json"
+            real, inside, go = database.track_paths, threading.Event(), threading.Event()
+
+            def slowly(ids):
+                paths = real(ids)
+                inside.set()
+                go.wait(5)
+                return paths
+
+            with mock.patch.object(database, "track_paths", side_effect=slowly):
+                older = threading.Thread(target=self.pl._save_queue)
+                self.pl.version += 1
+                older.start()
+                self.assertTrue(inside.wait(5))
+            self.pl.add([1])
+            self.pl._save_queue()
+            go.set()
+            older.join(5)
+            self.assertEqual(len(player.Player(queue_file=self.pl.queue_file, poll=False).queue), 4)
+            self.pl.queue_file = None
 
     def test_a_few_in_a_row_and_it_stays_there(self):
         self.pl.add([1, 2, 3])

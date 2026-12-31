@@ -21,12 +21,12 @@ function searchTracks(text) {
     const seq = ++_searchSeq;
     try {
       const r = await apiGet(`/api/search?q=${encodeURIComponent(q)}${tagFilter ? `&tag=${encodeURIComponent(tagFilter)}` : ''}${likedOnly ? '&liked=1' : ''}`);
-      if (seq !== _searchSeq) return;  // a newer search already answered
+      if (seq !== _searchSeq || browseMode !== 'albums') return;  // a newer search already answered, or another tab is open
       _searchResults = r.tracks;
       _searchShowAll = false;
       _renderTrackResults(q);
     } catch (e) {  // the albums are found without the server; the tracks on the page are of another search
-      if (seq !== _searchSeq) return;
+      if (seq !== _searchSeq || browseMode !== 'albums') return;
       _searchResults = [];
       _renderTrackResults(q, true);
     }
