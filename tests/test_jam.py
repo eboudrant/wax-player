@@ -2,6 +2,7 @@
 
 import json
 import random
+import tempfile
 import threading
 import time
 import unittest
@@ -72,9 +73,17 @@ class JamTest(Jams):
             self.refuses("off", jam.start, self.pl)
             self.assertNotIn("jam", hello.answer()["can"])
 
-    def test_what_is_in_the_code_today(self):
-        source = (cases.Path(jam.__file__)).read_text()
-        self.assertIn("\nBUILT = False", source, "it is opened on purpose, with the last part")
+    def test_it_is_built_and_off_on_a_new_server_and_on_an_updated_one(self):
+        self.assertIn("\nBUILT = True", cases.Path(jam.__file__).read_text())
+        for name, kept in (("new", None), ("updated", {"volume": 20, "podcasts": True, "queue_mode": "shared"}), ("odd", {"jam": "yes"}), ("odd", {"jam": 1})):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                file = cases.Path(d) / "settings.json"
+                if kept is not None:
+                    file.write_text(json.dumps(kept))
+                with mock.patch.object(renderers, "SETTINGS_FILE", file):
+                    self.assertEqual((jam.ready(), jam.public()), (False, {"on": False, "off": "", "built": True}))
+                    self.assertEqual(jam.for_page(), "")
+                    self.refuses("off", jam.start, self.pl)
 
     def test_it_needs_the_way_in(self):
         self.assertIn("jam", hello.answer()["can"])
@@ -588,7 +597,7 @@ class AskedTest(Jams):
 
 class DoorTest(unittest.TestCase):
     def test_nothing_of_it_is_there_outside(self):
-        """Neither for strangers nor for who signed in. The guests' own way in is still to come."""
+        """Neither for strangers nor for who signed in."""
         for method, path in (
             ("GET", "/api/jam"),
             ("GET", "/api/settings/jam"),

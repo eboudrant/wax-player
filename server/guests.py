@@ -17,7 +17,6 @@ from server.upnp.device import UpnpError
 
 MOST_NEXT = 50  # songs that are shown
 MOST_FOUND = 30
-SOME, SOME_STAY = 4, 60.0  # songs by chance, and the seconds for which one guest gets the same ones
 SHORTEST, LONGEST = 2, 100  # letters of a search
 FRESH = 1.0  # seconds that all guests are shown one look at the queue
 PATIENCE = 1.0  # seconds for that look: the player may be busy with its device
@@ -44,21 +43,20 @@ def _line(j: jam.Jam, e: player.Entry, private: bool) -> dict:
     return {**said, "title": t["title"] or "", "artist": t["artist"] or "", "cover": j.words.word("cover", art_hash) if art_hash else ""}
 
 
-def _look(j: jam.Jam, pl: player.Player) -> tuple[dict, set[int]]:
-    """(pl.lock held) What plays and what waits, and which songs of the library it names: only those that a guest may know of."""
+def _look(j: jam.Jam, pl: player.Player) -> dict:
+    """(pl.lock held) What plays and what waits."""
     if pl.device is None or browser.is_browser(pl.device):
-        return {"now": None, "playing": False, "next": []}, set()
+        return {"now": None, "playing": False, "next": []}
     if pl.external:
-        return {"now": {"item": "", "by": turns.HOUSE, "title": "Something else plays", "artist": "", "cover": ""}, "playing": pl.sounds(), "next": []}, set()
+        return {"now": {"item": "", "by": turns.HOUSE, "title": "Something else plays", "artist": "", "cover": ""}, "playing": pl.sounds(), "next": []}
     private = pl.private_for(j.by)
     here = pl.index if 0 <= pl.index < len(pl.queue) and not pl.ended else None
     waits = pl.queue[pl.index + 1 :][:MOST_NEXT]
-    named = {e.track for e in ([pl.queue[here]] if here is not None else []) + waits if not (private and e.guest == turns.HOUSE)}
     return {
         "now": _line(j, pl.queue[here], private) if here is not None else None,
         "playing": pl.transport in ("PLAYING", "TRANSITIONING") and not pl.ended,
         "next": [_line(j, e, private) for e in waits],
-    }, named
+    }
 
 
 def _view(j: jam.Jam, pl: player.Player | None) -> dict:
@@ -73,11 +71,11 @@ def _view(j: jam.Jam, pl: player.Player | None) -> dict:
         if not pl.lock.acquire(timeout=PATIENCE):
             return last
         try:
-            seen, named = _look(j, pl)
+            seen = _look(j, pl)
         finally:
             pl.lock.release()
         j.words.keep({line[k] for line in (seen["now"], *seen["next"]) if line for k in ("cover", "item") if line[k]})
-        j.view = time.monotonic(), changes, seen, named
+        j.view = time.monotonic(), changes, seen
         return seen
     finally:
         _looking.release()
@@ -106,25 +104,11 @@ def may_search(g: jam.Guest) -> jam.Jam:
 
 
 def search(j: jam.Jam, text: str) -> dict:
-    """By title, artist and album, as the page's own search: never by folder, tag, label or like."""
+    """By title, artist and album, as the page's own search: never by folder, tag, label or like. Nothing is suggested: without words, no songs."""
     text = " ".join(text.split())[:LONGEST]
     if len(text) < SHORTEST:
         return {"songs": []}
     return _songs(j, database.search_tracks(text, MOST_FOUND))
-
-
-def named(j: jam.Jam, g: jam.Guest) -> set[int]:
-    """The songs that guests see already, playing or waiting. This may wait for the player: before a turn at the library is taken, never within."""
-    _view(j, jam.of(g)[1])
-    return j.view[3] if j.view else set()
-
-
-def some(j: jam.Jam, g: jam.Guest, but: set[int]) -> dict:
-    """A few songs by chance, before anything is typed: others when the page is opened again a while later, so nobody goes through the library with it.
-    None of `but` (`named`). One that is only "A song" to them may be among these: that it never is would tell."""
-    if g.some is None or time.monotonic() - g.some[0] >= SOME_STAY:
-        g.some = time.monotonic(), database.some_tracks(SOME, but)
-    return _songs(j, [t for t in g.some[1] if t["id"] not in but])
 
 
 def _songs(j: jam.Jam, tracks: list[dict]) -> dict:

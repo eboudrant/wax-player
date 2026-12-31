@@ -14,7 +14,6 @@
   let timer = null, searching = null, saying = null;
   let looks = 0, searches = 0;  // an answer that is late is not for what was asked since
   let found = [];
-  let some = null;   // songs by chance, shown until something is typed; null: not asked yet
   const added = new Map();  // song -> its line in the queue, for the tick
   const adding = new Map(); // song -> the look after which its plus can be pressed again: no song goes in twice
 
@@ -155,20 +154,10 @@
       } else li.append(el('span', 'round no'));  // the letters stay in one column
       return li;
     }));
-    $('next').querySelector('.none').textContent = s.next.length ? '' : 'Nothing waits. Add something.';
+    $('next').querySelector('.none').textContent = s.next.length ? '' : 'Nothing yet. Add the first song.';
     const mine = s.next.filter(it => it.by === s.you).length;
     $('mine').replaceChildren(...(mine ? [el('bdi', '', me.name), `, ${mine === 1 ? 'one of your songs is' : `${mine} of your songs are`} waiting`] : []));
     drawFound();
-  }
-
-  /** Four songs by chance, once for each time the page is opened. */
-  async function bring() {
-    if (some) return;
-    some = [];
-    try {
-      some = (await ask('some')).songs;
-      if ($('search').value.trim().length < 2) { found = some; drawFound(); }
-    } catch { some = null; }  // with the next look
   }
 
   function drawFound() {
@@ -224,7 +213,7 @@
     const none = $('found').querySelector('.none');
     if (text.length < 2) {
       none.textContent = '';
-      found = some || [];
+      found = [];
       drawFound();
       return;
     }
@@ -252,7 +241,6 @@
       seen = said;
       for (const [s, after] of adding) if (mine > after) adding.delete(s);
       drawJam();
-      bring();
     } catch (e) {
       if (mine !== looks) return;
       if (e.why === 'away' && !code) return over(e.why);
