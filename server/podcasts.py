@@ -116,6 +116,8 @@ def setup(c) -> None:
     from server import podcastmarks
 
     c.executescript(PODCASTS_SCHEMA + podcastmarks.MARKS_SCHEMA)
+    c.create_function("wax_episode_name", 2, episode_name, deterministic=True)
+    c.execute("CREATE TEMP TABLE IF NOT EXISTS episode_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)")  # made anew at each start: name_them
     has = {r["name"] for r in c.execute("PRAGMA u.table_info(podcast_episodes)")}
     for column, what in FILE_COLUMNS:
         if column not in has:
@@ -365,12 +367,14 @@ def _store(c, podcast: int, feed: podcastfeed.Feed, answer: outward.Answer, now:
             " place = excluded.place, gone = NULL",
             [(podcast, e.key, e.url, e.title, e.notes, "\n".join(e.links), e.published, e.duration, now, i) for i, e in enumerate(feed.episodes)],
         )
+        _tell_lines(c, podcast)
         # Those that left stay for a while, without their notes: a feed that is short for a day brings them back as they were. Not without end:
         # some publishers give every episode another name each time
         left = (
             "podcast = ? AND gone IS NOT NULL AND NOT EXISTS (SELECT 1 FROM u.podcast_places p /* every profile */ WHERE p.episode = podcast_episodes.id)"
             " AND NOT EXISTS (SELECT 1 FROM u.podcast_likes l /* every profile */ WHERE l.episode = podcast_episodes.id AND l.liked)"
             " AND NOT EXISTS (SELECT 1 FROM u.podcast_marks m /* every profile */ WHERE m.episode = podcast_episodes.id)"
+            " AND NOT EXISTS (SELECT 1 FROM episode_names n JOIN u.playlist_tracks t ON t.track_path = n.name WHERE n.id = podcast_episodes.id)"
         )
         c.execute(f"UPDATE u.podcast_episodes SET notes = '', links = '' WHERE {left} AND notes || links != ''", (podcast,))  # nosec B608 - constants
         c.execute(
@@ -509,8 +513,10 @@ def check() -> dict:
 def tidy(c) -> None:
     """At the start and now and then: what nobody has followed for KEEP_DAYS goes, with the places, the likes and the marks in it.
     By the profile: whoever else follows it."""
-    from server import podcastmarks
+    from server import playlists, podcastmarks
 
+    playlists.tidy(c)  # a line that went for good spares no episode
+    _tell_lines(c)
     c.execute("DELETE FROM u.podcast_follows /* every profile */ WHERE ended < ?", (time.time() - KEEP_DAYS * 86400,))
     for table in ("podcast_places", "podcast_likes"):
         c.execute(
@@ -534,6 +540,125 @@ def tidy(c) -> None:
 def outline_key(feed: str, key: str) -> str:
     """Under which an episode's outline is kept (server/episodewave.py): what it is in its feed, not its number, which can be given anew."""
     return hashlib.sha256(f"{feed}\n{key}".encode()).hexdigest()
+
+
+# ── in playlists (server/playlists.py) ────────────────────
+
+LINE = "episode:"  # what a line names instead of a file: this, and what the episode is in its feed. An older server takes it for a file that is gone
+
+
+def is_line(path: str) -> str:
+    """Asks in SQL whether this column names an episode: the exact shape, as a folder of music can begin with the same word."""
+    return f"({path} >= '{LINE}' AND {path} < 'episode;' AND length({path}) = {len(LINE) + 64} AND instr({path}, '/') = 0)"
+
+
+def episode_name(feed: str, key: str) -> str:
+    return LINE + outline_key(feed, key)
+
+
+def name_them(c) -> None:
+    """The names of the episodes that came since. Neither the feed nor the key of one ever changes, and no number is given twice."""
+    if not c.execute("SELECT 1 FROM u.podcast_episodes WHERE id > (SELECT COALESCE(MAX(id), 0) FROM episode_names) LIMIT 1").fetchone():
+        return
+    alone = not c.in_transaction
+    c.execute(
+        "INSERT OR REPLACE INTO episode_names (id, name) SELECT e.id, wax_episode_name(p.feed, e.key) FROM u.podcast_episodes e"
+        " JOIN u.podcasts p ON p.id = e.podcast WHERE e.id > (SELECT COALESCE(MAX(id), 0) FROM episode_names)"
+    )
+    if alone:
+        c.commit()
+
+
+def _tell_lines(c, podcast: int | None = None) -> None:
+    """The copies in the lines of playlists are as the feed says it: in those of whoever follows the podcast, and not of one that left its feed."""
+    if not c.execute(f"SELECT 1 FROM u.playlist_tracks WHERE {is_line('track_path')} LIMIT 1").fetchone():  # nosec B608
+        return
+    name_them(c)
+    c.execute(
+        "UPDATE u.playlist_tracks AS t SET title = s.title, artist = s.name, album = s.name, duration = s.duration FROM ("
+        "SELECT n.name AS path, f.profile, e.title, p.title AS name, e.duration FROM u.podcast_episodes e JOIN episode_names n ON n.id = e.id"
+        " JOIN u.podcasts p ON p.id = e.podcast JOIN u.podcast_follows f /* every profile */ ON f.podcast = p.id AND f.ended IS NULL"
+        " WHERE e.gone IS NULL AND (? IS NULL OR e.podcast = ?)) s, u.playlists l /* every profile */"
+        " WHERE t.track_path = s.path AND l.id = t.playlist AND l.profile = s.profile"
+        " AND (t.title, t.artist, t.album, t.duration) IS NOT (s.title, s.name, s.name, s.duration)",
+        (podcast, podcast),
+    )
+
+
+# The lines of playlists that are episodes, and what the request's profile has of them: as long as it can still follow the podcast again
+_LINES = (
+    " FROM u.playlist_tracks t LEFT JOIN episode_names n ON n.name = t.track_path LEFT JOIN u.podcast_episodes e ON e.id = n.id"
+    " LEFT JOIN u.podcast_follows f ON f.podcast = e.podcast AND f.profile = wax_profile() AND (f.ended IS NULL OR f.ended > ?)"
+    " LEFT JOIN u.podcasts p ON p.id = f.podcast"
+    " LEFT JOIN u.podcast_places s ON s.episode = e.id AND s.profile = wax_profile()"
+    " LEFT JOIN u.podcast_likes l ON l.episode = e.id AND l.profile = wax_profile() AND l.liked"
+    f" WHERE {is_line('t.track_path')} AND t.removed_at IS NULL"
+)
+
+
+def lines(c, playlist: str) -> list[dict]:
+    """The lines of a playlist that are episodes, in their order. `why`: "" when it can be played, else "left" or "gone". The lock is held."""
+    name_them(c)
+    rows = c.execute(
+        "SELECT t.item, t.title AS kept_title, t.artist AS kept_name, t.duration AS kept_duration, e.*, p.title AS name, p.picture, f.podcast AS known,"
+        f" f.ended, l.episode IS NOT NULL AS liked, COALESCE(s.position, 0) AS position, COALESCE(s.played, 0) AS played, {_MARKS} AS marks"
+        f"{_LINES} AND t.playlist = ? ORDER BY t.place",  # nosec B608 - constants
+        (time.time() - KEEP_DAYS * 86400, playlist),
+    ).fetchall()
+    on = ready()
+    out = []
+    for r in map(dict, rows):
+        why = "left" if not on or r["known"] is None or r["ended"] is not None else "gone" if r["gone"] else ""  # none here is cleaned away before its podcast
+        out.append({**r, "why": why, "art_hash": "" if why else podcastpictures.known(r["picture"])})
+    return out
+
+
+def as_line(r: dict) -> dict:
+    """One of `lines` as it is told. Not to be called with the database's lock held (_short)."""
+    here = not r["why"]
+    name = r["name"] if here else r["kept_name"]
+    told = {
+        "item": r["item"],
+        "id": None if r["known"] is None else number(r["id"]),
+        "title": r["title"] if here else r["kept_title"],
+        "artist": name,
+        "album": name,
+        "album_id": None,
+        "art_hash": r["art_hash"],
+        "duration": r["duration"] if here else r["kept_duration"],
+        "liked": here and bool(r["liked"]),
+        "kind": "episode",
+        "podcast": r["known"],
+        "short_title": _short(r["known"], r["title"]) if here else r["kept_title"],
+        "published": r["published"] if here else 0,
+        "position": r["position"] if here else 0,
+        "played": here and bool(r["played"]),
+        "bookmarks": r["marks"] if here else 0,
+        "can_play": here,
+        "why": r["why"],
+    }
+    return {**told, **(_quality(r) if here else {"codec": "", "bitrate": 0, "sample_rate": 0, "bits": 0})}
+
+
+def lists_with(c, asked: int) -> set[str]:
+    """The playlists that have this episode: "" of what this profile does not follow, as its lines show no number either."""
+    name_them(c)
+    since = time.time() - KEEP_DAYS * 86400
+    return {r["playlist"] for r in c.execute(f"SELECT t.playlist{_LINES} AND f.podcast IS NOT NULL AND e.id = ?", (since, asked - NUMBERS))}  # nosec B608
+
+
+def for_lines(c, asked: list[int]) -> dict[int, dict]:
+    """Those of these episodes that this profile can put into a playlist, as a new line says them. The lock is held."""
+    found = {}
+    for some in _parts(asked) if ready() else []:
+        name_them(c)
+        for r in c.execute(
+            f"SELECT e.id, n.name AS path, e.title, p.title AS name, e.duration{_FROM} JOIN episode_names n ON n.id = e.id"
+            f" JOIN u.podcasts p ON p.id = e.podcast WHERE e.gone IS NULL AND e.id IN ({','.join('?' * len(some))})",  # nosec B608 - only ?
+            some,
+        ):
+            found[number(r["id"])] = {"path": r["path"], "title": r["title"], "artist": r["name"], "album": r["name"], "duration": r["duration"]}
+    return found
 
 
 # ── reading ───────────────────────────────────────────────

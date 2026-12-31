@@ -27,6 +27,9 @@ POST /api/playlists/<id>/add   {"track_ids" or "album_id", "after"?, "once"?}: a
 as long as what it made is still there.
 Outside (server/door.py) it is all there too, for the profile of whoever signed in: a request has 64 KB at most, so many tracks come in parts, each
 `add` with its own `once`; reading and changing go in turn; and a playlist of more than 20,000 tracks does not go into a queue.
+An episode of a podcast can be a line too, by its number among `track_ids`, for whoever follows the podcast. Its line has `kind` "episode",
+`can_play` and `why` (server/podcasts.py `as_line`), and `episodes` of a playlist says how many there are; `duration` leaves out those that cannot be
+played. Such a line is never "gone from the disk": whoever follows the podcast again has it again.
 Each answer is the playlist as in the list; for a new one and for `add` also `added`, the numbers of the new lines, and `missing`, how many of
 the tracks are not in the library any more. `rev` goes up by one with each change: a page that sees it jump reads the playlist again.
 A line that is gone already is no error. What is put after a line taken out within the hour goes to where that was, else to the end.
@@ -39,7 +42,7 @@ import re
 import time
 import uuid
 
-from server import database, profiles
+from server import database, podcasts, profiles
 
 PLAYLISTS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.playlists (
@@ -96,8 +99,10 @@ class NotHere(KeyError):
 # ── reading ───────────────────────────────────────────────
 
 
-def _covers(c, playlist: str) -> list[str]:
-    """The covers of its first albums."""
+def _covers(c, playlist: str, episodes: list[dict]) -> list[str]:
+    """The covers of its first albums, and the pictures of its podcasts."""
+    if any(e["art_hash"] for e in episodes):
+        return _mixed_covers(c, playlist, {e["item"]: e["art_hash"] for e in episodes})
     found: dict[int, str] = {}
     for r in c.execute(
         "SELECT a.id, a.art_hash FROM (SELECT track_path, place FROM u.playlist_tracks WHERE playlist = ? AND removed_at IS NULL ORDER BY place LIMIT ?) p"
@@ -110,16 +115,40 @@ def _covers(c, playlist: str) -> list[str]:
     return list(found.values())
 
 
-def _brief(c, row) -> dict:
+def _mixed_covers(c, playlist: str, pictures: dict[int, str]) -> list[str]:
+    found: dict = {}
+    for r in c.execute(
+        "SELECT p.item, a.id, a.art_hash FROM u.playlist_tracks p LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
+        " WHERE p.playlist = ? AND p.removed_at IS NULL ORDER BY p.place LIMIT ?",
+        (playlist, LOOK_FOR_COVERS),
+    ):
+        picture = pictures.get(r["item"]) or r["art_hash"]
+        if picture:
+            found.setdefault(r["id"] or picture, picture)
+        if len(found) == COVERS:
+            break
+    return list(found.values())
+
+
+def _brief(c, row, episodes: list[dict] | None = None) -> dict:
+    """`episodes`: its lines that are episodes, when they were read already."""
     n = c.execute(
-        "SELECT COUNT(*) AS tracks, COALESCE(SUM(duration), 0) AS duration FROM u.playlist_tracks WHERE playlist = ? AND removed_at IS NULL", (row["id"],)
+        "SELECT COUNT(*) AS tracks, COALESCE(SUM(duration), 0) AS duration, "
+        f"COALESCE(SUM({podcasts.is_line('track_path')}), 0) AS episodes"  # nosec B608 - constants
+        " FROM u.playlist_tracks WHERE playlist = ? AND removed_at IS NULL",
+        (row["id"],),
     ).fetchone()
+    seconds = n["duration"]
+    if n["episodes"]:  # as they are now, and only those that can be played
+        episodes = podcasts.lines(c, row["id"]) if episodes is None else episodes
+        seconds += sum((0 if e["why"] else e["duration"]) - e["kept_duration"] for e in episodes)
     return {
         "id": row["id"],
         "name": row["name"],
         "tracks": n["tracks"],
-        "duration": n["duration"],
-        "covers": _covers(c, row["id"]),
+        "episodes": n["episodes"],
+        "duration": seconds,
+        "covers": _covers(c, row["id"], episodes or []),
         "created": row["created"],
         "changed": row["changed"],
         "deleted_at": row["deleted_at"],
@@ -140,12 +169,8 @@ def listing(deleted: bool = False, track_id: int | None = None) -> dict:
         ).fetchall()
         out = [_brief(c, r) for r in rows]
         if track_id is not None:
-            has = {
-                r[0]
-                for r in c.execute(
-                    "SELECT p.playlist FROM tracks t JOIN u.playlist_tracks p ON p.track_path = t.path WHERE t.id = ? AND p.removed_at IS NULL", (track_id,)
-                )
-            }
+            sql = "SELECT p.playlist FROM tracks t JOIN u.playlist_tracks p ON p.track_path = t.path WHERE t.id = ? AND p.removed_at IS NULL"
+            has = podcasts.lists_with(c, track_id) if podcasts.is_one(track_id) else {r[0] for r in c.execute(sql, (track_id,))}
             out = [{**p, "has": p["id"] in has} for p in out]
     return {"playlists": out, "deleted": gone}
 
@@ -173,7 +198,14 @@ def get(playlist: str) -> dict:
             " WHERE p.playlist = ? AND p.removed_at IS NULL ORDER BY p.place",
             (playlist,),
         ).fetchall()
-        return {**_brief(c, row), "items": [{**dict(r), "liked": bool(r["liked"])} for r in items]}
+        episodes = podcasts.lines(c, playlist)
+        brief = _brief(c, row, episodes)
+    told = {e["item"]: podcasts.as_line(e) for e in episodes}
+    return {**brief, "items": [told.get(r["item"]) or {**dict(r), "liked": bool(r["liked"])} for r in items]}
+
+
+def _plays(line: dict) -> bool:
+    return line["id"] is not None and line.get("can_play", True)
 
 
 def to_play(playlist: str, item=None, most: int | None = None) -> tuple[list[int], int]:
@@ -184,22 +216,25 @@ def to_play(playlist: str, item=None, most: int | None = None) -> tuple[list[int
             c = database.conn()
             _mine(c, playlist)
             here = "SELECT COUNT(*) FROM u.playlist_tracks p JOIN tracks t ON t.path = p.track_path WHERE p.playlist = ? AND p.removed_at IS NULL"
-            if c.execute(here, (playlist,)).fetchone()[0] > most:
+            if c.execute(here, (playlist,)).fetchone()[0] + sum(not e["why"] for e in podcasts.lines(c, playlist)) > most:
                 raise PlaylistError(f"from outside, a queue holds {most} tracks at most", 409)
     items = get(playlist)["items"]
-    here = [i for i in items if i["id"] is not None]
+    here = [i for i in items if _plays(i)]
     if not items:
         raise PlaylistError("this playlist is empty", 409)
     if not here:
-        raise PlaylistError("the files of this playlist are gone", 409)
+        some = any("kind" in i for i in items)
+        raise PlaylistError("nothing in this playlist can be played now" if some else "the files of this playlist are gone", 409)
     if item is None:
         return [i["id"] for i in here], 0
     item = _whole(item, "item")
     at = next((n for n, i in enumerate(items) if i["item"] == item), None)
     if at is None:
         raise PlaylistError("this track is not in the playlist any more", 409)
-    start = sum(i["id"] is not None for i in items[:at])
+    start = sum(map(_plays, items[:at]))
     if start == len(here):
+        if "kind" in items[at]:
+            raise PlaylistError("this episode cannot be played, and nothing comes after it", 409)
         raise PlaylistError("the file of this track is gone, and nothing comes after it", 409)
     return [i["id"] for i in here], start
 
@@ -252,6 +287,8 @@ def _tracks(c, body: dict) -> tuple[list, int]:
     for i in range(0, len(ids), 500):
         part = ids[i : i + 500]
         known.update({r["id"]: r for r in c.execute(f"{shown} WHERE t.id IN ({','.join('?' * len(part))})", part)})
+    if episodes := list({i for i in ids if podcasts.is_one(i)}):
+        known.update(podcasts.for_lines(c, episodes))
     found = [known[i] for i in ids if i in known]
     if ids and not found:
         raise PlaylistError("not in the library any more", 404)
