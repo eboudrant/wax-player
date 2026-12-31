@@ -1147,6 +1147,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pod-when { flex: none; max-width: 100%; white-space: pre; }
 .pod-line .pod-when { white-space: pre-wrap; }  /* the narrowest phone: two lines, nothing is cut */
+@media (max-width: 639px) { #playlist-body .pod-left { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }  /* the line below shows it; it is still read out */
 .pod-line .pod-more { display: inline-flex; opacity: 1; }
 .pod-end { display: inline-flex; align-items: center; gap: 0.25rem; }
 .pod-end .heart-btn { min-width: 40px; min-height: 40px; }

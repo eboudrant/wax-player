@@ -113,8 +113,9 @@ const Podcasts = (() => {
 
   /** What a list with other things says of one: the name of its podcast (HTML), its date, what is left. Where it is too narrow, the name is cut, never the rest. */
   const beside = (name, e, more = '') => {
-    const rest = [day(e.published), more].filter(Boolean).join(' · ');
-    return `<span class="pod-beside">${name ? `<span class="pod-from">${name}</span>` : ''}${rest ? `<span class="pod-when">${name ? ' · ' : ''}${esc(rest)}</span>` : ''}</span>`;
+    const date = day(e.published), dot = there => (there ? ' · ' : '');
+    const rest = `${date ? dot(name) + esc(date) : ''}${more ? `<span class="pod-left">${dot(name || date)}${esc(more)}</span>` : ''}`;
+    return `<span class="pod-beside">${name ? `<span class="pod-from">${name}</span>` : ''}${rest ? `<span class="pod-when">${rest}</span>` : ''}</span>`;
   };
 
   /** A row. Among the liked ones (`from`: the name of its podcast) it has its podcast's cover too, and always a heart. */

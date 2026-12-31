@@ -8591,6 +8591,10 @@ test.describe('podcasts', () => {
     await expect(begun.locator('.pl-title')).toHaveText('Rain on the tunnel roof');
     await expect(left.locator('.pl-title')).toHaveText('The last pilot boat');
     await expect(begun).toContainText(/Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left/);
+    // on a phone the line below says how far it is, and the podcast's name has the place
+    const narrow = page.viewportSize().width < 640;
+    expect(await begun.locator('.pod-left').evaluate(e => e.offsetWidth)).toBeLessThan(narrow ? 2 : 200);
+    if (narrow) expect(await begun.locator('.pod-from').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     await expect(begun.locator('.wx-link')).toHaveAttribute('href', '#podcast/1');
     await expect(begun).toContainText('2 h 31');
     await expect(begun.locator('.pod-bar')).toBeVisible();
