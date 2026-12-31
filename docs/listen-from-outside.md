@@ -241,6 +241,8 @@ name leads to an IPv6 address too, one with colons, the name has to be looked at
 - **Not used for 30 days:** above the list the page then offers to remove those, and shows which ones first. Use at home is not counted. An invited device needs a new invitation after that.
 - **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
 - A browser stays signed in until nobody has used it for 90 days.
+- **Little mobile data, or a slow line:** turn on **Compressed music away from home**, under *Mobile data*. Lossless music then comes as MP3 at 256 kbit/s, for everybody who listens
+  away from home. The NAS makes it while it plays. At home nothing changes.
 - **Keep Wax Player and the NAS up to date**: Settings > Updates can install new versions at night.
 
 ## Close it

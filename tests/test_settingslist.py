@@ -39,6 +39,10 @@ class SettingsListTest(test_shared.SharedTest):
         )
         self.assertEqual((all_of["meter_sensitivity"]["min"], all_of["meter_sensitivity"]["max"]), renderers.METER_SENSITIVITY)
 
+    def test_compressed_music_is_where_listening_away_from_home_is(self):
+        on = {p["id"]: [s["id"] for g in p["groups"] for s in g["settings"]] for p in settingslist.PAGES}
+        self.assertEqual((on["outside"], on["experimental"]), (["small_stream"], []))
+
     def test_every_value_can_be_sent_back(self):
         """Each setting, changed to what it is: the server takes it at the address the list gives."""
         with mock.patch("server.handler.Handler._renderers", lambda _: {"renderers": [DEVICE], "queue_mode": "device", "queue_auto": False}):

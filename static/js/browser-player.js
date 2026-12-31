@@ -3,7 +3,7 @@
 //  The browser is one more device for the server: it keeps the queue and sends commands as usual, and this page plays
 //  them with two <audio> elements (the current track and the next one, preloaded for an almost gapless change).
 //  About once a second the page tells the server what it plays and gets back what it should play.
-//  Files are sent as they are, but for an experiment (Settings > Experimental): from outside, lossless ones come compressed (server/streamed.py),
+//  Files are sent as they are, but for a switch (Settings > Wax Everywhere): from outside, lossless ones come compressed (server/streamed.py),
 //  and as they are after all when that does not work. AIFF, which only Safari plays, goes through PcmPlayer (pcm-player.js)
 //  in the other browsers. A track that still cannot be played is skipped, with a message; one whose connection was lost
 //  is not: it goes on from the same place when the server answers again.
