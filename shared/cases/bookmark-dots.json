@@ -18,6 +18,7 @@
   {"what": "from one to the next: the nearer one holds at once", "dots": [100, 116], "x": [60, 100, 107, 109, 116, 107], "held": [-1, 0, 0, 1, 1, 0]},
   {"what": "a group is held from 8 before its first dot until 12 after its last", "dots": [100, 110], "x": [60, 91, 92, 105, 121, 122], "held": [-1, -1, 0, 0, 0, -1]},
   {"what": "it began on a dot: that one holds nothing until it was left once", "dots": [100], "x": [100, 104, 111, 105, 112, 108], "held": [-1, -1, -1, -1, -1, 0]},
+  {"what": "it began near a dot, never on its place: the same", "dots": [100], "x": [104, 100, 111, 112, 107], "held": [-1, -1, -1, -1, 0]},
   {"what": "it began on a dot: the next one holds", "dots": [100, 116], "x": [100, 107, 109, 107, 100], "held": [-1, -1, 1, 0, 0]}
  ],
  "tap": [

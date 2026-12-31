@@ -330,7 +330,7 @@ const Podcasts = (() => {
   let aim = null;  // the episode its page is opened for
 
   function open(id, episode = null) {
-    aim = episode;
+    aim = episode && { podcast: id, episode };
     if (location.hash === place(id)) return _toAim();
     fromApp = true;
     location.hash = place(id);  // routeFromHash calls show()
@@ -346,6 +346,7 @@ const Podcasts = (() => {
   async function show(id) {
     if (location.hash !== place(id)) history.replaceState(null, '', place(id));  // startup may have set #library
     const same = page?.id === id, from = currentView;
+    if (aim?.podcast !== id) aim = null;
     if (!same) {
       page = null;
       onlyNew = choice = false;
@@ -353,21 +354,23 @@ const Podcasts = (() => {
     }
     navigateTo('podcast');
     window.scrollTo(0, same && from !== 'podcast' ? _viewScroll.podcast || 0 : 0);
-    const read = await _read(id, same);
-    if (read === null) return;  // asked again meanwhile: that one goes to the episode
-    if (read && !same) Keys.goTo($('podcast-body').querySelector('.album-back'));
-    _toAim();
+    if (await _read(id, same) && !same) Keys.goTo($('podcast-body').querySelector('.album-back'));
   }
 
   /** Brings the episode in sight that the page was opened for: more of the list is read until it is there. */
   async function _toAim() {
-    const e = aim, p = page?.id, here = () => currentView === 'podcast' && page?.id === p;
+    const to = aim, here = () => currentView === 'podcast' && page?.id === to.podcast;
     aim = null;
-    if (!e || !here()) return;
-    const line = () => $('podcast-lines').querySelector(`[data-episode="${Number(e)}"]`);
+    if (!to || !here()) return;
+    const line = () => $('podcast-lines').querySelector(`[data-episode="${Number(to.episode)}"]`);
     if (!line() && onlyNew) await filter(false);
-    for (let n = 0; n < 40 && here() && !line() && page.more; n++) await (loading ? new Promise(done => setTimeout(done, 100)) : rest());
-    if (here()) line()?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const y = window.scrollY;
+    for (let n = 0; n < 40 && here() && !line() && page.more; n++) {
+      const had = page.items.length, waits = loading;
+      await (waits ? new Promise(done => setTimeout(done, 100)) : rest());
+      if (!waits && here() && page.items.length === had) return;  // no answer: a tap there asks again
+    }
+    if (here() && Math.abs(window.scrollY - y) < 4) line()?.scrollIntoView({ block: 'center', behavior: 'instant' });  // not under somebody who scrolls already
   }
 
   const _url = (id, start, only) => `/api/podcasts/${id}?start=${start}${only ? '&new=1' : ''}`;
@@ -387,6 +390,7 @@ const Podcasts = (() => {
       if (my !== opened || currentView !== 'podcast') return null;
       if (quiet && e.status !== 404) {
         choice = onlyNew;  // what is there stays
+        _toAim();
         return false;
       }
       toast(failureText(e, 'This podcast is not there any more'), 'error');
@@ -397,11 +401,15 @@ const Podcasts = (() => {
     if (my !== opened || currentView !== 'podcast') return null;
     _asLiked(p.items, began);
     const answer = JSON.stringify([only, was, p]);
-    if (quiet && page && answer === drawn) return true;
+    if (quiet && page && answer === drawn) {
+      _toAim();
+      return true;
+    }
     page = p;
     onlyNew = only;
     _drawPage();
     drawn = answer;
+    _toAim();
     return true;
   }
 

@@ -850,7 +850,7 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
   color: rgb(var(--wx-on-surface));
   transition: color 0.15s, background 0.15s;
 }
-.np-btn:hover { color: rgb(var(--wx-primary)); }
+@media (hover: hover) { .np-btn:hover { color: rgb(var(--wx-primary)); } }
 .np-btn:disabled { opacity: 0.3; pointer-events: none; }
 .np-btn-main {
   width: 44px;
@@ -1723,7 +1723,7 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
   width: clamp(48px, 5.5cqw, 64px); flex-shrink: 0; aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--wx-radius-full);
   font-size: calc(clamp(1.5rem, 2.4cqw, 2rem) * var(--wx-scale)); color: rgb(var(--wx-npf-btn-ink)); background: rgb(var(--wx-surface-high) / 0.65); transition: background 0.15s, transform 0.1s;
 }
-.npf-btn:hover { background: rgb(var(--wx-surface-top)); }
+@media (hover: hover) { .npf-btn:hover { background: rgb(var(--wx-surface-top)); } }  /* not left behind by a finger */
 .npf-btn:active { transform: scale(0.95); }
 .npf-btn:disabled { opacity: 0.3; pointer-events: none; }
 .npf-transport .npf-mode { width: 40px; height: 40px; font-size: var(--wx-text-xl); flex-shrink: 0; }  /* repeat and shuffle, beside the big buttons */

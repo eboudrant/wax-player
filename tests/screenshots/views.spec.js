@@ -8018,6 +8018,10 @@ test.describe('podcasts', () => {
     await expect(on.locator('b')).toHaveClass(/long/);
     await page.locator('#npf-seek').click({ position: { x: 120, y: 10 } });
     await expect(on.locator('b')).toHaveText('10');
+    const there = await at();
+    await taps([1, 1]);
+    await page.evaluate(() => Jumps.drop());
+    expect(await at()).toBeCloseTo(there, 0);  // nothing was sent: the time shown goes back
     await taps([1]);
     await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
     await expect(page.locator('body')).not.toHaveClass(/plays-episode/);

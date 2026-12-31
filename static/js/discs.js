@@ -173,7 +173,9 @@ const Discs = (() => {
 
   /** The album opened for one of its tracks: that track in view. */
   function showTrack(id) {
-    if (_here()) $('disc-tracks').querySelector(`.track-row[data-track-id="${Number(id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const album = _here(), its = album && discOf(album, Number(id));
+    if (its && !shown.all && its !== shown.disc) choose(its);
+    if (album) $('disc-tracks').querySelector(`.track-row[data-track-id="${Number(id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
 
   // "All": the bar says the disc one is in

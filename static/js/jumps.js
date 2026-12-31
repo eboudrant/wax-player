@@ -57,25 +57,31 @@ const Jumps = (() => {
     going.timer = setTimeout(_send, WAIT);
   }
 
+  const _same = () => WaxZone.get() === going.zone && playerState?.track?.id === going.track;
+
   function _send() {
-    const { sum, zone, track } = going, right = WaxZone.get() === zone && playerState?.track?.id === track;
-    drop();
-    if (!sum || !right) return;
+    const { sum } = going, go = sum && _same();
+    drop(!go);
+    if (!go) return;
     document.getElementById('jump-say').textContent = `${Math.abs(sum)} seconds ${sum > 0 ? 'forward' : 'back'}`;
     playerCommand('jump', { seconds: sum });
   }
 
   /** What waits is not sent: something else plays, or the timeline was taken. */
-  function drop() {
+  function drop(back = true) {
     if (!going) return;
     clearTimeout(going.timer);
+    if (back && _same()) {  // the time goes back to where the music is
+      _optimistic({ pos: Math.max(0, _expected() - going.moved), here: false });
+      _seekDone();
+    }
     going = null;
     _numbers(0);
     document.getElementById('jump-say').textContent = '';
   }
 
   /** From the player's state (podcasts.js). */
-  const onState = s => { if (going && (s.track?.id !== going.track || WaxZone.get() !== going.zone)) drop(); };
+  const onState = () => { if (going && !_same()) drop(); };
 
   return { STEP, to, add, press, drop, onState, waits: () => !!going };
 })();

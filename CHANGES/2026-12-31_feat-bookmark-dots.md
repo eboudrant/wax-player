@@ -21,7 +21,7 @@ Every track leads to its album, every episode to its podcast:
 - "Go to the album" / "Go to the podcast" in each menu a line has already, after what adds; not on that album's or podcast's own page. No new menu. The page
   opens with the track or the episode in sight.
 - The name is a link where it stands by itself (Now Playing, the album's details, the Album tab, "Go on") and, with a mouse, in the lines of a list. A finger on
-  a line plays it, also on its second line. Plain text where there is no such page: another source or server, a file that is gone, a podcast not followed.
+  such a line plays it; where the name led there by touch before (search, a podcast in a playlist), it still does. Plain text where there is no such page: another source or server, a file that is gone, a podcast not followed.
 - The day of an episode in Now Playing still opens what its publisher says of it. The Album tab is in the drawer as before.
 
 10 seconds back and forward:
