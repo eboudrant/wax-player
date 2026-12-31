@@ -49,7 +49,8 @@ class Decoder(Protocol):
     """What another program gives. Each may raise what it likes: then there is nothing, and its words are repeated nowhere.
 
     `picture` and `pixels` get the bytes of files that strangers made: they look at the first of them, and open a JPEG or a PNG, nothing else that
-    the system could open. `sound` is one pass, one at a time, and who looks at a track waits for the one before: it has to be short."""
+    the system could open. `sound` is one pass, one at a time, and who looks at a track waits for the one before:
+    it has to be short, and to end by itself. The others may be asked from several threads at once."""
 
     kinds: frozenset[str]  # what it plays beside FLAC, MP3, WAV and AIFF, by ffprobe's names: "aac", "alac"
 
@@ -59,15 +60,22 @@ class Decoder(Protocol):
     def pixels(self, data: bytes, side: int) -> bytes: ...  # side x side of them, three bytes each
 
 
+def _level(db: float) -> float:
+    """What is no number, or endlessly loud, counts as silence."""
+    return db if db < math.inf else -math.inf
+
+
 class _Kept:
     """A Sound in a fifth of the room: each number is 8 bytes. Whatever has another shape raises."""
 
     def __init__(self, sound: Sound, seconds: float):
-        self.outline = array("d", sound.outline)
+        self.outline = array("d", map(_level, sound.outline))
+        if not self.outline:
+            raise ValueError
         self._levels = array("d")
         for rms_left, rms_right, peak_left, peak_right in sound.levels:
-            self._levels.extend((rms_left, rms_right, peak_left, peak_right))
-        self.loudness = None if sound.loudness is None else float(sound.loudness)
+            self._levels.extend(map(_level, (rms_left, rms_right, peak_left, peak_right)))
+        self.loudness = float(sound.loudness) if sound.loudness is not None and math.isfinite(sound.loudness) else None
         self.seconds = seconds
 
     def levels(self) -> Iterator[Frame]:
@@ -75,9 +83,11 @@ class _Kept:
 
 
 _own: Decoder | None = None
-_sounds: dict[tuple, _Kept | None] = {}
+_sounds: dict[tuple, _Kept] = {}
 _unplayed: dict[str, str] = {}  # a file -> its kind, that the decoder does not play
+_looks = threading.Lock()  # for _sounds: held for a moment only
 _one = threading.Lock()  # pass at a time
+PLAIN = re.compile(r"flac|mp3|pcm_.+")  # what every decoder plays; anything else has to be in its `kinds`
 
 
 def by(own: Decoder) -> None:
@@ -122,11 +132,13 @@ def _about(path: Path) -> dict | None:
     if not data:
         return None
     codec = data["streams"][0]["codec_name"]
-    if codec in ("aac", "alac") and codec not in kinds():
-        _unplayed[str(path)] = codec.upper()
+    if not PLAIN.fullmatch(codec) and codec not in kinds():
+        _unplayed[str(path)] = codec.upper()[:12]
         return None
-    if data["format"].pop("guessed", False) and (seconds := _asked("seconds", str(path))):
-        data["format"]["duration"] = seconds
+    if data["format"].pop("guessed", False):
+        seconds = _asked("seconds", str(path))
+        if isinstance(seconds, int | float) and 0 < seconds <= tagread.LONGEST:
+            data["format"]["duration"] = float(seconds)
     return data
 
 
@@ -136,21 +148,30 @@ def _sound(path: Path) -> _Kept | None:
     except OSError:
         return None
     key = str(path), st.st_size, st.st_mtime
+    if there := _known(key):
+        return there
     with _one:
-        if key in _sounds:
-            _sounds[key] = _sounds.pop(key)  # used last
-            return _sounds[key]
+        if there := _known(key):  # who had the turn before asked for the same
+            return there
         data = _about(path)
         seconds = data["format"]["duration"] if data else 0
         got = _asked("sound", str(path), seconds, PARTS) if seconds > 0 else None
         try:
-            got = got and _Kept(got, seconds)
-        except Exception:  # noqa: BLE001 - another program's: no numbers, or not four of them
-            got = None
-        _sounds[key] = got
-        while len(_sounds) > KEPT or (len(_sounds) > 1 and sum(s.seconds for s in _sounds.values() if s) > KEPT_SECONDS):
-            del _sounds[next(iter(_sounds))]
+            got = _Kept(got, seconds)
+        except Exception:  # noqa: BLE001 - another program's: nothing, no numbers, or not four of them. Asked again the next time
+            return None
+        with _looks:
+            _sounds[key] = got
+            while len(_sounds) > KEPT or (len(_sounds) > 1 and sum(s.seconds for s in _sounds.values()) > KEPT_SECONDS):
+                del _sounds[next(iter(_sounds))]
         return got
+
+
+def _known(key: tuple) -> _Kept | None:
+    with _looks:
+        if there := _sounds.pop(key, None):
+            _sounds[key] = there  # used last
+        return there
 
 
 def _run(command: list[str], seconds: float, **how) -> subprocess.CompletedProcess | None:

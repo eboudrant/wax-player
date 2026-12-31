@@ -185,6 +185,24 @@ class ByAnother(unittest.TestCase):
             with mock.patch.object(self.own, "sound", return_value=odd):
                 self.assertEqual((media.outline(self.song, 10, 1000), list(media.levels(self.song)), media.loudness(self.song)), ([], [], None))
 
+    def test_one_that_failed_is_asked_again(self):
+        with mock.patch.object(self.own, "sound", side_effect=OSError("busy")):
+            self.assertIsNone(media.loudness(self.song))
+        self.assertEqual(media.loudness(self.song), -15.5)
+
+    def test_what_is_known_waits_for_nobody(self):
+        media.loudness(self.song)
+        with media._one:  # another track is being read
+            self.assertEqual(media.loudness(self.song), -15.5)
+
+    def test_numbers_that_are_none(self):
+        nan = float("nan")
+        with mock.patch.object(self.own, "sound", return_value=media.Sound([nan, math.inf, -3.0], [(nan, math.inf, -math.inf, -1.0)], nan)):
+            self.assertEqual(media.outline(self.song, 10, 1000), [-math.inf, -math.inf, -3.0])
+            self.assertEqual(list(media.levels(self.song)), [(-math.inf, -math.inf, -math.inf, -1.0)])
+            self.assertIsNone(media.loudness(self.song))
+            self.assertIsNotNone(waveform.compute(self.song, 10.0))
+
     def test_a_length_that_is_a_guess(self):
         piece = b"\xff\xfb\x90\x00" + bytes(413)
         song = self.dir / "a.mp3"
@@ -192,6 +210,9 @@ class ByAnother(unittest.TestCase):
         self.assertEqual(media.about(song)["format"]["duration"], 9.5)
         with mock.patch.object(self.own, "seconds", side_effect=ValueError):
             self.assertAlmostEqual(media.about(song)["format"]["duration"], 2.6, delta=0.1)
+        for odd in (float("nan"), math.inf, -1.0, 0, "3", None):
+            with mock.patch.object(self.own, "seconds", return_value=odd):
+                self.assertAlmostEqual(media.about(song)["format"]["duration"], 2.6, delta=0.1)
         media.about(self.song)
         self.assertEqual(self.own.asked, ["seconds"], "not where the file says it")
 
@@ -235,11 +256,11 @@ class ByAnother(unittest.TestCase):
             self.assertEqual((media.jpeg(self.song, 9), media.pixels(self.song, 9)), (None, b""))
 
     def test_a_kind_it_does_not_play(self):
-        for codec, wanted in (("aac", True), ("alac", False), ("mp3", True)):
+        for codec, wanted in (("aac", True), ("alac", False), ("mp3", True), ("drms", False), ("pcm_s16le", True)):
             said = {"format": {"duration": 3, "tags": {}}, "streams": [{"codec_type": "audio", "codec_name": codec}]}
             with mock.patch.object(media.tagread, "read", return_value=(said, b"")):
                 self.assertEqual(media.about(self.song) is not None, wanted, codec)
-                self.assertEqual(media.unplayed(self.song), "" if wanted else "ALAC")
+                self.assertEqual(media.unplayed(self.song), "" if wanted else codec.upper())
 
 
 if __name__ == "__main__":

@@ -29,7 +29,12 @@ GENRES = dict(
             "Revival,Celtic,Bluegrass,Avantgarde,Gothic Rock,Progressive Rock,Psychedelic Rock,Symphonic Rock,Slow Rock,Big Band,Chorus,"
             "Easy Listening,Acoustic,Humour,Speech,Chanson,Opera,Chamber Music,Sonata,Symphony,Booty Bass,Primus,Porn Groove,Satire,"
             "Slow Jam,Club,Tango,Samba,Folklore,Ballad,Power Ballad,Rhythmic Soul,Freestyle,Duet,Punk Rock,Drum Solo,A Cappella,Euro-House,"
-            "Dance Hall"
+            "Dance Hall,"
+            "Goa,Drum & Bass,Club-House,Hardcore Techno,Terror,Indie,BritPop,Punk,Polsk Punk,Beat,Christian Gangsta Rap,Heavy Metal,Black Metal,"
+            "Crossover,Contemporary Christian,Christian Rock,Merengue,Salsa,Thrash Metal,Anime,JPop,Synthpop,Abstract,Art Rock,Baroque,Bhangra,"
+            "Big Beat,Breakbeat,Chillout,Downtempo,Dub,EBM,Eclectic,Electro,Electroclash,Emo,Experimental,Garage,Global,IDM,Illbient,Industro-Goth,"
+            "Jam Band,Krautrock,Leftfield,Lounge,Math Rock,New Romantic,Nu-Breakz,Post-Punk,Post-Rock,Psytrance,Shoegaze,Space Rock,Trop Rock,"
+            "World Music,Neoclassical,Audiobook,Audio Theatre,Neue Deutsche Welle,Podcast,Indie Rock,G-Funk,Dubstep,Garage Rock,Psybient"
         ).split(",")
     )
 )  # by the number that the old tags have
@@ -41,15 +46,15 @@ FRAMES = {
     "TRCK": "track", "TRK": "track",
     "TPOS": "disc", "TPA": "disc",
     "TDRC": "date",
-    "TYER": "year", "TYE": "year",
+    "TYER": "year", "TYE": "year", "TDRL": "year",
     "TCON": "genre", "TCO": "genre",
 }  # fmt: skip
 ATOMS = {b"\xa9nam": "title", b"\xa9ART": "artist", b"\xa9alb": "album", b"aART": "album_artist", b"\xa9day": "date", b"\xa9gen": "genre"}
 INFO = {b"INAM": "title", b"IART": "artist", b"IPRD": "album", b"ICRD": "date", b"IGNR": "genre", b"IPRT": "track", b"ITRK": "track"}
 
 
-# what server/loudness.py asks for, in a frame with a name of its own. Each part has an end: nothing to be tried over and over
-OWN = re.compile(rb"(?i)replaygain_album_gain[^0-9+.\-]{0,8}([+-]?\d{1,3}(?:\.\d{1,3})? ?dB)")
+OWN = {"replaygain_album_gain": "replaygain_album_gain", "album artist": "album_artist", "albumartist": "album_artist"}  # frames with a name of their own
+LATIN = re.compile(rb"[A-Z0-9]{4}")
 
 
 class No(Exception):
@@ -89,21 +94,38 @@ class _File:
         return b
 
 
-def _text(kind: int, b: bytes) -> str:
+def _words(kind: int, b: bytes) -> list[str]:
     how = {0: "latin-1", 1: "utf-16", 2: "utf-16-be", 3: "utf-8"}.get(kind, "latin-1")
     if kind in (1, 2):
         b = b[: len(b) // 2 * 2]
-    return b[:TEXT].decode(how, "replace").split("\0")[0].strip()  # the first of several
+    return [w.strip("\ufeff \t\r\n") for w in b[:TEXT].decode(how, "replace").split("\0")]
+
+
+def _text(kind: int, b: bytes) -> str:
+    return _words(kind, b)[0]  # the first of several
 
 
 def _sync(b: bytes) -> int:
     return b[0] << 21 | b[1] << 14 | b[2] << 7 | b[3]
 
 
+def _size(b: bytes, at: int) -> int:
+    """Of a frame in an ID3v2.4 tag. Some programs wrote it as in 2.3: that one counts when only then another frame follows, or the end."""
+    here = b[at + 4 : at + 8]
+    right, old = _sync(here), int.from_bytes(here)
+
+    def follows(size: int) -> bool:
+        after = b[at + 10 + size : at + 14 + size]
+        return len(b) == at + 10 + size or after[:1] == b"\0" or LATIN.fullmatch(after) is not None
+
+    return old if max(here) > 127 or (right != old and not follows(right) and follows(old)) else right
+
+
 def _id3(f: _File, b: bytes, tags: dict, found: dict) -> None:
     """The frames of an ID3v2 tag: `b` begins with its ten bytes."""
     kind, flags, b = b[3], b[5], b[10:]
-    if flags & 0x80 and kind < 4:
+    apart = flags & 0x80  # each FF has a zero behind it
+    if apart and kind < 4:
         b = b.replace(b"\xff\x00", b"\xff")
     at = 0
     if flags & 0x40 and kind > 2 and len(b) >= 4:
@@ -112,14 +134,16 @@ def _id3(f: _File, b: bytes, tags: dict, found: dict) -> None:
     while at + head <= len(b) and b[at] != 0:
         f.piece()
         name = b[at : at + head - (3 if kind == 2 else 6)].decode("latin-1")
-        size = int.from_bytes(b[at + 3 : at + 6]) if kind == 2 else _sync(b[at + 4 : at + 8]) if kind == 4 else int.from_bytes(b[at + 4 : at + 8])
-        more = b[at + 9] if kind == 4 else 0
+        size = int.from_bytes(b[at + 3 : at + 6]) if kind == 2 else _size(b, at) if kind == 4 else int.from_bytes(b[at + 4 : at + 8])
+        more = b[at + 9] if kind > 2 else 0
         said, at = b[at + head : at + head + size], at + head + size
-        if more & 0x01:
-            said = said[4:]
-        if more & 0x02:
-            said = said.replace(b"\xff\x00", b"\xff")
-        if not said or more & 0x0C:  # packed or locked
+        if kind == 3:
+            said, locked = said[1:] if more & 0x20 else said, more & 0xC0
+        else:
+            said, locked = said[(more >> 6 & 1) + 4 * (more & 1) :], more & 0x0C  # a group's letter, the length once more
+            if kind == 4 and (apart or more & 0x02):
+                said = said.replace(b"\xff\x00", b"\xff")
+        if not said or locked:  # or packed
             continue
         if name in FRAMES:
             tags.setdefault(FRAMES[name], _text(said[0], said[1:]))
@@ -130,9 +154,11 @@ def _id3(f: _File, b: bytes, tags: dict, found: dict) -> None:
             while end < min(len(said), 2000) and said[end : end + wide] != bytes(wide):
                 end += wide
             found["picture"] = said[end + wide :]
-        elif name in ("TXXX", "TXX") and (own := OWN.search(said[1:1000].replace(b"\0", b""))):
-            tags.setdefault("replaygain_album_gain", own[1].decode())
-    if m := re.match(r"(?:\((\d+)\)(.*)|(\d+)$)", tags.get("genre", "")):
+        elif name in ("TXXX", "TXX"):
+            words = _words(said[0], said[1:1000])
+            if len(words) > 1 and words[0].lower() in OWN:
+                tags.setdefault(OWN[words[0].lower()], words[1])
+    if m := re.match(r"(?:\((\d{1,3})\)(.*)|(\d{1,3})$)", tags.get("genre", "")):
         tags["genre"] = m[2] or GENRES.get(int(m[1] or m[3]), tags["genre"])
 
 
@@ -168,8 +194,8 @@ def _flac(f: _File, tags: dict, found: dict, picture: bool) -> dict:
                 name, eq, value = b[at + 4 : at + 4 + min(n, TEXT)].decode("utf-8", "replace").partition("=")
                 at += 4 + n
                 name = {"tracknumber": "track", "discnumber": "disc", "albumartist": "album_artist"}.get(name.lower(), name.lower())
-                if eq:
-                    tags.setdefault(name, value)
+                if eq and value and len(before := tags.get(name, "")) < TEXT:
+                    tags[name] = f"{before};{value}" if before else value  # said twice: both, as ffprobe says it
                 if at >= len(b):
                     break
         elif kind == 6 and "picture" not in found:
@@ -187,6 +213,9 @@ KBITS = {True: (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320
 def _mp3(f: _File, begin: int, end: int) -> dict:
     f.seek(begin)
     b = f.some(8_000)  # mostly it begins at once
+    while b and not b.strip(b"\0") and f.tell() - begin < MOST:  # room that was left behind the tag
+        begin += len(b)
+        b = f.some(200_000)
     try:
         return _first(b, begin, end)
     except No:
@@ -220,32 +249,45 @@ def _first(b: bytes, begin: int, end: int) -> dict:
     raise No("no MP3")
 
 
-def _boxes(f: _File, b: bytes) -> Iterator[tuple[bytes, bytes]]:
+def _boxes(f: _File, b: memoryview) -> Iterator[tuple[bytes, memoryview]]:
     at = 0
     while at + 8 <= len(b):
         f.piece()
         size = int.from_bytes(b[at : at + 4])
         if size < 8:
             return
-        yield b[at + 4 : at + 8], b[at + 8 : at + size]
+        yield bytes(b[at + 4 : at + 8]), b[at + 8 : at + size]  # no copy: they lie one in the other
         at += size
 
 
-def _inside(f: _File, b: bytes, *names: bytes) -> bytes:
+def _inside(f: _File, b: memoryview, *names: bytes) -> memoryview:
     for name in names:
-        b = next((x for n, x in _boxes(f, b) if n == name), b"")
+        b = next((x for n, x in _boxes(f, b) if n == name), memoryview(b""))
     return b
+
+
+def _mp4a(esds: bytes) -> str:
+    """What an `mp4a` holds, by the number deep in its description: mostly AAC, seldom an MP3."""
+    at = 4
+    for tag, skip in ((3, 3), (4, 0)):
+        if esds[at : at + 1] != bytes((tag,)):
+            return "aac"
+        at += 1
+        while esds[at] & 0x80:
+            at += 1
+        at += 1 + skip
+    return {0x69: "mp3 in mp4", 0x6B: "mp3 in mp4"}.get(esds[at], "aac")
 
 
 def _m4a(f: _File, end: int, tags: dict, found: dict) -> dict:
     f.seek(0)
-    moov = b""
+    moov = memoryview(b"")
     while f.tell() + 8 <= end and not moov:
         h = f.take(8)
         size = int.from_bytes(h[:4])
         rest = int.from_bytes(f.take(8)) - 16 if size == 1 else size - 8
         if h[4:] == b"moov":
-            moov = f.take(rest, INDEX)
+            moov = memoryview(f.take(rest, INDEX))
         elif size == 0 or rest < 0:
             break
         else:
@@ -254,9 +296,10 @@ def _m4a(f: _File, end: int, tags: dict, found: dict) -> dict:
         if name == b"trak" and _inside(f, trak, b"mdia", b"hdlr")[8:12] == b"soun":
             mdhd, stsd = _inside(f, trak, b"mdia", b"mdhd"), _inside(f, trak, b"mdia", b"minf", b"stbl", b"stsd")
             scale, long = struct.unpack(">IQ", mdhd[20:32]) if mdhd[0] else struct.unpack(">II", mdhd[12:20])
-            kind = stsd[12:16]
+            kind = bytes(stsd[12:16])
+            esds = bytes(_inside(f, stsd[44:], b"esds"))
             about = {
-                "codec_name": {b"mp4a": "aac", b"alac": "alac"}.get(kind, kind.decode("latin-1").strip()),
+                "codec_name": _mp4a(esds) if kind == b"mp4a" else kind.decode("latin-1").strip(),
                 "channels": int.from_bytes(stsd[32:34]),
                 "sample_rate": int.from_bytes(stsd[40:42]) or scale,
                 "duration": long / scale,
@@ -270,19 +313,33 @@ def _m4a(f: _File, end: int, tags: dict, found: dict) -> dict:
         for atom, x in _boxes(f, b) if name == b"ilst" else ():
             data = _inside(f, x, b"data")[8:]
             if atom in ATOMS:
-                tags.setdefault(ATOMS[atom], data[:TEXT].decode("utf-8", "replace"))
+                tags.setdefault(ATOMS[atom], bytes(data[:TEXT]).decode("utf-8", "replace"))
             elif atom in (b"trkn", b"disk") and len(data) >= 4:
                 tags["track" if atom == b"trkn" else "disc"] = str(int.from_bytes(data[2:4]))
             elif atom == b"gnre" and len(data) >= 2:
                 tags.setdefault("genre", GENRES.get(int.from_bytes(data[:2]) - 1, ""))
             elif atom == b"covr" and data:
-                found.setdefault("picture", data)
+                found.setdefault("picture", bytes(data))
     return about
 
 
-def _pieces(f: _File, end: int, big: bool, tags: dict, found: dict) -> dict:
+# how the sound of an AIFF is written: the kind, and the bits when they are not what the file says
+AIFC = {
+    b"NONE": "s{}be",
+    b"twos": "s{}be",
+    b"sowt": "s{}le",
+    b"fl32": "f32be",
+    b"FL32": "f32be",
+    b"fl64": "f64be",
+    b"FL64": "f64be",
+    b"in24": "s24be",
+    b"in32": "s32be",
+}
+
+
+def _pieces(f: _File, begin: int, end: int, big: bool, tags: dict, found: dict) -> dict:
     """WAV and AIFF: pieces with a name and a size."""
-    order, about, f_at = "big" if big else "little", {}, 12
+    order, about, f_at, long, later = "big" if big else "little", {}, begin + 12, 0, {}
     while f_at + 8 <= end:
         f.seek(f_at)
         head = f.take(8)
@@ -290,6 +347,10 @@ def _pieces(f: _File, end: int, big: bool, tags: dict, found: dict) -> dict:
         f_at += 8 + size + (size & 1)
         if name == b"fmt " and size >= 16:
             kind, ch, rate, per, _, bits = struct.unpack("<HHIIHH", f.take(16))
+            if kind == 0xFFFE and size >= 26:
+                kind = int.from_bytes(f.take(10)[8:], "little")
+            if kind not in (1, 3):
+                raise No("packed in another way")
             about |= {
                 "codec_name": f"pcm_{'f' if kind == 3 else 'u' if bits == 8 else 's'}{bits}le",
                 "channels": ch,
@@ -298,11 +359,27 @@ def _pieces(f: _File, end: int, big: bool, tags: dict, found: dict) -> dict:
             }
             about["per"] = per
         elif name == b"data" and about.get("per"):
-            about["duration"] = min(size, end - f.tell()) / about["per"]
+            here = end - f.tell()
+            size = long if size == 0xFFFFFFFF and long else size
+            about["duration"] = min(size, here) / about["per"]
+            f_at = max(f_at, begin + 12) if size <= here else end  # behind a sound of more than 4 GB nothing is looked for
+        elif name == b"ds64" and size >= 16:
+            long = int.from_bytes(f.take(16)[8:], "little")
         elif name == b"COMM" and size >= 18:
             ch, n, bits, e, m = struct.unpack(">hIhHQ", f.take(18))
             rate = round(m * 2.0 ** (e - 16383 - 63)) if 16383 <= e < 16383 + 32 else 0
-            about |= {"codec_name": f"pcm_s{bits}be", "channels": ch, "sample_rate": rate, "bits_per_sample": bits, "duration": n / rate if rate else 0}
+            how = AIFC.get(f.take(4)) if size >= 22 else "s{}be"
+            if not how:
+                raise No("packed in another way")
+            about |= {
+                "codec_name": f"pcm_{how.format(bits)}",
+                "channels": ch,
+                "sample_rate": rate,
+                "bits_per_sample": bits,
+                "duration": n / rate if rate else 0,
+            }
+        elif big and name in (b"NAME", b"AUTH"):
+            later["title" if name == b"NAME" else "artist"] = f.take(min(size, TEXT)).split(b"\0")[0].decode("utf-8", "replace").strip()
         elif name in (b"ID3 ", b"id3 ") and 10 < size <= MOST:
             _id3(f, f.take(size), tags, found)
         elif name == b"LIST" and 4 < size <= MOST and f.take(4) == b"INFO":
@@ -318,6 +395,8 @@ def _pieces(f: _File, end: int, big: bool, tags: dict, found: dict) -> dict:
                         tags.setdefault(INFO[b[at : at + 4]], said.decode("latin-1"))
                 at += 8 + n + (n & 1)
     about.pop("per", None)
+    for name, said in later.items():
+        tags.setdefault(name, said)
     return about
 
 
@@ -343,17 +422,17 @@ def read(path: Path, picture: bool = True) -> tuple[dict, bytes]:
             if h[:4] == b"fLaC":
                 f.seek(begin + 4)
                 about = _flac(f, tags, found, picture)
-            elif h[:4] == b"RIFF" and h[8:] == b"WAVE":
-                about = _pieces(f, end, False, tags, found)
-            elif h[:4] == b"FORM" and h[8:] == b"AIFF":
-                about = _pieces(f, end, True, tags, found)
+            elif h[:4] in (b"RIFF", b"RF64") and h[8:] == b"WAVE":
+                about = _pieces(f, begin, end, False, tags, found)
+            elif h[:4] == b"FORM" and h[8:] in (b"AIFF", b"AIFC"):
+                about = _pieces(f, begin, end, True, tags, found)
             elif h[4:8] == b"ftyp":
                 about = _m4a(f, end, tags, found)
             else:
                 about = _mp3(f, begin, end)
                 f.seek(max(0, end - 128))
                 t = f.some(128)
-                if t[:3] == b"TAG" and not begin:  # the old kind counts only alone, as with ffprobe
+                if t[:3] == b"TAG" and not tags:  # the old kind counts only alone, as with ffprobe
                     for name, a, b in (("title", 3, 33), ("artist", 33, 63), ("album", 63, 93), ("date", 93, 97)):
                         if said := t[a:b].split(b"\0")[0].decode("latin-1").strip():
                             tags.setdefault(name, said)
@@ -367,12 +446,13 @@ def read(path: Path, picture: bool = True) -> tuple[dict, bytes]:
         raise No(e.__class__.__name__) from None
     if not about.get("sample_rate") or not about.get("channels"):
         raise No("no sound")
-    guessed = about.pop("guessed", False)  # the length, from the first piece's bit rate: the decoder knows better
+    guessed = about.pop("guessed", False)  # the length, from the first piece's bit rate, or not said at all: the decoder knows better
     streams = [{"codec_type": "audio", **about}]
     if found.get("picture"):
         streams.append({"codec_type": "video", "disposition": {"attached_pic": 1}})
     seconds = about.get("duration", 0)
     if not 0 <= seconds <= LONGEST:
         seconds = 0  # as it stands there it is nonsense
+    guessed = guessed or not seconds
     said = {"format": {"duration": seconds, "tags": {k: v for k, v in tags.items() if v}, "guessed": guessed}, "streams": streams}
     return said, (found.get("picture") or b"") if picture else b""

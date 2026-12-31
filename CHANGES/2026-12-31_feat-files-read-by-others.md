@@ -19,11 +19,13 @@ the tags in Python, sound and pictures by a decoder that it gives.
 - `server/media.py`, `server/start.py`, new `server/tagread.py`.
 
 ## Verification
-- `tests/test_tagread.py`: the same words and pictures as ffprobe finds on nine kinds of files; a thousand files broken by chance; sizes that are only said, pieces without
-  end, a file with a hole.
-- `tests/test_media.py`, `tests/test_start.py`: one pass for all three; whatever the decoder raises; a folder scanned, with outline and levels, in a
+- `tests/test_tagread.py`: the same words and pictures as ffprobe finds on nine kinds of files, on tags of every age (ID3 2.2 to 2.4, version 1, written as old
+  programs did) and on the less usual (AIFC, WAV of more than 4 GB, six channels, names said twice); a thousand files broken by chance; sizes that are only
+  said, pieces without end, a file with a hole, a tag written to be searched for a minute.
+- `tests/test_media.py`, `tests/test_start.py`: one pass for all three; whatever the decoder raises or says, and that a failed pass is
+  asked for again; a folder scanned, with outline and levels, in a
   Python that starts no program.
 
 ## Files modified
-`server/tagread.py`, `server/media.py`, `server/start.py`, `server/scanner.py`, `server/episodewave.py`, `server/episodeahead.py`, `server/handler.py`, `CLAUDE.md`,
+`server/tagread.py`, `server/media.py`, `server/start.py`, `server/scanner.py`, `server/episodewave.py`, `server/episodeahead.py`, `server/handler.py`, `server/player.py`, `CLAUDE.md`,
 `tests/test_tagread.py`, `tests/test_media.py`, `tests/test_start.py`

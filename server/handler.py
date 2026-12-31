@@ -2009,7 +2009,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         if time_seek:
             self.send_header("TimeSeekRange.dlna.org", time_seek)
-        self.send_header("contentFeatures.dlna.org", didl.dlna_features())
+        self.send_header("contentFeatures.dlna.org", didl.dlna_features(by_time=f.suffix.lower() != ".m4a"))
         self.send_header("transferMode.dlna.org", "Streaming")
         self.end_headers()
         if self.command == "HEAD":
