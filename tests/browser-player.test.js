@@ -36,6 +36,13 @@ function page() {
     clearTimeout() {}, setTimeout: (fn, ms) => { if (ms < 5000) due = fn; return 1; },  // not the time limits of the requests
     fetch: async (url, how) => {
       if (!p.up) throw new TypeError('Failed to fetch');
+      if (url === '/api/hello') {
+        p.asked = (p.asked || 0) + 1;
+        assert.ok(how.signal, 'not without an end');
+        await p.atHello?.();
+        return { ok: !p.away, status: p.away ? 502 : 200, json: async () => ({ app: p.app || 'wax-player' }) };
+      }
+      if (url === p.silent) throw new DOMException('too long', 'TimeoutError');
       if (url === A && p.hangs) { if (how.signal) throw new DOMException('too long', 'TimeoutError'); return new Promise(() => {}); }
       if (url === '/api/browser/sync') p.said = JSON.parse(how.body).report;
       if (url.startsWith('/api/player/')) {
@@ -77,6 +84,104 @@ test('the server goes away in the middle of a track: nothing is skipped, and it 
   assert.deepEqual([p.said.state, p.said.position], ['TRANSITIONING', 73]);
   assert.deepEqual([p.track().currentTime, p.track().paused], [73, false]);
   assert.equal(p.toasts.length, 1);
+});
+
+test('only the publisher of an episode does not answer: tried once more, then passed over, and no word of a lost connection', async () => {
+  for (const code of [NETWORK, UNSUPPORTED]) {
+    const p = page();
+    await p.sync();
+    p.status = 502;
+    await p.breaks(code, 73);
+    assert.deepEqual([p.sent, p.toasts, p.track().currentTime], [[], [], 73]);
+    await p.breaks(code, 73);
+    assert.deepEqual(p.sent, ['next']);
+    assert.deepEqual(p.toasts, ['This track could not be played: skipped']);
+  }
+});
+
+test('it breaks while it is paused, or Pause is pressed while the server is asked: no other track begins, and Play goes on from there', async () => {
+  for (const status of [502, 206, 404]) {
+    const p = page();
+    await p.sync();
+    p.status = status;
+    await p.press('pause');
+    await p.breaks(UNSUPPORTED, 73);
+    await p.sync();
+    await p.breaks(UNSUPPORTED, 73);
+    assert.deepEqual([p.sent, p.toasts, p.heard(), p.here.position()], [['pause'], [], undefined, 73]);
+    p.status = 206;
+    await p.press('resume');
+    await p.sync();
+    assert.deepEqual([p.heard(), p.track().currentTime, p.sent], [A, 73, ['pause', 'resume']]);
+  }
+  const p = page();
+  await p.sync();
+  p.status = 502;
+  await p.breaks(NETWORK, 73);
+  p.atHello = () => p.here.press('pause');
+  await p.breaks(NETWORK, 73);
+  assert.deepEqual([p.sent.includes('next'), p.heard()], [false, undefined]);
+});
+
+test('Play after a Pause is a new try, also of a place that was tried before', async () => {
+  const p = page();
+  await p.sync();
+  p.status = 502;
+  await p.breaks(NETWORK, 73);
+  await p.press('pause');
+  await p.breaks(NETWORK, 73);
+  await p.press('resume');
+  await p.breaks(NETWORK, 73);
+  assert.deepEqual([p.sent, p.toasts], [['pause', 'resume'], []]);
+});
+
+test('another track is played while the server is asked: what broke is of no interest any more', async () => {
+  const p = page();
+  await p.sync();
+  p.status = 502;
+  await p.breaks(NETWORK, 73);
+  p.atHello = () => p.sync({ load: 2, uri: '/media/3.flac?e=3' });
+  await p.breaks(NETWORK, 73);
+  p.atHello = null;
+  await p.sync();
+  assert.deepEqual([p.heard(), p.sent, p.toasts], ['/media/3.flac?e=3', [], []]);
+});
+
+test('a publisher that never answers: the episode is passed over; a track of the library waits', async () => {
+  const E = '/media/100000000007.mp3?e=9';
+  const p = page();
+  await p.sync({ load: 2, uri: E });
+  p.silent = E;
+  for (let i = 0; i < 2; i++) await breaks(p, E, NETWORK, 73);
+  assert.deepEqual([p.sent, p.toasts], [['next'], ['This track could not be played: skipped']]);
+  const q = page();
+  await q.sync();
+  q.silent = A;
+  for (let i = 0; i < 2; i++) await q.breaks(NETWORK, 73);
+  assert.deepEqual([q.sent, q.asked], [[], undefined]);
+  assert.match(q.toasts.join(), /connection to Wax Player was lost/);
+});
+
+test('the episode is gone at its publisher, or a proxy has a page of its own: neither is said to be the format', async () => {
+  const p = page();
+  await p.sync();
+  p.status = 404;
+  for (let i = 0; i < 2; i++) await p.breaks(UNSUPPORTED, 0);
+  assert.deepEqual(p.toasts, ['This track could not be played: skipped']);
+  const q = page();
+  await q.sync();
+  Object.assign(q, { status: 502, app: 'a page of a proxy' });
+  await q.breaks(NETWORK, 73);
+  assert.match(q.toasts.join(), /connection to Wax Player was lost/);
+});
+
+test('a proxy answers for a server that is away: the server is asked itself, and the music waits', async () => {
+  const p = page();
+  await p.sync();
+  Object.assign(p, { status: 502, away: true });
+  await p.breaks(NETWORK, 73);
+  assert.deepEqual([p.sent, p.asked], [[], 1]);
+  assert.match(p.toasts.join(), /connection to Wax Player was lost/);
 });
 
 test('until the file is there again, the place is where it goes on, not the start: for the bar and for the server', async () => {
@@ -196,7 +301,7 @@ test('the server is not there as a track starts: the browser calls it an unknown
 test('behind a proxy that answers for a server that is away: said once, and nothing is skipped', async () => {
   const p = page();
   await p.sync();
-  p.status = 502;
+  Object.assign(p, { status: 502, away: true });
   await p.breaks(NETWORK, 30);
   await p.sync();
   await p.breaks(NETWORK, 30);

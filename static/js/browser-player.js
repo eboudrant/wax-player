@@ -64,6 +64,7 @@ const BrowserPlayer = (() => {
   let goal = null;  // { el, t }: where that element starts once it knows its file: until then its own clock says 0
   let broken = null;  // the second where the current track broke off, until it is known why (onError)
   let lost = false;  // because the server is not there
+  let waits = false;  // it broke off while nothing should be heard: tried again when Play is pressed
   let retried = '';  // the track and place already tried again: a second time there, it is the file
   let told = '';  // the place where the lost connection was said: once is enough, and it is no try of the file
   let held = '';  // "pause" or "resume": done here as it was pressed, and the server has not taken it yet (press)
@@ -138,6 +139,11 @@ const BrowserPlayer = (() => {
   }
 
   function play() {
+    if (waits) {
+      retried = '';
+      goOn();  // which comes here again
+      return;
+    }
     if (!curUri || error || broken !== null) return;
     cur.play().then(() => { blocked = false; }).catch(e => {
       if (e.name === 'NotAllowedError') {
@@ -164,7 +170,7 @@ const BrowserPlayer = (() => {
       }
       error = '';
       broken = null;
-      lost = false;
+      lost = waits = false;
     } else if (lost) goOn();  // the server answers again
     load = d.load;
     if (d.next_uri !== nextUri) {
@@ -274,7 +280,7 @@ const BrowserPlayer = (() => {
     nxt = setSrc(nxt, '');
     error = '';
     broken = null;
-    lost = false;
+    lost = waits = false;
   }
 
   function silence() {
@@ -287,7 +293,7 @@ const BrowserPlayer = (() => {
     curUri = nextUri = '';
     nextLoaded = false;
     broken = null;
-    lost = false;
+    lost = waits = false;
     metaKey = '';  // the same track can come back here
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   }
@@ -313,6 +319,16 @@ const BrowserPlayer = (() => {
     syncSoon(0);
   }
 
+  /** An episode's number is above every track's (server/podcasts.py NUMBERS). */
+  const _isEpisodes = uri => Number((uri.match(/\/(\d+)\./) || [])[1] || 0) >= 1e11;
+
+  async function _serverIsThere() {
+    try {
+      const r = await fetch('/api/hello', { signal: AbortSignal.timeout?.(TELL_MS) });
+      return r.ok && (await r.json()).app === 'wax-player';  // a proxy has pages of its own
+    } catch (err) { return false; }
+  }
+
   /** The track broke off or did not start: is it the connection, or the file? A browser reports a server that is not there as a format
    *  it does not know when it happens at the start, so the server is asked. */
   async function onError(e) {
@@ -324,12 +340,15 @@ const BrowserPlayer = (() => {
     if (e.target !== cur || !curUri || !cur.error || broken !== null) return;
     const [uri, count, code, at] = [curUri, load, cur.error.code, place()];
     broken = at;
-    let there = true;
+    let status = 0;  // no answer is one too
     try {
-      const r = await fetch(uri, { headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout?.(TELL_MS) });  // no answer is one too
+      const r = await fetch(uri, { headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout?.(TELL_MS) });
       r.body?.cancel();
-      there = !isProxys(r.status);
-    } catch (err) { there = false; }
+      status = r.status;
+    } catch (err) { /* asked below */ }
+    // an episode comes from its publisher: the server is there and says 502, or waits for them itself
+    const fails = status === 404 || status === 410 || ((status === 502 || (!status && _isEpisodes(uri))) && await _serverIsThere());
+    const there = fails || (status && !isProxys(status));
     if (curUri !== uri || load !== count || broken === null) return;  // another track meanwhile
     const here = `${uri} ${Math.floor(at)}`;
     if (!there) {
@@ -339,12 +358,13 @@ const BrowserPlayer = (() => {
     } else if (small.has(cur)) {
       asItIs.add(uri);
       goOn();
-    } else if (code === MediaError.MEDIA_ERR_NETWORK && retried !== here) {
+    } else if (want !== 'PLAYING') waits = true;
+    else if ((code === MediaError.MEDIA_ERR_NETWORK || fails) && retried !== here) {
       retried = here;
       goOn();
     } else {
       broken = null;
-      skip();
+      skip(fails);
     }
   }
 
@@ -352,15 +372,16 @@ const BrowserPlayer = (() => {
   function goOn() {
     const at = broken;
     broken = null;
-    lost = false;
+    lost = waits = false;
     cur = setSrc(cur, curUri);
     startAt(cur, at);
     if (want === 'PLAYING') play();
   }
 
-  function skip() {
+  /** `fails`: the server has no file to send, and what the browser says of its format means nothing. */
+  function skip(fails = false) {
     const ext = (curUri.match(/\.(\w+)\?/) || [])[1] || '';
-    const unsupported = cur.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
+    const unsupported = !fails && cur.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
     error = unsupported ? `${ext.toUpperCase()} does not play in this browser` : 'This track could not be played';
     toast(unsupported && /^aiff?$/i.test(ext) ? `${error} (Safari plays it): skipped` : `${error}: skipped`, 'error');
     syncSoon(0);
