@@ -1167,12 +1167,12 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .npf-dot:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; }
 @media (prefers-reduced-motion: no-preference) { .npf-dot { transition: width 0.12s, height 0.12s, margin 0.12s; } }
 .on-mark .seek-tip.on { opacity: 0; }
-.npf-mark-tip { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 6; transform: translateX(-50%); visibility: hidden; opacity: 0; pointer-events: none; width: max-content; min-width: 120px; max-width: min(300px, 100%); padding: 10px 14px; border-radius: var(--wx-radius-lg); background: rgb(var(--wx-surface-high)); box-shadow: 0 8px 28px rgb(var(--wx-scrim) / 0.5); text-align: left; transition: opacity 0.12s; }
+.npf-mark-tip { position: absolute; top: 0; left: 0; z-index: 6; transform: translateX(-50%); visibility: hidden; opacity: 0; pointer-events: none; width: max-content; min-width: 120px; max-width: 300px; padding: 10px 14px; border-radius: var(--wx-radius-lg); background: rgb(var(--wx-surface-high)); box-shadow: 0 8px 28px rgb(var(--wx-scrim) / 0.5); text-align: left; transition: opacity 0.12s; }
 .npf-mark-tip.on { visibility: visible; opacity: 1; }
 .npf-mark-tip.stays { pointer-events: auto; cursor: pointer; }
 .mark-tip-time { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: var(--wx-text-base); color: rgb(var(--wx-on-surface)); font-variant-numeric: tabular-nums; }
 .mark-tip-text { margin-top: 0.15rem; font-size: var(--wx-text-sm); line-height: 1.4; color: rgb(var(--wx-on-surface-v)); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.npf-mark-tip.zoomed { max-width: 100%; padding: 0; overflow-x: auto; cursor: default; }
+.npf-mark-tip.zoomed { max-width: none; padding: 0; overflow-x: auto; cursor: default; }
 .mark-piece { --dot-ground: var(--wx-surface-high); position: relative; height: 108px; }
 .mark-piece-wave { position: absolute; top: 14px; left: 14px; width: calc(100% - 28px); height: 56px; }
 .plain .mark-piece::before { content: ''; position: absolute; top: calc(14px + 56px * 0.68 - 2px); left: 14px; right: 14px; height: 4px; border-radius: 2px; background: rgb(var(--wx-outline) / 0.4); }

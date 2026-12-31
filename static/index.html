@@ -926,6 +926,7 @@
      Over everything but dialogs and the Up next / History drawer, which open beside it. -->
 <div id="np-full" data-wx-part="now" class="np-full" role="dialog" aria-modal="false" aria-label="Now playing" hidden>
   <div id="npf-bg" class="npf-bg" aria-hidden="true"></div>
+  <div id="npf-mark-tip" class="npf-mark-tip"></div>
   <div class="npf-top">
     <div class="flex items-center gap-1">
       <button class="npf-icon" data-on-click="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
@@ -962,7 +963,6 @@
           <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
         </div>
         <div id="npf-marks" class="npf-marks" role="group" aria-label="Bookmarks"></div>
-        <div id="npf-mark-tip" class="npf-mark-tip"></div>
         <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
       </div>
       <div id="npf-meters" class="npf-meters">

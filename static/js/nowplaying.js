@@ -442,7 +442,7 @@ const NowPlaying = (() => {
     };
     const xOf = e => e.clientX - seek.getBoundingClientRect().left;
     seek.addEventListener('pointerdown', e => {
-      if (!playerState?.track?.duration || e.button > 0) return;
+      if (!playerState?.track?.duration || e.button > 0 || (seekDrag && !e.isPrimary)) return;  // one finger has it
       e.preventDefault();
       seek.setPointerCapture(e.pointerId);
       seek.classList.add('dragging');
@@ -461,10 +461,10 @@ const NowPlaying = (() => {
     seek.addEventListener('pointerleave', () => { if (!seekDrag) Bookmarks.hover(null); });
     const end = (e, commit) => {
       if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
-      const { pos, track } = seekDrag;
+      const { pos, track, dot } = seekDrag;
       seekDrag = null;
       seek.classList.remove('dragging');
-      if (Bookmarks.lift(commit)) commit = false;  // it was for a bookmark: the music stays where it is
+      if (Bookmarks.lift(commit) || dot) commit = false;  // it was for a bookmark: the music stays where it is
       if (commit && playerState?.track?.id === track) _seekCommand(pos);  // not in the next one, which began meanwhile
       _kick();
     };
@@ -937,6 +937,7 @@ const NowPlaying = (() => {
   function hide() {
     if (!open) return;
     open = false;
+    Bookmarks.hush();
     const el = $('np-full');
     el.inert = true;  // on its way down: nothing to press
     _slide(false, () => { el.hidden = true; });

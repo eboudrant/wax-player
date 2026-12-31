@@ -6,7 +6,7 @@
 
 const MarkDots = (() => {
   const CATCH = 8;    // a drag snaps this near to a dot,
-  const LEAVE = 12;   // and lets go when it is further than this from it
+  const LEAVE = 12;   // and lets go when it is so far from it
   const CLOSE = 16;   // dots nearer than this to the first of them are one place
   const TAP = 22;     // a tap this near to a dot is meant for it
   const APART = 48;   // in the zoomed piece: the least between two
@@ -35,9 +35,14 @@ const MarkDots = (() => {
     return best;
   }
 
-  /** A drag is at x and was held by the group `held` (-1: by none) -> the one that holds it now. */
-  function drag(all, x, held) {
-    return held >= 0 && far(all[held], x) <= LEAVE ? held : near(all, x, CATCH);
+  /** A drag is at x, was held by the group `held`, and began at the group `began` that it has not left yet (-1: none) -> the one that holds it
+   *  now, and where it still is since it began. The nearest one within CATCH holds; else the one before, until LEAVE. */
+  function drag(all, x, held, began = -1) {
+    if (began >= 0 && far(all[began], x) >= LEAVE) began = -1;
+    const now = near(all, x, CATCH);
+    if (now >= 0 && now === began) return { held: -1, began };
+    if (now >= 0) began = -1;  // another one holds: left
+    return { held: now >= 0 ? now : held >= 0 && far(all[held], x) < LEAVE ? held : -1, began };
   }
 
   /** The zoomed piece: where the bookmarks at these seconds stand in it, at least APART from each other and otherwise as in time; and how

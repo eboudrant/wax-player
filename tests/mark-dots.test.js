@@ -8,8 +8,8 @@ for (const c of cases.groups) test(`groups, ${c.what}`, () => assert.deepEqual(M
 
 for (const c of cases.drag) test(`a drag, ${c.what}`, () => {
   const all = M.groups(c.dots);
-  let held = -1;
-  assert.deepEqual(c.x.map(x => (held = M.drag(all, x, held))), c.held);
+  let is = { held: -1, began: M.near(all, c.x[0], M.CATCH) };
+  assert.deepEqual(c.x.map(x => (is = M.drag(all, x, is.held, is.began)).held), c.held);
 });
 
 for (const c of cases.tap) test(`a tap, ${c.what}`, () => assert.deepEqual(c.x.map(x => M.near(M.groups(c.dots), x, M.TAP)), c.hit));

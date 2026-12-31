@@ -8163,6 +8163,33 @@ test.describe('podcasts', () => {
     await page.mouse.click(x + 12, y);
     await expect.poll(() => seeks.length).toBe(3);
     expect(Math.abs(seeks[2] - 3485)).toBeGreaterThan(60);
+    // a second finger beside the box, and the box gone while the first one holds a group: the music stays
+    await page.mouse.move(near + 40, y3);
+    await page.mouse.down();
+    await page.mouse.move(near, y3, { steps: 3 });
+    await expect(choices).toHaveCount(2);
+    await page.evaluate(() => document.getElementById('npf-pos').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: false, pointerId: 99 })));
+    await page.mouse.up();
+    await expect(choices).toHaveCount(2);
+    expect(seeks).toHaveLength(3);
+    // on its side there is no room above: the box is seen all the same
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(tip).toBeHidden();
+    await page.waitForTimeout(500);
+    const [a1, b1] = await place(2);
+    await page.mouse.click(a1, b1);
+    await expect(choices).toHaveCount(2);
+    const seen = await tip.boundingBox();
+    expect(seen.y).toBeGreaterThanOrEqual(0);
+    expect(seen.y + seen.height).toBeLessThanOrEqual(390);
+    expect(await choices.nth(0).evaluate(e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })).toBe(true);
+    await page.goBack();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(tip).toBeEmpty();
+    await page.goto('/#now');
+    await page.setViewportSize(size);
+    await expect(dots.nth(1)).toBeVisible();
     // from the keyboard
     await page.locator('#npf-seek').focus();
     await page.keyboard.press('PageUp');
@@ -8198,6 +8225,7 @@ test.describe('podcasts', () => {
     await tap(6000);
     await page.waitForTimeout(100);
     await page.evaluate(() => Podcasts.again());
+    expect(await page.locator('#npf-mark-tip').innerHTML()).toBe('');  // nor does what the box said stay
     await page.waitForTimeout(1800);
     expect(sent.map(b => b.position)).toEqual([5000]);
   });

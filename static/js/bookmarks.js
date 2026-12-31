@@ -24,7 +24,7 @@ const Bookmarks = (() => {
   let edits = null;      // the one in the dialog, with its episode's names
   let color = '';        // chosen there
   let glow = 0;
-  let finger = null;     // what is under a finger or a pointer on the timeline: { key, tap, mouse }
+  let finger = null;     // on the timeline: { key, began: the places that hold it, and where it began; tap: what is meant if it does not move; closes; mouse }
   let tip = null;        // what is said above the timeline: { key, kind }, `kind`: 'over' (a pointer or a finger is there), 'stays', 'zoom'
   let tipEnds = 0;
 
@@ -49,6 +49,7 @@ const Bookmarks = (() => {
     turn++;
     clearTimeout(glow);
     _button(false);
+    finger = null;
     _hush();
     if (drawerTab === 'marks') closeQueue();
     _draw();
@@ -178,7 +179,7 @@ const Bookmarks = (() => {
   function press(x, width, pointer) {
     const mouse = pointer === 'mouse', zoomed = tip?.kind === 'zoom' ? tip.key : '';
     const all = _places(width), hit = all[MarkDots.near(all, x, mouse ? MarkDots.CATCH : MarkDots.TAP)];
-    finger = { key: '', tap: hit, closes: !!zoomed, mouse };
+    finger = { key: '', began: all[MarkDots.near(all, x, MarkDots.CATCH)]?.key || '', tap: hit, closes: !!zoomed, mouse };
     if (zoomed && hit?.key === zoomed) finger.tap = null;  // once more on what opened it: closed
     if (tip?.kind !== 'over') _hush();
     _quiet(!!hit || finger.closes);
@@ -190,10 +191,12 @@ const Bookmarks = (() => {
     if (!finger) return null;
     finger.tap = null;
     finger.closes = false;
-    const all = _places(width), g = all[MarkDots.drag(all, x, all.findIndex(p => p.key === finger.key))];
+    const all = _places(width), is = key => all.findIndex(p => p.key === key), now = MarkDots.drag(all, x, is(finger.key), is(finger.began)), g = all[now.held];
+    finger.began = all[now.began]?.key || '';
     if (!g) {
       finger.key = '';
       _hush();
+      _quiet(false);
       return null;
     }
     if (g.key !== finger.key) {
@@ -266,8 +269,11 @@ const Bookmarks = (() => {
   function _hush() {
     clearTimeout(tipEnds);
     if (!tip) return;
+    const box = $('npf-mark-tip');
+    if (box.contains(document.activeElement)) $('npf-seek').focus({ preventScroll: true });
     tip = null;
-    $('npf-mark-tip').className = 'npf-mark-tip';
+    box.className = 'npf-mark-tip';
+    setTimeout(() => { if (!tip) box.innerHTML = ''; }, 200);  // once it has faded: nothing of a bookmark stays in the page
     _held();
     _quiet(false);
   }
@@ -282,6 +288,7 @@ const Bookmarks = (() => {
   function _tell(g, kind, zoomed = kind === 'zoom') {
     const box = $('npf-mark-tip'), many = g.marks.length > 1, [m] = g.marks, room = $('npf-scrub').clientWidth;
     clearTimeout(tipEnds);
+    if (box.contains(document.activeElement)) $('npf-seek').focus({ preventScroll: true });  // the one chosen there goes
     tip = { key: g.key, many };
     box.className = `npf-mark-tip on${zoomed ? ' zoomed' : ''}`;
     if (zoomed) {
@@ -302,8 +309,11 @@ const Bookmarks = (() => {
       box.innerHTML = many ? `<p class="mark-tip-time">${g.marks.length} bookmarks</p><p class="mark-tip-text">${g.marks.slice(0, 4).map(time).join(', ')}${g.marks.length > 4 ? ', ...' : ''}</p>`
         : `<p class="mark-tip-time"><i class="bi bi-bookmark-fill mark-tip-sign" data-color="${m.color}" aria-hidden="true"></i>${time(m)}</p>${m.comment ? `<p class="mark-tip-text">${esc(m.comment)}</p>` : ''}`;
     }
-    const half = box.offsetWidth / 2, x = g.position / of.duration * room;
-    box.style.left = `${Math.min(room - half, Math.max(half, x))}px`;
+    // above the timeline, as wide as it at most; where there is no room above (a phone on its side) below it
+    const half = box.offsetWidth / 2, x = g.position / of.duration * room, bar = $('npf-scrub').getBoundingClientRect(), all = $('np-full').getBoundingClientRect();
+    const above = bar.top - all.top - box.offsetHeight - 10;
+    box.style.left = `${bar.left - all.left + Math.min(room - half, Math.max(half, x))}px`;
+    box.style.top = `${above >= 8 ? above : $('npf-seek').getBoundingClientRect().bottom - all.top + 10}px`;
     _kind(kind);
     _quiet(true);
     _held();
@@ -393,7 +403,9 @@ const Bookmarks = (() => {
     _button(false);
     _say('');
     Toasts.close('bookmark');
+    finger = null;
     _hush();
+    $('npf-mark-tip').innerHTML = '';
     AppModal.hide('bookmark-edit');
     $('bookmark-text').value = '';
     if (drawerTab === 'marks') closeQueue();
@@ -424,7 +436,9 @@ const Bookmarks = (() => {
       _hush();
       open(id);
     });
-    document.addEventListener('pointerdown', e => { if (tip && !e.target.closest?.('#npf-mark-tip, #npf-seek')) _hush(); }, true);
+    document.addEventListener('pointerdown', e => { if (tip && !finger && !e.target.closest?.('#npf-mark-tip, #npf-seek')) _hush(); }, true);
+    window.addEventListener('resize', _hush);
+    document.addEventListener('wx-themechange', _hush);
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape' || tip?.kind !== 'zoom') return;
       e.stopImmediatePropagation();  // it closes the piece, not the screen under it
@@ -440,7 +454,7 @@ const Bookmarks = (() => {
   }
 
   if ($('npf-marks')) init();
-  return { onState, read, add, toggle, open, fill, pick, save, remove, playIt, again, press, drag, lift, hover, next };
+  return { onState, read, add, toggle, open, fill, pick, save, remove, playIt, again, press, drag, lift, hover, next, hush: _hush };
 })();
 
 Acts.of('Bookmarks', Bookmarks, 'add pick playIt remove save toggle');
