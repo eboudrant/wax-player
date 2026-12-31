@@ -542,7 +542,7 @@ def _mac(key: bytes, text: str) -> str:
     return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
 
 
-def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
+def prove(device, random, at, own: tuple[str, int] | str, who: str) -> dict:
     """To a device that found a server at home: that this is the one it knows. `at` is the number address and port that it is connected to, `own`
     where that connection arrived, as the system says. They differ when somebody passes the question on, or something is in between (a proxy,
     Docker's bridge): no answer then, and the same "no" whatever is the reason. What it does not tell: whether somebody took this very address over
@@ -552,7 +552,7 @@ def prove(device, random, at, own: tuple[str, int], who: str) -> dict:
     if not _may_ask(who):
         raise Refused("later")
     said = all(isinstance(v, str) for v in (device, random, at)) and is_secret(random)
-    if not said or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at or not admins.locked():
+    if not said or not isinstance(own, tuple) or at != "{}:{}".format(*own[:2]) or home_address({"Host": at}) != at or not admins.locked():
         raise Refused("no_proof")
     try:
         d = next((d for k, d in [*_devices().items(), *_signed().items()] if d["id"] == device and k not in _ended), None)

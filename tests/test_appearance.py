@@ -99,10 +99,10 @@ class AppearanceTest(unittest.TestCase):
 
     def test_the_server_asks_before_it_makes_the_databases(self):
         """After them, every folder looks like one with data in it."""
-        main = Path(__file__).parent.parent / "server.py"
+        main = Path(__file__).parent.parent / "server" / "start.py"
         said = main.read_text()
         self.assertLess(said.index("backup.at_start()"), said.index("appearance.at_start()"), "after a restore")
-        self.assertLess(said.index("appearance.at_start()"), said.index("_open(database, config.DATA_DIR)"))
+        self.assertLess(said.index("appearance.at_start()"), said.index("    _open(own)"))
 
     def test_an_update_leaves_a_choice_alone(self):
         renderers.save_settings(theme="graphite", theme_profiles={"someone": "pixel"})

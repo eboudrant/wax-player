@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, ".")
 from tools import make_release as m
 work, files, runtime = Path(sys.argv[1]), m.app_files(), json.loads(m.RUNTIME.read_text())["runtime"]
-broken = {**files, "server.py": files["server.py"].replace(b"    backup.at_start()", b"    sys.exit('broken on purpose')\n    backup.at_start()")}
+broken = {**files, "server.py": files["server.py"].replace(b"    start.data()", b"    sys.exit('broken on purpose')\n    start.data()")}
 assert broken != files
 hurry = dict(files)
 for name, old, new in (

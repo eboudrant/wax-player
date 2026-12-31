@@ -9,6 +9,9 @@ fetch one: no urlopen, no ffmpeg, no library (tests/test_outward.py looks for a 
 - no proxy, no cookies, nothing of ours along but the plain name of the program, no redirect followed unseen;
 - limits for the size, unpacked too, for the whole time with the lookup in it, and for silence.
 
+A program that runs the server inside itself may make the secured line by its own means (lines_by), for a Python without ssl. All of the above
+stays here: it is told which address to call and whose certificate to ask for, and gives back a line that carries plain bytes.
+
 None of it can be turned off: there is no setting and no argument for it. What went wrong is said in a few words of ours (Refused.why), never
 with the address, which may hold somebody's key, and never whether something at home answered."""
 
@@ -21,13 +24,18 @@ import http.client
 import ipaddress
 import re
 import socket
-import ssl
 import threading
 import time
 import urllib.parse
 import zlib
+from collections.abc import Callable
 
 from server import signin
+
+try:
+    import ssl
+except ImportError:  # a Python without it: see lines_by
+    ssl = None
 
 LONGEST = 2000  # characters of an address
 REDIRECTS = 5
@@ -142,7 +150,14 @@ def _is_ourselves(sock: socket.socket) -> bool:
     return sock.getpeername()[0] == sock.getsockname()[0]
 
 
-class _Timed(ssl.SSLSocket):
+def _is_our_own(ip: str) -> bool:
+    """The same before anything is sent: from which address would we call it?"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect((ip, 443))  # nothing goes out
+        return _is_ourselves(sock)
+
+
+class _InTime:
     """Each read has what is left of the whole time, and never more than SILENCE."""
 
     until = 0.0
@@ -152,6 +167,30 @@ class _Timed(ssl.SSLSocket):
         return super().recv_into(*args, **kwargs)
 
 
+class _Given(_InTime, socket.socket):
+    """A line that lines_by made."""
+
+
+if ssl:
+
+    class _Timed(_InTime, ssl.SSLSocket):
+        pass
+
+
+_make: Callable[[str, str, float], socket.socket] | None = None
+
+
+def lines_by(make: Callable[[str, str, float], socket.socket]) -> None:
+    """`make(ip, name, seconds)` makes each line from now on, not Python's ssl. Said once, before anything is answered. It calls
+    port 443 of that very `ip`, by TLS, with the certificate checked against `name` as a browser does, through no proxy,
+    and raises an error when any of it fails, in time; its words are repeated nowhere. It gives one end of a socket pair: what is written there
+    goes to the other side, what comes is read there, and the line ends when this end is closed."""
+    global _make
+    if _make:
+        raise RuntimeError("there is a way already")
+    _make = make
+
+
 @functools.cache
 def _tls() -> ssl.SSLContext:
     context = ssl.create_default_context()
@@ -159,10 +198,31 @@ def _tls() -> ssl.SSLContext:
     return context
 
 
-def _connect(host: str, until: float) -> _Timed:
+def _given(ip: str, host: str, until: float) -> _Given:
+    if _is_our_own(ip):
+        raise Refused("nothing")
+    seconds = min(SILENCE, _left(until))
+    try:
+        made = _make(ip, host, seconds)
+        if ssl and isinstance(made, ssl.SSLSocket):  # bare, it would carry everything unsecured
+            made.close()
+            raise TypeError
+        line = _Given(fileno=made.detach())
+    except Exception:  # another program's: whatever it is
+        raise OSError("no line") from None
+    line.until = until
+    line.settimeout(seconds)
+    return line
+
+
+def _connect(host: str, until: float) -> _InTime:
     for ip in _public(host, until):
         sock = None
         try:
+            if _make:
+                return _given(ip, host, until)
+            if not ssl:
+                break
             sock = _dial(ip, min(SILENCE, _left(until)))
             if _is_ourselves(sock):
                 raise Refused("nothing")
@@ -179,8 +239,10 @@ def _connect(host: str, until: float) -> _Timed:
     raise Refused("nothing")
 
 
-class _Connection(http.client.HTTPSConnection):
-    """Speaks over the line it is given, and never opens one by itself."""
+class _Connection(http.client.HTTPConnection):
+    """Speaks over the line it is given, which is secured, and never opens one by itself."""
+
+    default_port = 443
 
     auto_open = 0
 
@@ -192,7 +254,7 @@ class Answer:
     """What came back: `at`, the address after the redirects (it may hold somebody's key too),
     `status` (200, 206, 304 or 416), `headers`, and its bytes with read() until b"". To be closed."""
 
-    def __init__(self, kind: Kind, at: str, line: _Timed, connection: http.client.HTTPConnection, response: http.client.HTTPResponse):
+    def __init__(self, kind: Kind, at: str, line: _InTime, connection: http.client.HTTPConnection, response: http.client.HTTPResponse):
         self.at, self.status, self.headers = at, response.status, response.headers
         self._kind, self._line, self._connection, self._response, self._closed = kind, line, connection, response, False
         self._come = self._packed = 0
@@ -266,11 +328,11 @@ class Answer:
         self.close()
 
 
-def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tuple[str, _Timed, http.client.HTTPConnection, http.client.HTTPResponse]:
+def _ask(address: str, kind: Kind, headers: dict[str, str], until: float) -> tuple[str, _InTime, http.client.HTTPConnection, http.client.HTTPResponse]:
     for _ in range(REDIRECTS + 1):
         host, target = _read(address)
         line = _connect(host, until)
-        connection = _Connection(host, 443, context=_tls())
+        connection = _Connection(host, 443)
         connection.sock = line
         try:
             connection.request("GET", target, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip" if kind.packed else "identity", **headers})

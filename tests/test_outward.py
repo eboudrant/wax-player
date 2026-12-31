@@ -1,9 +1,11 @@
 """The one way out to an address that somebody typed or a feed named (server/outward.py), against a pretend internet on this machine."""
 
+import contextlib
 import gzip
 import http.client
 import http.server
 import re
+import select
 import shutil
 import socket
 import ssl
@@ -21,7 +23,7 @@ from server.outward import EPISODE, FEED, PAGE, Refused
 
 PUBLIC = "93.184.216.34"
 SERVER = Path(outward.__file__).parent
-DIAL, CONNECT = outward._dial, outward._connect
+DIAL, CONNECT, OURSELVES = outward._dial, outward._connect, outward._is_ourselves
 
 
 class Pretend(http.server.BaseHTTPRequestHandler):
@@ -63,6 +65,7 @@ class Internet(unittest.TestCase):
         )
         made = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-config", names, "-keyout", key, "-out", cert]
         subprocess.run(made, check=True, capture_output=True)
+        cls.trusts_file = cert
         cls.trusts = ssl.create_default_context(cafile=cert)
         cls.trusts.sslsocket_class = outward._Timed
         cls.server = Quiet(("127.0.0.1", 0), Pretend)
@@ -444,7 +447,113 @@ class Fetching(Internet):
             self.refused("https://nobody.example/", "nothing", EPISODE)
 
 
+class ByOtherMeans(Fetching):
+    """All of the above once more, with the lines made by another program (lines_by): the same rules, whoever makes them."""
+
+    def setUp(self):
+        super().setUp()
+        self.made = []
+
+        def make(ip, name, seconds):
+            self.made.append((ip, name))
+            there = ssl.create_default_context(cafile=self.trusts_file).wrap_socket(self.make_dial(ip, seconds), server_hostname=name)
+            there.setblocking(False)
+            ours, theirs = socket.socketpair()
+
+            def carry():  # one thread for both ways: two on one secured line wait for each other
+                with there, theirs, contextlib.suppress(OSError):
+                    while True:
+                        ready = [there] if there.pending() else select.select([there, theirs], [], [], 30)[0]
+                        for s in ready:
+                            try:
+                                data = s.recv(65536)
+                            except ssl.SSLWantReadError:
+                                continue
+                            if not data:
+                                return
+                            (theirs if s is there else there).sendall(data)
+                        if not ready:
+                            return
+
+            threading.Thread(target=carry, daemon=True).start()
+            return ours
+
+        self.make_dial = self.dial
+        self.by(make)
+
+    def by(self, make):
+        p = mock.patch.object(outward, "_make", None)
+        p.start()
+        self.addCleanup(p.stop)
+        outward.lines_by(make)
+
+    def test_there_is_only_ever_one_way(self):
+        with self.assertRaises(RuntimeError):  # once
+            outward.lines_by(lambda *_: None)
+        with mock.patch.multiple(outward, ssl=None, _make=None):  # none: nothing is called at all
+            self.refused("https://pod.example/feed", "nothing")
+        self.assertEqual((self.made, self.dialled), ([], []))
+
+    def test_to_the_address_that_was_looked_at(self):
+        self.answers("/feed", 302, Location="//files.example/new")
+        self.answers("/new", body=b"x")
+        self.assertEqual(outward.fetch("https://pod.example/feed", FEED)[2], b"x")
+        self.assertEqual(self.made, [(PUBLIC, "pod.example"), ("93.184.216.35", "files.example")])
+
+    def test_a_line_to_ourselves_is_closed(self):  # none is made, as it is asked before
+        with mock.patch.object(outward, "_is_our_own", lambda ip: True):
+            self.refused("https://pod.example/feed", "nothing")
+        self.assertEqual(self.made, [])
+
+    def test_not_to_ourselves(self):
+        with mock.patch.object(outward, "_is_ourselves", OURSELVES):
+            self.assertTrue(outward._is_our_own("127.0.0.1"))
+
+    def test_a_greeting_that_never_ends(self):
+        held = []
+
+        def silent(ip, name, seconds):
+            ours, theirs = socket.socketpair()
+            held.append(theirs)
+            self.addCleanup(theirs.close)
+            return ours
+
+        self.by(silent)
+        self.refused("https://pod.example/feed", "slow", outward.dataclasses.replace(FEED, seconds=0.4))
+
+    def test_the_next_address_is_tried(self):
+        self.names["pod.example"] = ["93.184.216.99", PUBLIC]
+        self.answers("/feed", body=b"x")
+        make = outward._make
+
+        def second(ip, name, seconds):
+            if ip != PUBLIC:
+                raise OSError("not there")
+            return make(ip, name, seconds)
+
+        self.by(second)
+        self.assertEqual(outward.fetch("https://pod.example/feed", FEED)[2], b"x")
+
+    def test_a_secured_socket_is_not_taken_bare(self):
+        made = self.trusts.wrap_socket(socket.socket(), server_hostname="pod.example", do_handshake_on_connect=False)
+        self.by(lambda *_: made)
+        self.refused("https://pod.example/feed", "nothing")
+        self.assertEqual(made.fileno(), -1)
+
+    def test_one_that_cannot_be_made(self):
+        def none(ip, name, seconds):
+            raise ValueError("https://pod.example is not reached")
+
+        self.by(none)
+        self.refused("https://pod.example/feed", "nothing")
+
+
 class OnlyWay(unittest.TestCase):
+    def test_nothing_in_the_server_makes_lines_by_other_means(self):
+        for f in [SERVER.parent / "server.py", *SERVER.rglob("*.py")]:
+            said = re.findall(r"lines_by\(", f.read_text())
+            self.assertEqual(len(said), 1 if f.name == "outward.py" else 0, f.name)
+
     def test_nothing_turns_a_check_off(self):
         text = (SERVER / "outward.py").read_text()
         self.assertIsNone(re.search(r"environ|getenv|config\.|settings|check_hostname|CERT_NONE|_create_unverified", text))
