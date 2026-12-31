@@ -429,6 +429,9 @@ def _same_server(user_db: Path) -> None:
         c.close()
 
 
+may_restart = True  # not inside another program (start.data): it would be that one that is started again
+
+
 def _restart() -> None:
     """Start again with the same command, in this process (its sockets close: Python's are not inherited)."""
     print("  Wax Player starts again", flush=True)
@@ -461,10 +464,11 @@ def restore(zip_path: Path, exit_after: float | None = 1.5) -> dict:
         except BaseException:
             shutil.rmtree(unpacked, ignore_errors=True)
             raise
-    if exit_after is not None:
+    restarting = may_restart and exit_after is not None
+    if restarting:
         print(f"  restore of {zip_path.name}: Wax Player starts again with it", flush=True)
         threading.Timer(exit_after, _restart).start()  # the answer goes out first
-    return {"restored": zip_path.name, "created": manifest.get("created"), "safety": safety.name, "restarting": exit_after is not None}
+    return {"restored": zip_path.name, "created": manifest.get("created"), "safety": safety.name, "restarting": restarting}
 
 
 def apply_pending() -> bool:
@@ -505,7 +509,7 @@ def _env_file() -> bytes:
 def at_start() -> None:
     """A restore that waits is put in place. It can bring another data/.env, and this one was read already: once more from the start."""
     before = _env_file()
-    if apply_pending() and _env_file() != before:
+    if apply_pending() and _env_file() != before and may_restart:
         _restart()
 
 

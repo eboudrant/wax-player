@@ -1,0 +1,115 @@
+"""The server inside another Python program (server/start.py): without ssl, without OpenSSL's sums, without a port, and where no program can be started."""
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from server import start
+
+ROOT = Path(__file__).parent.parent
+
+# what such a Python lacks, and what it must not do; it runs in a process of its own, as the server is read anew there
+PROGRAM = r"""
+import json, os, socket, sys, threading
+
+class Without:
+    def find_spec(self, name, path=None, target=None):
+        if name in ("ssl", "_ssl", "_hashlib", "resource", "fcntl"):
+            raise ImportError(name)
+
+sys.meta_path.insert(0, Without())
+os.environ.update(DATA_DIR=sys.argv[1], MUSIC_DIR="", METADATA_ONLINE="0", OUTSIDE="0", BONJOUR="0")
+did = []
+
+def told(event, args):
+    if event in ("subprocess.Popen", "os.exec", "os.posix_spawn", "os.fork", "socket.bind", "socket.connect", "signal.signal"):
+        did.append(event)
+
+sys.addaudithook(told)
+import http.client, pkgutil, server
+for m in pkgutil.walk_packages(server.__path__, "server."):
+    __import__(m.name)
+from server import admins, backup, outsidecheck, outward, start
+
+start.data(own=False)
+start.begin(["podcasts"])
+lines = []
+
+def ask(method, path, body=None):
+    mine, theirs = socket.socketpair()
+    lines.append(threading.Thread(target=start.answer, args=(theirs,)))
+    lines[-1].start()
+    c = http.client.HTTPConnection("wax")
+    c.sock = mine
+    c.request(method, path, body and json.dumps(body), {"Content-Type": "application/json"} if body else {})
+    r = c.getresponse()
+    got = r.status, json.loads(r.read())
+    c.close()
+    return got
+
+said = {"hello": ask("GET", "/api/hello"), "status": ask("GET", "/api/status")[0], "pin": ask("POST", "/api/admin/pin", {"pin": "2846"})}
+outward._look_up = lambda host: ["93.184.216.34"]
+try:
+    outward.fetch("https://pod.example/", outward.FEED)
+except outward.Refused as e:
+    said["feed"] = e.why
+try:
+    outsidecheck.look("wax.example")
+except outsidecheck.Busy as e:
+    said["check"] = str(e)
+for line in lines:
+    line.join(5)
+said |= {"over": not any(line.is_alive() for line in lines), "did": did, "may_restart": backup.may_restart, "ssl": "ssl" in sys.modules}
+start.end()
+print("SAID" + json.dumps(said))
+"""
+
+
+class Inside(unittest.TestCase):
+    def test_in_a_program_that_has_little(self):
+        with tempfile.TemporaryDirectory() as data:
+            ran = subprocess.run([sys.executable, "-c", PROGRAM, data], cwd=ROOT, capture_output=True, text=True, timeout=60)
+            self.assertIn("SAID", ran.stdout, ran.stderr)
+            said = json.loads(ran.stdout.split("SAID")[1])
+            self.assertTrue(Path(data, "user.db").exists())
+        self.assertEqual((said["hello"][0], said["hello"][1]["app"], said["status"]), (200, "wax-player", 200))
+        self.assertEqual(said["pin"][0], 409, said["pin"])  # said, and no error of ours
+        self.assertIn("OpenSSL", said["pin"][1]["error"])
+        self.assertEqual(said["feed"], "nothing")
+        self.assertIn("no https", said["check"])
+        self.assertEqual((said["did"], said["ssl"], said["may_restart"], said["over"]), ([], False, False, True))
+
+
+class Parts(unittest.TestCase):
+    def test_all_of_them_in_their_order_or_the_named_ones(self):
+        ran = []
+        with mock.patch.dict(start.PARTS, {name: (lambda name=name: ran.append(name)) for name in start.PARTS}):
+            start.begin()
+            self.assertEqual(ran, list(start.PARTS))
+            ran.clear()
+            start.begin(["player", "backup"])
+            self.assertEqual(ran, ["backup", "player"])
+            ran.clear()
+            with self.assertRaises(ValueError):
+                start.begin(["player", "plaier"])
+            self.assertEqual(ran, [])
+
+    def test_whatever_begins_by_itself_is_a_part(self):
+        text = (ROOT / "server" / "start.py").read_text()
+        for f in (ROOT / "server").glob("*.py"):
+            if re.search(r"^def start_background\(", f.read_text(), re.M):
+                self.assertIn(f"{f.stem}.start_background", text, f.name)
+
+    def test_the_program_of_its_own_starts_all(self):
+        text = (ROOT / "server.py").read_text()
+        self.assertLess(text.index("start.data()"), text.index("start.begin()"))
+        self.assertLess(text.index("start.begin()"), text.index("Server(("))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,7 +12,6 @@ import logging
 import os
 import shutil
 import signal
-import sqlite3
 import sys
 
 NEEDS = (3, 12)  # as pyproject.toml says. This file itself is to be read by an older one too, or nobody is told
@@ -63,18 +62,6 @@ def _stop(signum, frame):
     raise KeyboardInterrupt
 
 
-def _open(database, folder) -> None:
-    from server import datafolder
-
-    try:
-        database.connect()
-    except sqlite3.OperationalError:
-        if not datafolder.refused(folder, datafolder.ROOM_ANEW):
-            raise
-        datafolder.wait(folder, opened=False)  # the disk is so full that not even what is there opens
-        database.connect()
-
-
 def _more_files() -> None:
     """macOS lets a program that it starts by itself have 256 files and connections open: a wall of covers can need more."""
     try:
@@ -110,34 +97,8 @@ def main(argv=None):
         serverlog.start(datafolder.place())  # what is said from here on can be saved from the page
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
-    from server import (
-        appearance,
-        autoupdate,
-        backup,
-        bonjour,
-        config,
-        database,
-        discogs,
-        door,
-        episodeahead,
-        episodewave,
-        labels,
-        launch,
-        levelling,
-        libraries,
-        loudness,
-        metadata,
-        pagefiles,
-        player,
-        podcasts,
-        renderers,
-        scanner,
-        setup,
-        smaller,
-        streamed,
-        updates,
-    )
-    from server.handler import Handler, Server, last_answers
+    from server import bonjour, config, door, launch, libraries, setup, start
+    from server.handler import Handler, Server
 
     if args.version:
         print(f"wax-player {config.VERSION}")
@@ -152,28 +113,8 @@ def main(argv=None):
 
     _more_files()
     _say_in_the_log()
-    backup.at_start()  # a restore asked for before the restart: its files in place before anything opens them
-    backup.before_new_version()  # the data as the last version left it, before this one opens it
-    appearance.at_start()  # before the databases are made: is there data already?
-    _open(database, config.DATA_DIR)
-    setup.apply_saved()
-    backup.start_background()
-    streamed.tidy_up()  # what the last run left
-    pagefiles.start()
-    smaller.start()
-    metadata.start_background()
-    labels.start_background()  # the label each album came out on first; nothing shows it yet
-    discogs.start_background()  # links MusicBrainz does not have, once there is a token
-    loudness.start_background(levelling.any_enabled)  # album loudness, while volume levelling is on for a device
-    scanner.start_background()
-    updates.start_background()  # GitHub's latest release, once a day (never offline, or with the switch off)
-    autoupdate.start_background()  # and installed at night, when the owner turned that on
-    episodewave.clean()
-    podcasts.start_background()  # new episodes, once an hour or so (never offline), and what somebody left is tidied up
-    renderers.keep_settings_copy()
-    renderers.start()
-    player.start()
-    episodeahead.start_background()  # the waveform of new ones, before they are played
+    start.data()
+    start.begin()
     try:
         httpd = Server(("0.0.0.0", config.HTTP_PORT), Handler)
     except OSError as e:
@@ -194,9 +135,7 @@ def main(argv=None):
         httpd.serve_forever()
     except KeyboardInterrupt:
         with contextlib.suppress(KeyboardInterrupt):  # asked to stop twice: at once, then
-            last_answers(1.0)
-            player.keep_places()
-            episodeahead.stop()
+            start.end()
         door.stop()
         bonjour.stop()
         print("\n  stopped")

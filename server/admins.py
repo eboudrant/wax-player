@@ -111,6 +111,9 @@ def _save(d: dict) -> None:
     os.replace(tmp, f)
 
 
+CAN = hasattr(hashlib, "scrypt")  # a Python without OpenSSL has none: no PIN can be kept there
+
+
 def _hash(pin: str, salt: bytes) -> bytes:
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
 
@@ -248,6 +251,8 @@ def set_pin(pin, current=None) -> str:
     """The first PIN, or another one: every other device is asked for it again. The token of the device that set it."""
     if not isinstance(pin, str) or not PIN_RE.fullmatch(pin):
         raise AdminError("a PIN is 4 to 12 digits")
+    if not CAN:
+        raise AdminError("a PIN cannot be kept here: this Python has no OpenSSL", 409)
     if _easy(pin):  # before the one now is looked at: this is no try of it
         raise AdminError("That one is easy to guess. Choose another.")
     if not profiles.is_admin(profiles.current()):
