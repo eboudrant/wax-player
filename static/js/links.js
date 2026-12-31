@@ -28,6 +28,14 @@ function artistLink(name) {
   return `<a class="wx-link" href="${esc(artistHash(name))}" title="All albums by ${esc(name)}">${esc(name)}</a>`;
 }
 
+/** HTML of the name of a track's album: a link to its page, with the track in sight. Plain when it has none here (another server's, a file
+ *  that is gone). `line`: in a line of a list, where only a mouse finds it: a finger there plays the line. */
+function albumLink(t, line = false) {
+  const id = t.album_id, name = esc(t.album || '');
+  if (!name || !(id > 0 && id < 1e12)) return name;  // from there on: another wax-player's (server/otherserver.py FOREIGN)
+  return `<a class="wx-link${line ? ' by-mouse' : ''}" href="#album/${id}" data-album="${id}" data-track-in="${Number(t.id) || ''}" title="Go to the album">${name}</a>`;
+}
+
 /** HTML of one genre: a link to its albums, or plain text when the library has none under that name (one found online).
  *  `cls`, `plain`: the classes of either, for a chip. */
 function genreLink(name, cls = '', plain = cls) {
@@ -66,12 +74,17 @@ document.addEventListener('click', e => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;  // a new tab or window: this page stays as it is
   if (queueIsOpen() && !window.matchMedia('(min-width: 1024px)').matches) closeQueue();
   if (document.getElementById('filter-input').value) clearFilter();
-  if (!AppModal.top()) return;
+  const { album, trackIn, ofPodcast, episodeIn } = link.dataset;  // these pages open with the track or the episode in sight
+  const go = album ? () => showAlbum(Number(album), Number(trackIn) || null) : ofPodcast ? () => Podcasts.open(Number(ofPodcast), Number(episodeIn)) : null;
+  if (!AppModal.top()) {
+    if (go) { e.preventDefault(); go(); }
+    return;
+  }
   e.preventDefault();  // a dialog holds the page's scroll until it is gone: then the page moves on
   let last;
   while (AppModal.top()) {
     last = document.getElementById(AppModal.top());
     AppModal.hide(last.id);
   }
-  last.addEventListener('modal:hidden', () => { location.hash = link.hash; }, { once: true });
+  last.addEventListener('modal:hidden', go || (() => { location.hash = link.hash; }), { once: true });
 }, true);

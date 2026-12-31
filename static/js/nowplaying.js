@@ -27,7 +27,7 @@ const NowPlaying = (() => {
   let lastFrame = 0;
   let raf = 0;
   let wakeLock = null;
-  let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged
+  let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged; `dot`: pressed, not moved yet, on a bookmark (bookmarks.js)
   let wanted = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
   let stage = wanted;          // what it shows now: an episode without meters, its cover
   let episodeHas = null;       // { id, stage, small, button }: the meters of the episode that plays (np-layout.js); null: not one
@@ -415,7 +415,7 @@ const NowPlaying = (() => {
 
   function _showPosition(pos) {
     const dur = _duration();
-    if (seekDrag) pos = seekDrag.pos;
+    if (seekDrag && !seekDrag.dot) pos = seekDrag.pos;
     const pct = dur ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
     $('npf-fill').style.width = `${pct}%`;
     $('npf-thumb').style.left = `${pct}%`;
@@ -431,6 +431,8 @@ const NowPlaying = (() => {
     if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur, 'full');  // the waveform, when the track has one
   }
 
+  const DRAGS = 6;  // px: a finger that moved less has tapped
+
   function _initSeek() {
     const seek = $('npf-seek');
     attachSeekTip(seek, () => playerState?.track?.duration || 0);
@@ -438,24 +440,32 @@ const NowPlaying = (() => {
       const r = seek.getBoundingClientRect();
       return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (playerState?.track?.duration || 0);
     };
+    const xOf = e => e.clientX - seek.getBoundingClientRect().left;
     seek.addEventListener('pointerdown', e => {
-      if (!playerState?.track?.duration || e.button > 0) return;
+      if (!playerState?.track?.duration || e.button > 0 || (seekDrag && !e.isPrimary)) return;  // one finger has it
       e.preventDefault();
       seek.setPointerCapture(e.pointerId);
       seek.classList.add('dragging');
-      seekDrag = { pointerId: e.pointerId, pos: posAt(e), track: playerState.track.id };
-      _showPosition(seekDrag.pos);
+      Jumps.drop();
+      const dot = Bookmarks.press(xOf(e), seek.clientWidth, e.pointerType);
+      seekDrag = { pointerId: e.pointerId, pos: posAt(e), track: playerState.track.id, from: e.clientX, still: true, dot };
+      if (!dot) _showPosition(seekDrag.pos);
     });
     seek.addEventListener('pointermove', e => {
-      if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
-      seekDrag.pos = posAt(e);
+      if (!seekDrag) return e.pointerType === 'touch' ? undefined : Bookmarks.hover(xOf(e), seek.clientWidth);
+      if (e.pointerId !== seekDrag.pointerId) return;
+      if (seekDrag.still && Math.abs(e.clientX - seekDrag.from) >= DRAGS) seekDrag.still = seekDrag.dot = false;
+      if (seekDrag.dot) return;
+      seekDrag.pos = (seekDrag.still ? null : Bookmarks.drag(xOf(e), seek.clientWidth)) ?? posAt(e);  // a drag snaps to a bookmark
       _showPosition(seekDrag.pos);
     });
+    seek.addEventListener('pointerleave', () => { if (!seekDrag) Bookmarks.hover(null); });
     const end = (e, commit) => {
       if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
-      const { pos, track } = seekDrag;
+      const { pos, track, dot } = seekDrag;
       seekDrag = null;
       seek.classList.remove('dragging');
+      if (Bookmarks.lift(commit) || dot) commit = false;  // it was for a bookmark: the music stays where it is
       if (commit && playerState?.track?.id === track) _seekCommand(pos);  // not in the next one, which began meanwhile
       _kick();
     };
@@ -463,7 +473,8 @@ const NowPlaying = (() => {
     seek.addEventListener('pointercancel', e => end(e, false));
     seek.addEventListener('keydown', e => {
       const dur = playerState?.track?.duration;
-      const step = { ArrowLeft: -10, ArrowRight: 10 }[e.key];
+      const step = { ArrowLeft: -10, ArrowRight: 10 }[e.key], mark = { PageDown: -1, PageUp: 1 }[e.key];
+      if (dur && mark && Bookmarks.next(mark)) return e.preventDefault();
       if (!dur || !step) return;
       e.preventDefault();
       _seekCommand(Math.min(dur - 1, Math.max(0, _expected() + step)));
@@ -518,18 +529,15 @@ const NowPlaying = (() => {
     $('npf-title').title = t?.title || title;
     const artistHtml = idle ? esc(artist) : episode ? Podcasts.link(t) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
     drawLinks($('npf-artist'), artistHtml);
-    const album = $('npf-album');
+    const albumHtml = t && !episode ? albumLink(t) : esc(albumName);
     if (episode) _showDay(t);
-    else album.textContent = albumName;
-    album.disabled = !t;
-    album.onclick = t ? () => openDrawer('album') : null;
+    else drawLinks($('npf-album'), albumHtml);
     const aboutIt = episode ? 'About this episode' : "The album's details";
     $('npf-details-btn').title = $('npf-cover').title = aboutIt;
     $('npf-details-btn').setAttribute('aria-label', aboutIt);
     $('npf-d-title').textContent = t?.title || title;
     drawLinks($('npf-d-artist'), artistHtml);
-    $('npf-d-album').textContent = albumName;
-    $('npf-d-album').disabled = !t;
+    if (!episode) drawLinks($('npf-d-album'), albumHtml);
     cover.disabled = idle;  // nothing to tell about
     _showSide();
     _showFacts(t, now);
@@ -616,7 +624,8 @@ const NowPlaying = (() => {
   function _showDay(t) {
     const sound = fmtSound(t);
     const html = [esc(episodeDay), sound && `<span class="npf-sound">${esc(sound)}</span>`].filter(Boolean).join(' · ');
-    if ($('npf-album').innerHTML !== html) $('npf-album').innerHTML = html;
+    drawLinks($('npf-album'), html && `<button data-on-click="NowPlaying.openDrawer('album')" title="About this episode">${html}</button>`);
+    drawLinks($('npf-d-album'), esc(episodeDay));
   }
 
   async function _showEpisode(t) {
@@ -629,7 +638,7 @@ const NowPlaying = (() => {
     _showTrackLine(t);
     $('npf-d-about').innerHTML = '';
     $('npf-details').scrollTop = 0;
-    const say = day => { $('npf-d-album').textContent = episodeDay = day; _showDay(t); };
+    const say = day => { episodeDay = day; _showDay(t); };
     say('');
     let e;
     try { e = await Podcasts.withNotes(t.id); } catch (err) {
@@ -927,6 +936,7 @@ const NowPlaying = (() => {
   function hide() {
     if (!open) return;
     open = false;
+    Bookmarks.hush();
     const el = $('np-full');
     el.inert = true;  // on its way down: nothing to press
     _slide(false, () => { el.hidden = true; });

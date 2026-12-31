@@ -906,10 +906,10 @@
     </div>
     <div class="flex items-center gap-1 shrink-0">
       <button id="np-shuffle" class="np-btn np-mode for-music hidden md:inline-flex" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
-      <button class="np-btn hidden sm:inline-flex for-episode" data-on-click="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
+      <button class="np-btn hidden sm:inline-flex for-episode" data-jump="-1" data-on-click="Jumps.press(-1)" title="10 seconds back" aria-label="Back 10 seconds"><span class="jump-by"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">10</b></span></button>
       <button id="np-prev" class="np-btn for-music hidden sm:inline-flex" data-on-click="playPrevious()" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
       <button id="np-play" class="np-btn np-btn-main" data-on-click="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
-      <button class="np-btn for-episode" data-on-click="Podcasts.jump(30)" title="30 seconds forward" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button>
+      <button class="np-btn for-episode" data-jump="1" data-on-click="Jumps.press(1)" title="10 seconds forward" aria-label="Forward 10 seconds"><span class="jump-by"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">10</b></span></button>
       <button id="np-next" class="np-btn for-music" data-on-click="playNext()" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
       <button id="np-repeat" class="np-btn np-mode for-music hidden md:inline-flex" data-repeat data-on-click="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
       <button id="np-expand" class="np-btn hidden sm:inline-flex" data-on-click="openNowPlaying()" title="Now playing screen" aria-label="Now playing screen"><i class="bi bi-arrows-angle-expand text-lg"></i></button>
@@ -924,8 +924,10 @@
 
 <!-- ── NOW PLAYING SCREEN (#now): big buttons and VU meters, for a tablet on a stand or a phone in the car (nowplaying.js).
      Over everything but dialogs and the Up next / History drawer, which open beside it. -->
+<p id="jump-say" class="sr-only" aria-live="polite"></p>
 <div id="np-full" data-wx-part="now" class="np-full" role="dialog" aria-modal="false" aria-label="Now playing" hidden>
   <div id="npf-bg" class="npf-bg" aria-hidden="true"></div>
+  <div id="npf-mark-tip" class="npf-mark-tip"></div>
   <div class="npf-top">
     <div class="flex items-center gap-1">
       <button class="npf-icon" data-on-click="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
@@ -949,19 +951,19 @@
         <div id="npf-details" class="npf-face npf-details" tabindex="-1" aria-label="The album's details" data-wheel-scrolls inert>
           <h3 id="npf-d-title" class="npf-d-title"></h3>
           <p id="npf-d-artist" class="npf-d-artist"></p>
-          <button id="npf-d-album" class="npf-album npf-d-album" data-on-click="NowPlaying.openDrawer('album')" title="The album in the Album tab"></button>
+          <p id="npf-d-album" class="npf-album npf-d-album"></p>
           <p id="npf-facts" class="npf-facts"></p>
           <p id="npf-d-track" class="npf-d-track"></p>
           <div id="npf-d-about" class="npf-d-about"></div>
         </div>
       </div>
       <div id="npf-scrub" class="npf-scrub">
-        <div id="npf-marks" class="npf-marks" role="group" aria-label="Bookmarks"></div>
         <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
           <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
           <div id="npf-thumb" class="npf-thumb"></div>
           <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
         </div>
+        <div id="npf-marks" class="npf-marks" role="group" aria-label="Bookmarks"></div>
         <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
       </div>
       <div id="npf-meters" class="npf-meters">
@@ -974,16 +976,16 @@
       <div class="npf-info">
         <h2 id="npf-title" data-slide class="npf-title"></h2>
         <p class="npf-artist"><span id="npf-artist" class="wx-link-line truncate"></span></p>
-        <button id="npf-album" class="npf-album" title="About this album"></button>
+        <p class="npf-album"><span id="npf-album" class="wx-link-line truncate"></span></p>
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
       <div class="npf-transport">
         <button id="npf-shuffle" class="npf-icon npf-mode for-music" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
         <button id="npf-marks-open" class="npf-marks-open for-episode hidden-place" data-on-click="Bookmarks.toggle()" title="Bookmarks" aria-controls="queue-drawer" aria-expanded="false" disabled><i class="bi bi-bookmark-fill" aria-hidden="true"></i><span id="npf-marks-n"></span></button>
-        <button class="npf-btn for-episode" data-on-click="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
+        <button class="npf-btn for-episode" data-jump="-1" data-on-click="Jumps.press(-1)" title="10 seconds back" aria-label="Back 10 seconds"><span class="jump-by"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">10</b></span></button>
         <button id="npf-prev" class="npf-btn for-music" data-on-click="playPrevious()" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
         <button id="npf-play" class="npf-btn npf-btn-main" data-on-click="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
-        <button class="npf-btn for-episode" data-on-click="Podcasts.jump(30)" title="30 seconds forward" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button>
+        <button class="npf-btn for-episode" data-jump="1" data-on-click="Jumps.press(1)" title="10 seconds forward" aria-label="Forward 10 seconds"><span class="jump-by"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">10</b></span></button>
         <button id="npf-next" class="npf-btn for-music" data-on-click="playNext()" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
         <button id="npf-repeat" class="npf-icon npf-mode for-music" data-repeat data-on-click="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
         <button id="npf-bookmark" class="npf-icon npf-mode for-episode" data-on-click="Bookmarks.add()" title="Bookmark this place" aria-label="Bookmark this place"><i class="bi bi-bookmark"></i></button>
@@ -1050,6 +1052,8 @@
 <script src="/static/js/labels.js"></script>
 <script src="/static/js/playlists.js"></script>
 <script src="/static/js/podcasts.js"></script>
+<script src="/static/js/jumps.js"></script>
+<script src="/static/js/mark-dots.js"></script>
 <script src="/static/js/bookmarks.js"></script>
 <script src="/static/js/longtitles.js"></script>
 <script src="/static/js/album.js"></script>

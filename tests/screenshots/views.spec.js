@@ -3599,7 +3599,7 @@ test.describe('Now Playing screen', () => {
 
   test('album info on the Album tab', async ({ page }) => {
     await openScreen(page);
-    await page.locator('#npf-album').click();
+    await page.evaluate(() => NowPlaying.openDrawer('album'));
     await expect(page.locator('#album-panel')).toBeVisible();
     await expect(page.locator('#album-panel .track-current .track-now')).toBeVisible();  // the playing track stands out
     await expect(page.locator('#drawer-album-info')).toContainText('About this album');
@@ -5392,7 +5392,7 @@ test.describe('Pages', () => {
     await expect(row).toBeVisible();
     await row.locator('[data-act="row"]').focus();
     await page.keyboard.press('Tab');
-    await expect(row.locator('[data-act="link"]')).toBeFocused();
+    await expect(row.locator('a.wx-link')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#album\/\d+/);
     await page.goBack();
@@ -7967,14 +7967,14 @@ test.describe('podcasts', () => {
     await expect(title(1)).toBeFocused();
   });
 
-  test('an episode plays: 30 seconds back and forward, no shuffle, a heart, its notes, what its file is', async ({ page }) => {
+  test('an episode plays: 10 seconds back and forward, no shuffle, a heart, its notes, what its file is', async ({ page }) => {
     await openOne(page);
     const sent = [];
     page.on('request', r => { if (r.url().includes('/api/player/')) sent.push([new URL(r.url()).pathname.slice(12), r.postDataJSON()]); });
     await page.locator('.pod-line').nth(1).click();
     await expect(page.locator('body')).toHaveClass(/plays-episode/);
     await page.locator('#now-playing .for-episode').last().click();
-    await expect.poll(() => sent.filter(([c]) => c !== 'queue').map(([c, b]) => [c, b.episode ? 'episode' : b.seconds])).toEqual([['play', 'episode'], ['jump', 30]]);
+    await expect.poll(() => sent.filter(([c]) => c !== 'queue').map(([c, b]) => [c, b.episode ? 'episode' : b.seconds])).toEqual([['play', 'episode'], ['jump', 10]]);
     for (const id of ['#np-next', '#np-prev', '#now-playing [data-shuffle]']) await expect(page.locator(id)).toBeHidden();
     await expect(page.locator('#now-playing [data-like^="episode:"]')).toHaveCount(1);
     await expect(page.locator('.pod-line.current')).toHaveCount(1);
@@ -7988,6 +7988,96 @@ test.describe('podcasts', () => {
     await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
     await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
     await expect(page.locator('#npf-next')).toBeVisible();
+  });
+
+  test('quick taps on 10 seconds add up into one jump; the other button takes away; another episode or the timeline drops what waits', async ({ page }) => {
+    await openOne(page);
+    const sent = [];
+    page.on('request', r => { if (r.url().endsWith('/api/player/jump')) sent.push(r.postDataJSON().seconds); });
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => openNowPlaying());
+    const back = page.locator('#np-full [data-jump="-1"]'), on = page.locator('#np-full [data-jump="1"]'), at = () => page.evaluate(() => _expected());
+    await expect(on).toHaveAttribute('aria-label', 'Forward 10 seconds');
+    // in one go: a slow machine must not make two jumps of them
+    const taps = ways => page.evaluate(w => w.map(way => {
+      document.querySelector(`#np-full [data-jump="${way}"]`).click();
+      return [...document.querySelectorAll('#np-full [data-jump] b')].map(b => b.textContent).join(' ');
+    }), ways);
+    const from = await at();
+    expect(await taps([1, 1, 1, -1])).toEqual(['10 10', '10 20', '10 30', '10 20']);
+    expect(await at()).toBeCloseTo(from + 20, 0);  // shown before anything is sent
+    expect(sent).toEqual([]);
+    await expect.poll(() => sent).toEqual([20]);
+    await expect(on.locator('b')).toHaveText('10');
+    await expect(page.locator('#jump-say')).toHaveText('20 seconds forward');
+    expect(await taps([1, -1])).toEqual(['10 10', '10 10']);  // nothing
+    expect(await taps([-1, -1])).toEqual(['10 10', '20 10']);
+    await expect.poll(() => sent).toEqual([20, -20]);
+    expect((await taps(Array(10).fill(1))).at(-1)).toBe('10 100');
+    await expect(on.locator('b')).toHaveClass(/long/);
+    await page.locator('#npf-seek').click({ position: { x: 120, y: 10 } });
+    await expect(on.locator('b')).toHaveText('10');
+    const there = await at();
+    await taps([1, 1]);
+    await page.evaluate(() => Jumps.drop());
+    expect(await at()).toBeCloseTo(there, 0);  // nothing was sent: the time shown goes back
+    await taps([1]);
+    await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
+    await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
+    await page.waitForTimeout(700);
+    expect(sent).toEqual([20, -20]);
+    await expect(back.locator('b')).toHaveText('10');
+  });
+
+  test('from an episode to its podcast: the player, the liked ones, Up next with a mouse', async ({ page }, info) => {
+    await openOne(page);
+    const inSight = async id => {
+      await expect(page).toHaveURL(/#podcast\/\d+$/);
+      await expect(page.locator(`#podcast-lines [data-episode="${id}"]`)).toBeInViewport();
+    };
+    const id = await page.locator('.pod-line').last().getAttribute('data-episode'), last = page.locator(`.pod-line[data-episode="${id}"]`);  // more may come below it
+    await last.locator('.pod-more').click();
+    await expect(page.getByRole('menuitem', { name: 'Go to the podcast' })).toHaveCount(0);  // this is its page
+    await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    await last.click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => { location.hash = '#library/podcasts'; });
+    await page.getByRole('button', { name: 'Liked' }).click();
+    await page.locator(`.pod-liked[data-episode="${id}"] .pod-more`).click();
+    await page.getByRole('menuitem', { name: 'Go to the podcast' }).click();
+    await inSight(id);
+    await page.evaluate(() => { location.hash = '#library/albums'; openNowPlaying(); });
+    await page.locator('#npf-artist a').click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await inSight(id);
+    await page.evaluate(() => { location.hash = '#library/albums'; openQueue(); });
+    const line = page.locator('#queue-list .queue-row.current');
+    await expect(line.locator('a.wx-link')).toHaveText('Night Drive');
+    expect(await line.locator('a.wx-link').evaluate(a => getComputedStyle(a).pointerEvents)).toBe(info.project.name === 'mobile' ? 'none' : 'auto');
+  });
+
+  test('from a track to its album: the menu of a line, the name in Now Playing', async ({ page }, info) => {
+    await openLibrary(page, { live: true });
+    await page.locator('#filter-input').fill('paper');
+    const row = page.locator('#library-tracks .queue-row').first(), id = await row.getAttribute('data-track-id');
+    if (info.project.name === 'mobile') {
+      await row.locator('.track-menu').click();
+      await expect(page.getByRole('menuitem')).toHaveText(['Play next', 'Add to queue', 'Add to a playlist', 'Go to the album']);
+      await page.getByRole('menuitem', { name: 'Go to the album' }).click();
+    } else await row.locator('a.wx-link').click();
+    await expect(page).toHaveURL(/#album\/\d+$/);
+    await expect(page.locator(`#detail-body .track-row[data-track-id="${id}"]`)).toBeInViewport();
+    await page.evaluate(t => { playerCommand('play', { track_ids: [t] }); }, Number(id));
+    await page.goBack();
+    await page.evaluate(() => openNowPlaying());
+    await page.locator('#npf-album a').click();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(page.locator(`#detail-body .track-row[data-track-id="${id}"]`)).toBeInViewport();
+    if (info.project.name !== 'mobile') return;
+    await page.locator(`#detail-body .track-row[data-track-id="${id}"] .track-dots`).click();
+    await expect(page.getByRole('menuitem', { name: 'Add to queue' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Go to the album' })).toHaveCount(0);
   });
 
   test('an episode is liked: from its three dots, while it plays, and all of them on the tab', async ({ page }) => {
@@ -8027,7 +8117,7 @@ test.describe('podcasts', () => {
     await openOne(page);
     await page.locator('.pod-line').nth(1).click();
     await page.goto('/#now');
-    const button = page.locator('#npf-bookmark'), flags = page.locator('.npf-flag'), pill = page.locator('#npf-marks-open'), dialog = page.locator('#bookmark-edit');
+    const button = page.locator('#npf-bookmark'), flags = page.locator('.npf-dot'), pill = page.locator('#npf-marks-open'), dialog = page.locator('#bookmark-edit');
     await expect(button).toBeVisible();
     await expect(pill).toBeHidden();
     await button.click();
@@ -8042,11 +8132,12 @@ test.describe('podcasts', () => {
     await page.evaluate(() => Bookmarks.read());
     await expect(flags).toHaveCount(3);
     await expect(pill).toHaveText('3');
-    // the flag's place is above the waveform
-    const box = await flags.nth(1).boundingBox(), wave = await page.locator('#npf-seek').boundingBox();
-    expect(box.width).toBe(48);
-    expect(box.y + box.height).toBeLessThanOrEqual(wave.y);
-    await flags.nth(1).click();
+    // a tap on a dot opens its bookmark, and the music stays where it is
+    const before = await page.locator('#npf-pos').textContent(), wave = await page.locator('#npf-seek').boundingBox(), dot = await flags.nth(1).boundingBox();
+    expect(dot.y).toBeGreaterThan(wave.y);
+    expect(dot.y + dot.height).toBeLessThan(wave.y + wave.height);
+    await page.mouse.click(dot.x + 4, dot.y + 4);
+    await expect(page.locator('#npf-pos')).toHaveText(before);
     await expect(dialog).toContainText(/Bookmark at 1:\d\d:\d\d/);
     await expect(dialog).toContainText('Anyone at home who opens your profile can read it.');
     await dialog.locator('textarea').fill('Long middle part with the two pianos');
@@ -8076,7 +8167,7 @@ test.describe('podcasts', () => {
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(flags).toHaveCount(3);
     await expect(flags.nth(1)).toHaveAttribute('data-color', 'blue');
-    await expect(flags.nth(1)).toHaveAttribute('title', /two pianos/);
+    await expect(flags.nth(1)).toHaveAttribute('aria-label', /two pianos/);
     await page.goto('/#podcast/1');
     await expect(page.locator('#podcast-body .pod-line').nth(1).locator('.pod-marks')).toHaveText('3');
     await expect(page.locator('.pod-marks')).toHaveCount(1);
@@ -8084,11 +8175,124 @@ test.describe('podcasts', () => {
     await expect(page.locator('.drawer-tab.active')).toBeVisible();  // the timeline again
   });
 
+  test('bookmarks on the timeline: a drag snaps to one and says what it is, two very close open a zoomed piece', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    await page.evaluate(async () => {
+      for (const [n, position, more] of [[1, 1360, {}], [2, 3485, { color: 'yellow', comment: 'The song from the harbour' }], [3, 5590, { color: 'blue' }], [4, 5702, { color: 'pink', comment: 'The second piano comes in' }]]) await apiPost('/api/podcasts/bookmark', { id: String(n).repeat(32), episode: playerState.track.id, position, ...more });
+      await Bookmarks.read();
+    });
+    const dots = page.locator('.npf-dot'), tip = page.locator('#npf-mark-tip'), at = page.locator('#npf-pos'), dialog = page.locator('#bookmark-edit');
+    await expect(dots).toHaveCount(4);
+    await page.waitForTimeout(400);
+    const place = async n => { const b = await dots.nth(n).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const [x, y] = await place(1), seeks = [];
+    page.on('request', r => { if (r.url().endsWith('/api/player/seek')) seeks.push(r.postDataJSON().position); });
+    // a mouse over a dot is told what it is; beside it, the time under the pointer
+    await page.mouse.move(x + 5, y);
+    await expect(tip).toContainText('The song from the harbour');
+    await page.mouse.move(x + 30, y);
+    await expect(tip).toBeHidden();
+    // dragged: caught, held, free again; then let go on it
+    await page.mouse.down();
+    await page.mouse.move(x + 14, y, { steps: 4 });
+    await expect(tip).toBeHidden();
+    await page.mouse.move(x + 6, y);
+    await expect(at).toHaveText('58:05');
+    await page.mouse.move(x - 11, y);
+    await expect(at).toHaveText('58:05');
+    await expect(dots.nth(1)).toHaveClass(/held/);
+    await page.mouse.move(x - 14, y);
+    await expect(at).not.toHaveText('58:05');
+    await page.mouse.move(x - 3, y);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveScreenshot('bookmark-snapped.png');
+    await page.mouse.up();
+    await expect.poll(() => seeks).toEqual([3485]);
+    await tip.click();  // it stays for a while: a tap on it opens the bookmark
+    await expect(dialog.locator('textarea')).toHaveValue('The song from the harbour');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    // two so close: one place, and the music waits for the choice
+    const [x3, y3] = await place(2), [x4] = await place(3), near = (x3 + x4) / 2;
+    expect(x4 - x3).toBeLessThan(16);
+    await page.mouse.move(near + 40, y3);
+    await page.mouse.down();
+    await page.mouse.move(near + 5, y3, { steps: 3 });
+    await page.mouse.up();
+    const choices = tip.locator('.mark-choice');
+    await expect(choices).toHaveText(['1:33:10', '1:35:02']);
+    const [one, two] = [await choices.nth(0).boundingBox(), await choices.nth(1).boundingBox()], bar = await page.locator('#npf-scrub').boundingBox();
+    expect(two.x - one.x).toBeGreaterThanOrEqual(48);
+    expect(one.x).toBeGreaterThanOrEqual(bar.x);
+    expect(two.x + two.width).toBeLessThanOrEqual(bar.x + bar.width);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveScreenshot('bookmarks-close.png');
+    await expect.poll(() => seeks).toEqual([3485]);
+    await page.keyboard.press('Escape');  // closes the piece, not the screen
+    await expect(tip).toBeHidden();
+    await expect(page.locator('#np-full')).toBeVisible();
+    await page.mouse.click(near, y3);
+    await expect(choices).toHaveCount(2);
+    await page.mouse.click(x, y3 + 6);  // a tap elsewhere on the timeline: closed, and the bookmark there opens
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await page.mouse.click(near, y3);
+    await page.mouse.click(x + 60, y3);  // closed, the music stays
+    await expect(tip).toBeHidden();
+    await expect.poll(() => seeks).toEqual([3485]);
+    await page.mouse.click(near, y3);
+    await choices.nth(1).click();
+    await expect(tip).toContainText('The second piano comes in');
+    await expect.poll(() => seeks).toEqual([3485, 5702]);
+    await expect(tip).toBeHidden({ timeout: 4000 });
+    // beside a dot nothing snaps: exactly there
+    await page.mouse.click(x + 12, y);
+    await expect.poll(() => seeks.length).toBe(3);
+    expect(Math.abs(seeks[2] - 3485)).toBeGreaterThan(60);
+    // a second finger beside the box, and the box gone while the first one holds a group: the music stays
+    await page.mouse.move(near + 40, y3);
+    await page.mouse.down();
+    await page.mouse.move(near, y3, { steps: 3 });
+    await expect(choices).toHaveCount(2);
+    await page.evaluate(() => document.getElementById('npf-pos').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: false, pointerId: 99 })));
+    await page.mouse.up();
+    await expect(choices).toHaveCount(2);
+    expect(seeks).toHaveLength(3);
+    // on its side there is no room above: the box is seen all the same
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(tip).toBeHidden();
+    await page.waitForTimeout(500);
+    const [a1, b1] = await place(2);
+    await page.mouse.click(a1, b1);
+    await expect(choices).toHaveCount(2);
+    const seen = await tip.boundingBox();
+    expect(seen.y).toBeGreaterThanOrEqual(0);
+    expect(seen.y + seen.height).toBeLessThanOrEqual(390);
+    expect(await choices.nth(0).evaluate(e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })).toBe(true);
+    await page.goBack();
+    await expect(page.locator('#np-full')).toBeHidden();
+    await expect(tip).toBeEmpty();
+    await page.goto('/#now');
+    await page.setViewportSize(size);
+    await expect(dots.nth(1)).toBeVisible();
+    // from the keyboard
+    await page.locator('#npf-seek').focus();
+    await page.keyboard.press('PageUp');
+    await expect(page.locator('#npf-mark-say')).toHaveText('Bookmark at 1:33:10, Blue');
+    await page.keyboard.press('PageDown');
+    await expect(page.locator('#npf-mark-say')).toHaveText('Bookmark at 58:05, Yellow, The song from the harbour');
+  });
+
   test('bookmarks on a slow line: nothing goes to the next person, and no list from before', async ({ page }) => {
     await openOne(page);
     await page.locator('.pod-line').nth(1).click();
     await page.goto('/#now');
-    const flags = page.locator('.npf-flag'), sent = [];
+    const flags = page.locator('.npf-dot'), sent = [];
     const tap = position => page.evaluate(p => { window._expected = () => p; Bookmarks.add(); }, position);
     const slow = ms => page.route('**/api/podcasts/bookmark', async r => { sent.push(r.request().postDataJSON()); await new Promise(done => setTimeout(done, ms)); await r.fallback(); });
     await expect(page.locator('#npf-bookmark')).toBeVisible();
@@ -8111,6 +8315,7 @@ test.describe('podcasts', () => {
     await tap(6000);
     await page.waitForTimeout(100);
     await page.evaluate(() => Podcasts.again());
+    expect(await page.locator('#npf-mark-tip').innerHTML()).toBe('');  // nor does what the box said stay
     await page.waitForTimeout(1800);
     expect(sent.map(b => b.position)).toEqual([5000]);
   });
@@ -8121,12 +8326,12 @@ test.describe('podcasts', () => {
     await page.goto('/#now');
     await expect(page.locator('#npf-bookmark')).toBeVisible();
     await page.evaluate(async () => { for (const [n, position] of [[1, 1360], [2, 3485], [3, 7471]]) await apiPost('/api/podcasts/bookmark', { id: String(n).repeat(32), episode: playerState.track.id, position }); await Bookmarks.read(); });
-    const flags = page.locator('.npf-flag');
-    await expect(page.locator('.npf-flag[tabindex="0"]')).toHaveCount(1);
+    const flags = page.locator('.npf-dot');
+    await expect(page.locator('.npf-dot[tabindex="0"]')).toHaveCount(1);
     await flags.first().focus();
     await page.keyboard.press('ArrowRight');
     await expect(flags.nth(1)).toBeFocused();
-    await expect(page.locator('.npf-flag[tabindex="0"]')).toHaveCount(1);
+    await expect(page.locator('.npf-dot[tabindex="0"]')).toHaveCount(1);
     await page.keyboard.press('Enter');
     await expect(page.locator('#bookmark-edit')).toContainText('Bookmark at 58:05');
   });

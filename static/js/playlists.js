@@ -304,7 +304,7 @@ const Playlists = (() => {
     const art = i.art_hash ? `<img src="/art/${esc(i.art_hash)}-300.jpg" alt="" loading="lazy" class="w-10 h-10 rounded object-cover">`
       : `<span class="w-10 h-10 rounded bg-surface flex items-center justify-center"><i class="bi ${episode ? 'bi-mic' : 'bi-vinyl'} text-outline-v"></i></span>`;
     const sub = episode ? (gone ? (i.why === 'gone' ? 'Its podcast no longer has it' : Podcasts.off() ? 'Podcasts are turned off' : 'You no longer follow its podcast') : [Podcasts.link(i, true), goesOn && esc(Podcasts.leftText(i))].filter(Boolean).join(' · '))
-      : gone ? 'Its file is gone' : [i.artist && artistLink(i.artist), esc(i.album)].filter(Boolean).join(' · ');
+      : gone ? 'Its file is gone' : [i.artist && artistLink(i.artist), albumLink(i, true)].filter(Boolean).join(' · ');
     return `
       <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="Play from here"`}>
         <button class="pl-handle" title="Move" aria-label="Move ${esc(title)}: arrow keys, up or down"><i class="bi bi-grip-vertical"></i></button>
@@ -739,12 +739,13 @@ const Playlists = (() => {
 
   /** The whole title is at its top: a line shows two lines of it at most, and some are a tracklist. */
   function trackMenu(el, id) {
-    const title = el.closest('[data-track-id]')?.querySelector('[data-act="row"]')?.textContent;
+    const row = el.closest('[data-track-id]'), title = row?.querySelector('[data-act="row"]')?.textContent, album = Number(row?.dataset.album);
     PopMenu.toggle(el, `track:${id}`, () => [
       ...(title ? [{ head: title, says: el.dataset.says }] : []),
       { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueTracks([id], 'next') },
       { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueTracks([id], 'end') },
       ...forAdding(() => addTrack(id, el)),
+      ...(album ? [{ name: 'Go to the album', icon: 'bi-vinyl', run: () => showAlbum(album, id) }] : []),  // not on the album's own page
     ]);
   }
 

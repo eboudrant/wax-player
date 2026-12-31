@@ -1,0 +1,20 @@
+{
+ "about": [
+  "10 seconds back and forward in an episode: quick taps add up into one jump, sent half a second after the last tap.",
+  "at: where the music is, duration: how long it is (0: not known), taps: 1 forward, -1 back -> sums: the sum after each tap, to: where the jump of the last one leads. A sum of 0 is not sent.",
+  "At the beginning and a second before the end it stops: a tap that would lead no further is not counted, so the first one back from there counts at once.",
+  "The number stands in the button of the sum's direction, the other says 10. While music plays, `at` moves on between the taps."
+ ],
+ "cases": [
+  {"what": "one tap", "at": 100, "duration": 3000, "taps": [1], "sums": [10], "to": 110},
+  {"what": "three quick ones", "at": 100, "duration": 3000, "taps": [1, 1, 1], "sums": [10, 20, 30], "to": 130},
+  {"what": "the other button takes away", "at": 100, "duration": 3000, "taps": [1, 1, 1, -1], "sums": [10, 20, 30, 20], "to": 120},
+  {"what": "back to nothing", "at": 100, "duration": 3000, "taps": [1, -1], "sums": [10, 0], "to": 100},
+  {"what": "over to the other side", "at": 100, "duration": 3000, "taps": [1, -1, -1], "sums": [10, 0, -10], "to": 90},
+  {"what": "at the beginning it stops", "at": 15, "duration": 3000, "taps": [-1, -1, -1, 1], "sums": [-10, -20, -20, -10], "to": 5},
+  {"what": "at the very beginning nothing is counted", "at": 0, "duration": 3000, "taps": [-1, -1], "sums": [0, 0], "to": 0},
+  {"what": "a second before the end it stops", "at": 2985, "duration": 3000, "taps": [1, 1, 1, -1], "sums": [10, 20, 20, 10], "to": 2995},
+  {"what": "past that it does not go back", "at": 2999.5, "duration": 3000, "taps": [1], "sums": [0], "to": 2999.5},
+  {"what": "no length known", "at": 100, "duration": 0, "taps": [1, 1], "sums": [10, 20], "to": 120}
+ ]
+}
