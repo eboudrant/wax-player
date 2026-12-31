@@ -54,6 +54,7 @@ test('a guest of a jam comes in with the code, which leaves the address', async 
   await page.getByRole('button', { name: 'Join' }).click();
   await expect(page.locator('#join-says')).toHaveText('A name has 1 to 20 letters.');
   await page.getByLabel('Your name').fill('Lea');
+  await expect(page.getByLabel('Your name'), 'one ring, not two').toHaveCSS('outline-width', '1px');
   await page.keyboard.press('Enter');
   await expect(page.locator('#jam h1')).toHaveText("Sam's jam");
   await expect(page.locator('#now')).toContainText('Velda Marrow\u00a0· plays now');
