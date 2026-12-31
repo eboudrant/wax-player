@@ -175,7 +175,7 @@ jobs:
         run: |
           shopt -s nullglob
           exit_code=0
-          for f in static/js/*.js static/wax-design/*.js demo/*.js tools/*.js; do
+          for f in static/js/*.js static/guest/*.js static/wax-design/*.js demo/*.js tools/*.js; do
             if ! node --check "$f" 2>&1; then
               echo "Syntax error in $f"
               exit_code=1
@@ -191,14 +191,14 @@ jobs:
           [ -d static/js ] || { echo "No JS yet"; exit 0; }
           exit_code=0
           # console.log left in production code (console.warn/error allowed)
-          if grep -rn "console\.log" static/js/ --include="*.js" | grep -v "// debug"; then
+          if grep -rn "console\.log" static/js/ static/guest/ --include="*.js" | grep -v "// debug"; then
             echo "console.log found in JS files (consider removing)"
           fi
-          if grep -rn "TODO\|FIXME\|HACK\|XXX" static/js/ --include="*.js"; then
+          if grep -rn "TODO\|FIXME\|HACK\|XXX" static/js/ static/guest/ --include="*.js"; then
             echo "Found TODO/FIXME markers in JS files"
           fi
           # eval() is a security risk
-          if grep -rn "\beval(" static/js/ --include="*.js"; then
+          if grep -rn "\beval(" static/js/ static/guest/ --include="*.js"; then
             echo "eval() found in JS files: security risk"
             exit_code=1
           fi

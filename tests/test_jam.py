@@ -148,7 +148,9 @@ class JamTest(Jams):
         self.assertEqual((sorted(colors[:8]), set(colors[8:]) <= set(colors)), (sorted(profiles.COLORS), True))
         jam.send_away(10)
         jam.new_code()
-        jam.join(self.code(), "Another")
+        self.refuses("later", jam.join, self.code(), "Another")
+        with mock.patch.object(jam._jam.comes, "at", jam._jam.comes.at - 3.1):  # a moment later
+            jam.join(self.code(), "Another")
         self.assertEqual(len(jam.state()["guests"]), jam.MOST_GUESTS)
         self.refuses("full", jam.join, self.code(), "One more")
         self.assertEqual([g["name"] for g in jam.state()["guests"]][:2], ["Lea C", "G0"])
@@ -191,9 +193,9 @@ class JamTest(Jams):
             (jam.rename, ("Kim",)),
             (jam.let_skip, (True,)),
             (jam.send_away, (n,)),
-            (jam.join, ("x", "y")),
         ):
             self.refuses("none", asked, *args)
+        self.refuses("code", jam.join, "x", "y")  # a stranger hears no more than for a wrong one
         jam.end()
         jam.start(self.pl, "Kim")
         self.assertIsNone(jam.guest(secret))

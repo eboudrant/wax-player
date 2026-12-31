@@ -557,6 +557,15 @@ def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False
     return _liked(rows)
 
 
+def some_tracks(n: int, but: set[int] = frozenset()) -> list[dict]:
+    """Tracks by chance, none of `but`."""
+    return query(
+        f"SELECT t.id, t.title, {ARTIST} AS artist, a.art_hash FROM tracks t JOIN albums a ON a.id = t.album_id"  # nosec B608 - constants
+        " WHERE t.id IN (SELECT id FROM tracks WHERE title != '' AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY random() LIMIT ?)",
+        (json.dumps(list(but)), n),
+    )
+
+
 # Sort orders for the track list: column expression, then ties broken by album and track order
 TRACK_SORTS = {
     "title": "name_order(t.title)",  # NULL for tracks without the tag, which come last, either way

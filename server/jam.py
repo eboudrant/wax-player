@@ -18,13 +18,15 @@ Whoever is at home starts it, for the device that plays. It has a code to scan, 
 
 from __future__ import annotations
 
+import collections
 import hashlib
 import hmac
+import math
 import secrets
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from server import browser, player, profiles, renderers, signin, turns
 
@@ -38,6 +40,10 @@ MOST_WAITING = 10  # songs of one guest
 LONGEST_NAME = 20
 MOST_MARKS = 2  # on one letter: more of them would stand over the lines around it
 COLORS = ("straw", "sky", "rose", "leaf", "lilac", "coral", "mint", "sand")  # of the guests, as profiles.COLORS; the host has none of them
+MOST_WORDS = 5000
+MOST_SEARCHES, MOST_OF_ONE, MOST_ADDS = 6, 3, 2  # a second: searches of all guests, of one, and songs that one adds or takes back
+MOST_CHANGES = 4  # a second, by all guests: each may tell the device which song is next
+NEW_GUESTS = 1 / 3  # a second, after the first MOST_GUESTS: whoever leaves and comes again has new limits of their own
 LOOK = 5.0  # seconds between two looks
 LOST = 60  # seconds that a queue may take to another device
 BLANK = "\u115f\u1160\u2800\u3164\uffa0"  # letters and signs that show nothing
@@ -55,6 +61,13 @@ WORDS = {
     "full": ("This jam has as many guests as it can take.", 409),
     "guest": ("This guest is not in the jam.", 404),
     "asked": ("This cannot be asked of a jam.", 400),
+    "out": ("You are not in a jam here.", 401),
+    "away": ("You are no longer in this jam.", 401),
+    "later": ("That was quick. Wait a moment.", 429),
+    "many": (f"{MOST_WAITING} of your songs are waiting. One of them has to play first.", 409),
+    "song": ("This song cannot be added now.", 409),
+    "item": ("This song does not wait any more.", 409),
+    "skip": ("This song cannot be skipped now.", 409),
 }
 
 
@@ -65,6 +78,54 @@ class Refused(Exception):
         self.why = why
 
 
+class Rate:
+    """So many a second, and as many at once, or `burst`."""
+
+    def __init__(self, most: float, burst: float = 0):
+        self.most, self.burst, self.at = most, float(burst or most), time.monotonic()
+        self.left, self._lock = self.burst, threading.Lock()
+
+    def one_more(self) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            self.left, self.at = min(self.burst, self.left + (now - self.at) * self.most), now
+            if self.left < 1:
+                return False
+            self.left -= 1
+            return True
+
+
+class Words:
+    """A random word for each song and each cover that a guest was shown: with our own numbers somebody could go through the whole library. So many
+    of them, the oldest go first; what waits in the queue is `kept`."""
+
+    def __init__(self):
+        self._of: collections.OrderedDict[str, tuple[str, int | str]] = collections.OrderedDict()
+        self._word: dict[tuple[str, int | str], str] = {}
+        self._kept: set[str] = set()
+        self._lock = threading.Lock()
+
+    def word(self, kind: str, what: int | str) -> str:
+        with self._lock:
+            word = self._word.get((kind, what))
+            if word is None:
+                word = self._word[kind, what] = secrets.token_urlsafe(12)
+                self._of[word] = (kind, what)
+                while len(self._of) > MOST_WORDS and (old := next((w for w in self._of if w not in self._kept and w != word), None)):
+                    del self._word[self._of.pop(old)]
+            self._of.move_to_end(word)
+            return word
+
+    def keep(self, words: set[str]) -> None:
+        with self._lock:
+            self._kept = words
+
+    def of(self, kind: str, word) -> int | str | None:
+        with self._lock:
+            known = self._of.get(word) if isinstance(word, str) else None
+            return known[1] if known and known[0] == kind else None
+
+
 @dataclass
 class Guest:
     number: int
@@ -72,6 +133,10 @@ class Guest:
     mark: str  # the hash of their pass
     color: str = COLORS[0]
     added: int = 0
+    searches: Rate = field(default_factory=lambda: Rate(MOST_OF_ONE))
+    some: tuple[float, list] | None = None  # songs by chance, and when they were drawn (guests.py)
+    once: str = ""  # the hash of the word that their page made up to join
+    adds: Rate = field(default_factory=lambda: Rate(MOST_ADDS))
 
 
 @dataclass
@@ -86,6 +151,14 @@ class Jam:
     code: str = ""
     code_ends: float = 0.0
     may_skip: bool = False
+    sent_away: set[str] = field(default_factory=set)  # hashes of their passes, to tell them so and nobody else
+    words: Words = field(default_factory=lambda: Words())  # what guests are told in place of our own numbers
+    view: tuple[float, int, dict, set[int]] | None = None  # when it was made, after how many `changes`, what plays and waits, which songs (guests.py)
+    changes: int = 0  # by guests: the view from before one is old, and shown only while there is no other
+    skipped: float = -math.inf  # when a guest last skipped
+    searches: Rate = field(default_factory=lambda: Rate(MOST_SEARCHES))  # of all of them together
+    adds: Rate = field(default_factory=lambda: Rate(MOST_CHANGES))  # of all of them, as `take`
+    comes: Rate = field(default_factory=lambda: Rate(NEW_GUESTS, MOST_GUESTS))  # new guests
 
 
 _lock = threading.RLock()  # the jam itself. The player is never asked with it held: it may be busy with its device for seconds
@@ -338,11 +411,13 @@ def send_away(number: int) -> dict:
     with _changing:
         with _lock:
             j = _the_one()
-            if j.guests.pop(number, None) is None:
+            if (g := j.guests.pop(number, None)) is None:
                 raise Refused("guest")
+            j.sent_away.add(g.mark)
             j.code = ""
         for pl in _players(j):
             pl.leaves(number)
+        j.changes += 1
     return state()
 
 
@@ -379,7 +454,7 @@ def state() -> dict:
         }
 
 
-# ── who comes in: asked by nobody yet ──
+# ── who comes in (server/guests.py) ──
 
 
 def _is_code(j: Jam, code) -> bool:
@@ -397,25 +472,40 @@ def _whose(j: Jam, secret) -> Guest | None:
     return found
 
 
-def join(code, name, secret="") -> tuple[str, int]:
-    """The pass and the number of somebody who comes in. With a pass that is good (`secret`) it is the same guest, under this name from now on."""
+def comes_in(code, secret="") -> Jam:
+    """The jam that this code or this pass is for. A stranger hears the same for a wrong code, an old one, and when there is no jam."""
+    with _lock:
+        j = _jam if runs() else None
+        if j is None or not (_whose(j, secret) or _is_code(j, code)):
+            raise Refused("code")
+        return j
+
+
+def join(code, name, secret="", once="") -> tuple[str, int]:
+    """The pass and the number of somebody who comes in. With a pass that is good (`secret`) it is the same guest, under this name from now on.
+    `once`: a word that their page made up. When the answer got lost and it asks again with the same, no second guest comes in: a new pass."""
     global _numbers
     name = clean_name(name)
+    once = _hash(once) if isinstance(once, str) and 20 <= len(once) <= 100 and once.isascii() else ""
+    comes_in(code, secret)  # a stranger with a wrong one does not wait behind the host, who may wait for a device
     with _changing:
         with _lock:
-            j = _the_one()
+            j = comes_in(code, secret)
             if g := _whose(j, secret):
                 g.name, number = name, g.number
+            elif once and (g := next((g for g in j.guests.values() if g.once and hmac.compare_digest(g.once, once)), None)):
+                secret = secrets.token_urlsafe(32)
+                g.name, g.mark, number = name, _hash(secret), g.number
             else:
-                if not _is_code(j, code):
-                    raise Refused("code")
                 if len(j.guests) >= MOST_GUESTS:
                     raise Refused("full")
+                if not j.comes.one_more():
+                    raise Refused("later")
                 _numbers += 1
                 number, secret = _numbers, secrets.token_urlsafe(32)
                 taken = {g.color for g in j.guests.values()}
                 color = next((c for c in COLORS if c not in taken), COLORS[number % len(COLORS)])
-                j.guests[number] = Guest(number, name, _hash(secret), color)
+                j.guests[number] = Guest(number, name, _hash(secret), color, once=once)
         for pl in _players(j):
             pl.joins(number)
     return secret, number
@@ -425,3 +515,52 @@ def guest(secret) -> Guest | None:
     """Who has this pass, None: nobody of this jam."""
     with _lock:
         return _whose(_jam, secret) if runs() else None
+
+
+def why_out(secret: str) -> str:
+    """For somebody whose pass is worth nothing: "away" for whoever was sent away from the jam that runs. Anybody else hears "out", whatever there is."""
+    with _lock:
+        return "away" if secret and runs() and _hash(secret) in _jam.sent_away else "out"
+
+
+def of(g: Guest) -> tuple[Jam, player.Player | None]:
+    """Their jam and its player, None while its queue is on the way to another device."""
+    with _lock:
+        if not runs() or _jam.guests.get(g.number) is not g:
+            raise Refused("out")
+        j = _jam
+    return j, next(iter(_players(j)), None)
+
+
+def people(j: Jam) -> list[Guest]:
+    with _lock:
+        return list(j.guests.values())
+
+
+def one_skips(j: Jam, each: float) -> tuple[float, float] | None:
+    """A guest skips, if the host allows it and the last one was a while ago: when that was and now, for `none_skipped`, else None."""
+    with _lock:
+        now = time.monotonic()
+        if not j.may_skip or now - j.skipped < each:
+            return None
+        before, j.skipped = j.skipped, now
+        return before, now
+
+
+def none_skipped(j: Jam, times: tuple[float, float]) -> None:
+    """Nothing came of it: the next one need not wait for it."""
+    with _lock:
+        if j.skipped == times[1]:
+            j.skipped = times[0]
+
+
+def goes(g: Guest) -> None:
+    """A guest who has enough. Their waiting songs go too; the code stays."""
+    with _changing:
+        with _lock:
+            j = _jam
+            if j is None or j.guests.pop(g.number, None) is None:
+                return
+        for pl in _players(j):
+            pl.leaves(g.number)
+        j.changes += 1

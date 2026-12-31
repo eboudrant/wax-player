@@ -10,7 +10,9 @@ through is known for sure.
 One check comes before everything else (`parse_request`): before a route is looked for, and whatever the method. What it does not name it
 refuses, so a function that is added to wax-player later is closed here until somebody writes it down:
 - OPEN: what answers without a sign-in, also the question of a device that asks to be let in (server/letin.py);
-- INSIDE: what answers whoever is signed in.
+- INSIDE: what answers whoever is signed in;
+- GUEST: what answers a guest of a jam (server/guests.py), while there can be one, and GUESTS_PAGE what is there before they are in. Under /jam only
+  their pass is looked at, and nowhere else is it: it opens nothing of INSIDE, and a sign-in or a device's key is nothing there.
 While this port is wanted, port 8780 refuses what shows that it comes from outside (server/access.py own_door, Handler._safely).
 """
 
@@ -39,8 +41,10 @@ from server import (
     browser,
     capabilities,
     config,
+    guests,
     hello,
     invitation,
+    jam,
     letin,
     outsidecheck,
     outward,
@@ -80,6 +84,20 @@ INSIDE: tuple[tuple[str, re.Pattern], ...] = (
     ("POST", re.compile(r"/api/podcasts/(?:\d{1,15}/(?:remove|restore)|episodes/\d{1,15}|bookmark)")),
 )
 
+GUESTS_PAGE: tuple[tuple[str, re.Pattern], ...] = (  # the same whether a jam runs or not
+    ("GET", re.compile(r"/jam|/jam/(?:page\.js|page\.css|font/(?:michroma|barlow-(?:400|600|700))\.woff2)")),
+    ("POST", re.compile(r"/jam/(?:look|join)")),
+)
+GUEST: tuple[tuple[str, re.Pattern], ...] = (
+    ("GET", re.compile(r"/jam/(?:now|some|search|cover/[\w-]{16})")),
+    ("POST", re.compile(r"/jam/(?:add|take|skip|leave)")),
+)
+FONTS = {
+    "michroma": "michroma-v21-400-latin",
+    "barlow-400": "barlow-v13-400-latin",
+    "barlow-600": "barlow-v13-600-latin",
+    "barlow-700": "barlow-v13-700-latin",
+}
 # what a visitor may say here in a header of ours. Not who listens, that they are an admin, or that they are another server of the house
 THEIRS = ("x-wax-client", "x-wax-zone")
 KEY = "X-Wax-Key"  # of a device that came in with an invitation (server/invitation.py). Never answered with another address to go to
@@ -87,6 +105,7 @@ KEY = "X-Wax-Key"  # of a device that came in with an invitation (server/invitat
 # __Host-: the browser takes such a cookie only over https, from this very name, and no other name of the same domain can set it
 START, SESSION, KNOWN, REFUSED = "__Host-wax_start", "__Host-wax_session", "__Host-wax_known", "__Host-wax_refused"
 ASKED, ASKER = "__Host-wax_asked", "__Host-wax_asker"  # a device that asks to be let in, and who signed in to answer that (server/letin.py)
+PASS = "__Host-wax_jam"  # of a guest
 FOR_DEVICE = "device."  # before the question and the secret in START: this sign-in is for that one alone
 KNOWN_DAYS = 400  # as long as a browser keeps a cookie
 # A browser that was here goes to this name by https only, also when somebody types it without: from the first visit on, nobody on the way can answer in
@@ -131,6 +150,13 @@ QUESTION_MAY = PAGE_MAY.replace("form-action 'none'", f"form-action 'self' {leti
 # no-transform forbids that and any other change; <!--email_off--> round an address is Cloudflare's own word for it
 AS_IT_IS = "no-store, no-transform"
 NOBODY = {"pin": True, "device": False, "may": False}  # there is nothing for an admin here
+GUESTS_COLORS = ("surface", "surface-top", "on-primary", "on-person", *(f"person-{c}" for c in jam.COLORS))
+JAM_FILES = {"/jam": ("page.html", "text/html"), "/jam/page.js": ("page.js", "text/javascript"), "/jam/page.css": ("page.css", "text/css")}
+# its own script by the whole address: no other file of ours runs there, as whoever is signed in on that phone has the same origin
+JAM_MAY = (
+    "default-src 'none'; script-src {script}; style-src {style}; img-src 'self'; font-src 'self'; connect-src 'self';"
+    " base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 LOOK_AGAIN = 2.0  # seconds: somebody who is removed hears music no longer than this and what their browser has already
 
 REST = 1.0  # seconds for what a stranger sends along with a request that is refused
@@ -146,9 +172,13 @@ HEAVY = re.compile(
     r"/api/(?:albums(?:/\d+)?|tracks|catalog|search|tags|labels|liked/tracks|history|stats(?:/\w+)?|player/queue|playlists(?:/[\w-]+)?|podcasts(?:/.+)?)"
 )  # what is read; a change of a playlist: _playlists_post
 HEAVY_WAIT = 20.0  # seconds for such a turn
+GUESTS = "guests of the jam"  # one person, all of them, in every count here. No address has a space
 BUSY = "too much at once: wait a moment"
 DRAWN = re.compile(r"/api/tracks/\d+/(?:waveform|meters)")
 MOST_DRAWN = 8  # of those, for one person: they are made one at a time for all of outside
+MOST_GUESTS = 20  # answers at once for all guests together, so the house always has room
+MOST_GUESTS_HEAVY = 2  # of those that search
+MOST_FROM_GUEST = 1024  # bytes
 MOST_LISTENING = 6  # of those that say what plays (/api/events)
 
 _server: DoorServer | None = None
@@ -189,6 +219,7 @@ class _Lines:
 
 
 _strangers = _Lines("requests of people who are not signed in")
+_guests = _Lines("requests of guests")
 _errors = _Lines("errors")
 _joining = access.Share(4)  # devices that come with an invitation, at once
 
@@ -197,7 +228,7 @@ def _plain(text: str) -> str:
     return re.sub(r"[^\x21-\x7e]", "", text)
 
 
-def _colors() -> str:
+def _colors(also: tuple[str, ...] = ()) -> str:
     """The colours of the sign-in page, and nothing else of the design (its names and comments would say whose page this is): Black hifi, and Silver
     hifi where the system is set to light."""
     design = config.STATIC_DIR / "wax-design"
@@ -206,7 +237,7 @@ def _colors() -> str:
         said = dict(re.findall(r"(--wx-[\w-]+):\s*([^;]+);", (design / "tokens.css").read_text(encoding="utf-8")))
         said |= re.findall(r"(--wx-[\w-]+):\s*([^;]+);", (design / "themes" / f"{theme}.css").read_text(encoding="utf-8").partition("}")[0])
         out = []
-        for role in ("bg", "surface-high", "on-surface", "on-surface-v", "outline", "primary"):
+        for role in ("bg", "surface-high", "on-surface", "on-surface-v", "outline", "primary", *also):
             value = said[f"--wx-{role}"]
             while value.startswith("var("):
                 value = said[value[4:-1]]
@@ -269,6 +300,7 @@ class DoorServer(Server):
 
     def __init__(self, *args, **kw):
         self._lock = threading.Lock()
+        self._guests: set = set()  # connections of a jam's guests: they end as a stranger's, but take no stranger's place
         self._open: dict = {}  # connection -> until when a stranger's may stay; None: somebody's
         self.most = room()
         self.each = min(MOST_EACH, self.most // 2)  # nobody fills it for all the others
@@ -276,7 +308,7 @@ class DoorServer(Server):
 
     def process_request(self, request, client_address):
         with self._lock:
-            strangers = sum(until is not None for until in self._open.values())
+            strangers = sum(until is not None and r not in self._guests for r, until in self._open.items())
             full = len(self._open) >= self.most or strangers >= min(MOST_COMING, self.most // 2)
             if not full:
                 self._open[request] = time.monotonic() + COMING
@@ -289,9 +321,15 @@ class DoorServer(Server):
             if request in self._open:
                 self._open[request] = None
 
+    def guest(self, request) -> None:
+        with self._lock:
+            if request in self._open:
+                self._guests.add(request)
+
     def shutdown_request(self, request):
         with self._lock:
             self._open.pop(request, None)
+            self._guests.discard(request)
         super().shutdown_request(request)
 
     def handle_error(self, request, client_address):
@@ -339,7 +377,10 @@ class _WhileSignedIn:
 class DoorHandler(Handler):
     at_door = True
     _who: dict | None = None
+    _guest: jam.Guest | None = None  # of a jam, looked at under /jam only. Never _who: much here takes that for somebody signed in
     _device = False  # it said who it is with a key of its own, not with a cookie
+    _under_jam = False  # this request is a guest's, or of somebody who wants to be one
+    _pass = ""
     _renew = ""  # the session's key, when its cookie gets new days with this answer
     _reads = False  # it holds one of the turns of _reading
     _counted = ""  # the person this answer is counted for
@@ -365,7 +406,11 @@ class DoorHandler(Handler):
         self.headers["X-Forwarded-For"] = "outside"  # wherever it is asked, this is not home, also when a proxy says nothing
         try:
             self._cookies = {name: admins.cookie_of(self.headers, name) for name in (START, SESSION, KNOWN, REFUSED, ASKED, ASKER)}
+            jams = self._is_jams(self.path_only()) and jam.ready()
+            secret = admins.cookie_of(self.headers, PASS) if jams else ""
             del self.headers["Cookie"]  # an admin's, for one: worth nothing here
+            if jams:
+                return self._for_guests(secret)
             if key is None or self.path_only() == "/auth/join":  # there a device is a stranger still, whatever it sends along
                 self._who = signin.by_key(self._cookies[SESSION])
             elif not self._known_device(key):
@@ -399,6 +444,124 @@ class DoorHandler(Handler):
         except (OSError, ValueError):  # they left, or an address that is none
             pass
         return False
+
+    @staticmethod
+    def _is_jams(path: str) -> bool:
+        return path == "/jam" or path.startswith("/jam/")
+
+    def _for_guests(self, secret: str) -> bool:
+        """`parse_request` for what is under /jam. Nobody is signed in here, whatever else they sent along."""
+        method, path = "GET" if self.command == "HEAD" else self.command, self.path_only()
+        self._cookies = dict.fromkeys(self._cookies, "")
+        self._under_jam, self._pass, self._guest = True, secret, jam.guest(secret)
+        if not self._from_this_page():
+            self._take_body()
+            self.send_json({"error": "this did not come from Wax Player's own page"}, 403)
+        elif self._guest is None:
+            if _named(GUESTS_PAGE, method, path):
+                return True
+            self._take_body()
+            self._not_so(jam.Refused(jam.why_out(secret)))
+        elif not _answers.enter(GUESTS, MOST_GUESTS):
+            self._take_body()
+            self._later()
+        else:
+            self._counted = GUESTS
+            if isinstance(self.server, DoorServer):
+                self.server.guest(self.connection)
+            if _named(GUESTS_PAGE, method, path) or _named(GUEST, method, path):
+                return True
+            self._take_body()
+            self._not_so(jam.Refused("asked"))
+        return False
+
+    def _not_so(self, e: jam.Refused) -> None:
+        self.send_json({"error": e.words, "why": e.why}, e.status)
+
+    def _jam(self):
+        """What a guest asks, and who wants to be one. What goes wrong is told in our words, never in an error's own."""
+        try:
+            self._jams_answer(self.path_only())
+        except jam.Refused as e:
+            self._not_so(e)
+        except OSError:
+            pass  # they left
+        except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
+            if _errors.one_more():
+                print(f"  outside: an error, {_what(e)}")
+            if not self._began:
+                with contextlib.suppress(OSError):
+                    self.send_json({"error": "That did not work."}, 500)
+
+    def _jams_answer(self, p: str):
+        if self.command == "POST":
+            return self._from_guest(p, self._small_json())
+        if p in JAM_FILES:
+            return self._jams_file(p)
+        if p.startswith("/jam/font/"):
+            name = FONTS[p.removeprefix("/jam/font/").removesuffix(".woff2")]
+            return self.send_file(config.STATIC_DIR / "vendor" / "fonts" / f"{name}.woff2", cache="public, max-age=604800")
+        if p == "/jam/now":
+            return self.send_json(guests.now(self._guest))
+        if p in ("/jam/search", "/jam/some"):
+            j = guests.may_search(self._guest)
+            but = guests.named(j, self._guest) if p == "/jam/some" else set()  # it may wait for the player, so not in a turn
+            with profiles.use(""):
+                return self._in_turn(lambda: self.send_json(guests.some(j, self._guest, but) if p == "/jam/some" else guests.search(j, self._query("q"))))
+        f = guests.cover(self._guest, p.removeprefix("/jam/cover/"))
+        return self.send_file(f, cache="private, max-age=21600") if f else self._not_so(jam.Refused("song"))
+
+    def _small_json(self) -> dict:
+        size = self.headers.get("Content-Length") or ""
+        if not re.fullmatch(r"[1-9]\d{0,3}", size) or int(size) > MOST_FROM_GUEST or self.headers.get_content_type() != "application/json":
+            self._take_body()
+            raise jam.Refused("asked")
+        try:
+            body = json.loads(self.rfile.read(int(size)))
+        except (ValueError, RecursionError):
+            body = None
+        if not isinstance(body, dict):
+            raise jam.Refused("asked")
+        return body
+
+    def _from_guest(self, p: str, body: dict):
+        if p in ("/jam/look", "/jam/join"):
+            if not _joining.enter():
+                raise jam.Refused("later")
+            try:
+                if p == "/jam/look":
+                    return self.send_json(guests.look(body.get("code")))
+                secret, _number = jam.join(body.get("code"), body.get("name"), self._pass, body.get("once"))
+            finally:
+                _joining.leave()
+            if self._guest is None and _guests.one_more():
+                print("  outside: somebody joined the jam")
+            return self.send_json({"ok": True}, headers={"Set-Cookie": self._cookie(PASS, secret, jam.LASTS)})
+        if p == "/jam/leave":
+            jam.goes(self._guest)
+            return self.send_json({"ok": True}, headers={"Set-Cookie": self._cookie(PASS, "", 0)})
+        if p == "/jam/add":
+            return self.send_json(guests.add(self._guest, body.get("song")))
+        return self.send_json((guests.take if p == "/jam/take" else guests.skip)(self._guest, body.get("item")))
+
+    def _jams_file(self, p: str):
+        name, ctype = JAM_FILES[p]
+        text = (config.STATIC_DIR / "guest" / name).read_text(encoding="utf-8")
+        body = text.replace("/*colors*/", _colors(also=GUESTS_COLORS)).encode() if p == "/jam/page.css" else text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+        if p == "/jam":
+            home = self._home() or "'self'"
+            whole = home + "/jam/page" if self._home() else home
+            script, style = (f"{whole}.js", f"{whole}.css") if self._home() else (home, home)
+            self.send_header("Content-Security-Policy", JAM_MAY.format(script=script, style=style))
+            self.send_header("Strict-Transport-Security", ONLY_HTTPS)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", AS_IT_IS)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _known_device(self, key: str) -> bool:
         """False: answered. Only the key counts then, no cookie beside it."""
@@ -486,9 +649,13 @@ class DoorHandler(Handler):
     # ── signing in and out ──
 
     def do_GET(self):
+        if self._under_jam:
+            return self._jam()
         return self._auth() if self.path_only().startswith("/auth") else super().do_GET()
 
     def do_POST(self):
+        if self._under_jam:
+            return self._jam()
         return self._auth() if self.path_only().startswith("/auth") else super().do_POST()
 
     def handle_one_request(self):
@@ -530,7 +697,7 @@ class DoorHandler(Handler):
         except OSError:
             return None  # they left
         except Exception as e:  # noqa: BLE001 - a file edited by hand, say: they are told, and the log says which
-            print(f"  error on {self.command} {self._said_path()}: {self._said_error(e)}")
+            self._tell(e)
             if self._began:
                 return None
             return self._say_no(invitation.Refused("trouble")) if self._device or self.path_only() == "/auth/join" else self._go("/auth/?why=trouble")
@@ -733,6 +900,8 @@ class DoorHandler(Handler):
     # ── what somebody who signed in finds here: the music, what is theirs, and their own browser to play it in ──
 
     def _person(self) -> str:
+        if self._guest:
+            return GUESTS
         if self._who and self._device:
             return f"device {self._who['device']}"  # no address has a space
         return str(self._who["address"]).lower() if self._who else ""
@@ -788,7 +957,7 @@ class DoorHandler(Handler):
 
     def _in_turn(self, answer):
         who = self._person()
-        if not _heavy.enter(who):
+        if not _heavy.enter(who, MOST_GUESTS_HEAVY if self._guest else 0):
             return self._later()
         try:
             self._reads = _reading.acquire(timeout=HEAVY_WAIT)
@@ -902,17 +1071,24 @@ class DoorHandler(Handler):
     def _corrected_start(self, f, track_id: int, start: int, duration: float) -> int:
         return start  # that is for a device at home, which may be playing the same track
 
+    def _tell(self, e: Exception) -> None:
+        if _errors.one_more():
+            super()._tell(e)
+
     def _said_error(self, e: Exception) -> str:
         return _what(e)
 
     def _said_path(self) -> str:
         """For the log: without what comes after the path, which may be somebody's key."""
         path = _plain(getattr(self, "path", "").partition("?")[0])[:200]
-        return re.sub(r"(/api/playlists/)[^/]*", r"\1...", path)  # nor which playlist
+        return re.sub(r"(/api/playlists/|/jam/cover/)[^/]*", r"\1...", path)  # nor which playlist or cover
 
     def log_message(self, fmt, *args):
         """A line of ours for whatever came, never their own words as they are."""
-        if not self._who and not _strangers.one_more():
+        if self._guest:
+            if (self._said_path() == "/jam/now" and str(args[1]) == "200") or not _guests.one_more():  # each asks it every few seconds
+                return
+        elif not self._who and not _strangers.one_more():
             return
         print(
             f"  {time.strftime('%H:%M:%S', time.gmtime())}  outside {_plain(self.command or '?')[:10]:6s} {self._said_path()}  ->  {_plain(str(args[1]))[:3]}"
