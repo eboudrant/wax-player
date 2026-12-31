@@ -81,7 +81,7 @@ At home there is no login, so **never open Wax Player's port 8780 to the interne
 |---|---|
 | Install it | [Synology](https://eboudrant.github.io/wax-player/install/), [everything else](docs/install.md), [with an AI agent](docs/ai-agents.md) |
 | Know if your player works, and test it | [Players](docs/players.md) |
-| Use it from day to day | [Using Wax Player](docs/using.md) |
+| Use it from day to day | [Using Wax Player](docs/using.md), [how the queues work](docs/queues.md) |
 | Keep it up to date, and your data safe | [Updates and backups](docs/updates-and-backups.md), [Backups to Google Drive](docs/google-drive.md) |
 | Listen away from home | [Wax Everywhere](docs/listen-from-outside.md) |
 | Change what the page does not offer | [Configuration](docs/configuration.md) |
