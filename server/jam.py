@@ -366,6 +366,7 @@ def state() -> dict:
             "running": True,
             "name": j.host,
             "letter": letter(j.host),
+            "by": j.by,  # whose profile: the songs of others at home are theirs
             "address": f"https://{signin.host()}/jam#{code}" if code else "",
             "code_seconds": round(j.code_ends - now) if code else 0,
             "seconds": round(LASTS - (now - j.began)),

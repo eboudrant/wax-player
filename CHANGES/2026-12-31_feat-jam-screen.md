@@ -13,6 +13,8 @@ The page's part for the host. **Nobody sees any of it yet**: the constant `jam.B
 - While a jam runs, a line under the head has everybody's letter, how many they are and "Show code". On another device it says which one.
 - The button of Up next has a small badge with how many take part, on every page. Shuffle and repeat are faint and take no tap meanwhile: the turns decide.
 - Each song shows the letter of who added it, in their own colour; a screen reader says the name. The host's songs move among each other; a guest's have no arrows. Every song can be taken out.
+- For the turns everybody at home is one, but a song that somebody else at home added shows their letter, not the host's.
+- In the last 20 seconds of a song the next one stays, also when an arrow is pressed: the device has it already.
 - The window "Your jam": the name that friends see and its pencil, the code and how long it lets somebody in, a new code, who is there and how many songs each added, removing somebody, whether guests may skip, and the end.
 - A name that a guest typed is text only: it stands in an element of its own that turns nothing around it, and is cut by its width.
 - The page asks about the jam every 3 seconds while Up next or the window is open, otherwise only while one runs and as often as it asks how the server is. At home only.

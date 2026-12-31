@@ -153,6 +153,16 @@ class JamTest(Jams):
         self.refuses("full", jam.join, self.code(), "One more")
         self.assertEqual([g["name"] for g in jam.state()["guests"]][:2], ["Lea C", "G0"])
 
+    def test_eight_guests_have_eight_colours_also_when_somebody_left(self):
+        jam.start(self.pl, "Sam")
+        numbers = [jam.join(self.code(), f"G{i}")[1] for i in range(3)]
+        jam.send_away(numbers[1])
+        jam.new_code()
+        for i in range(6):
+            jam.join(self.code(), f"H{i}")
+        self.assertEqual(sorted(g["color"] for g in jam.state()["guests"]), sorted(profiles.COLORS))
+        self.assertEqual(jam.state()["by"], profiles.MAIN)
+
     def test_somebody_is_sent_away(self):
         jam.start(self.pl, "Sam")
         code = self.code()

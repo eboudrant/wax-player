@@ -3114,7 +3114,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     { number: 1, name: 'Lea', letter: 'L', color: 'straw', added: 2, waiting: 1 }, { number: 2, name: 'Tom', letter: 'T', color: 'sky', added: 2, waiting: 1 },
     { number: 3, name: 'Mia', letter: 'M', color: 'rose', added: 0, waiting: 0 },
   ];
-  const TURNS = q => ({ ...q, items: q.items.map((it, i) => ({ ...it, ...({ 2: { guest: 1 }, 3: { guest: 2 }, 5: { guest: 1 } }[i] || {}) })) });
+  const TURNS = q => ({ ...q, items: q.items.map((it, i) => ({ ...it, ...({ 2: { guest: 1 }, 3: { guest: 2 }, 5: { guest: 1 }, 7: { guest: 2 } }[i] || {}) })) });
   const RUNS = { running: true, address: `https://music.example.com/jam#${'Zx9_'.repeat(10)}abc`, code_seconds: 840, guests: FRIENDS };
 
   test('a jam: one tap on the friends in Up next, and the code is there', async ({ page }) => {
@@ -3160,6 +3160,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await expect(rows.nth(3).locator('.person')).toHaveText('S');
     await expect(rows.nth(3).getByTitle('Move up')).toBeDisabled();  // the first that waits of the house
     await expect(rows.nth(3).getByTitle('Move down')).toBeEnabled();
+    await expect(rows.nth(5).getByTitle('Move down')).toBeDisabled();  // the last of the house, a guest's behind it
     await expect(page).toHaveScreenshot('jam-up-next.png');
   });
 
@@ -3203,13 +3204,59 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     expect(said.map(x => x.split('?')[0])).toEqual(['Remove Lea', 'End the jam']);
   });
 
+  test('your jam is switched off elsewhere: its window goes, also while a name is typed', async ({ page }) => {
+    await openLibrary(page, { jam: RUNS });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await expect(page.locator('#queue-list .person').first()).toBeAttached();
+    await page.locator('#jam-line').click();
+    await page.getByRole('button', { name: 'Change the name' }).click();
+    await page.locator('#jam-name').fill('Kim');
+    await page.route('**/api/jam**', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"off"}' }));
+    await page.evaluate(() => { Jam.seen(''); Jam.rename(); return Jam.named(); });
+    await expect(page.locator('#jam-modal')).toBeHidden();
+    await expect(page.locator('#toast-container')).toContainText('The jam is over');
+    await expect(page.locator('#queue-list .person, .jam-badge')).toHaveCount(0);
+  });
+
+  test('a jam: two taps start one, and the focus stays where one is', async ({ page }) => {
+    const sent = [];
+    page.on('request', r => { if (r.url().endsWith('/api/jam/start')) sent.push(1); });
+    await openLibrary(page, { jam: true });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    await expect(page.locator('#jam-start')).toBeVisible();
+    await page.evaluate(() => { Jam.start(); Jam.start(); });
+    await expect(page.locator('#jam-modal')).toBeVisible();
+    expect(sent.length).toBe(1);
+    await page.getByRole('button', { name: 'Change the name' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Change the name' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#jam-line')).toBeFocused();
+  });
+
+  test('two people at home: a song of the other one is theirs, and a jam of theirs is not said to be yours', async ({ page }) => {
+    const people = [{ id: 'main', name: 'Ann', color: 'sand' }, { id: 'kim', name: 'Kim', color: 'coral' }];
+    const queue = q => ({ ...q, items: q.items.map((it, i) => ({ ...it, by: i === 2 ? 'main' : 'kim' })) });
+    await openLibrary(page, { jam: { ...RUNS, by: 'kim', name: 'Kim', letter: 'K' }, queue, people });
+    await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
+    const rows = page.locator('#queue-list .queue-row');
+    await expect(rows.nth(1)).toContainText('Added by Ann');
+    await expect(rows.nth(2)).toContainText('Added by Kim');
+    await expect(rows.nth(2).locator('.person')).toHaveAttribute('data-person', 'host');
+    await page.locator('#jam-line').click();
+    await expect(page.locator('#jam-people li').first()).toContainText('Kim');
+    await expect(page.locator('#jam-people')).not.toContainText('You');
+  });
+
   test('a name in a jam is text, and turns nothing around it', async ({ page }) => {
-    const odd = [{ ...FRIENDS[0], name: '<img src=x>\u05d0\u05d1', letter: '<' }, { ...FRIENDS[1], name: '\ufdfd'.repeat(20), letter: '\ufdfd' }];
+    const odd = [{ ...FRIENDS[0], name: '" onx="1<img src=x>\u05d0\u05d1', letter: '<img src=x>' }, { ...FRIENDS[1], name: '\ufdfd'.repeat(20), letter: '\ufdfd' }];
     await openLibrary(page, { jam: { ...RUNS, name: '"><b>x', guests: odd }, queue: TURNS });
     await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
     await page.locator('#jam-line').click();
     await expect(page.locator('#jam-people li')).toHaveCount(3);
-    await expect(page.locator('#jam-people img, #jam-called b, #queue-list .person img')).toHaveCount(0);
+    await expect(page.locator('#jam-people img, #jam-called b, #queue-list .person img, #jam-line img, [onx]')).toHaveCount(0);
+    await expect(page.locator('#jam-people button').first()).toHaveAttribute('aria-label', `Remove ${odd[0].name}`);
+    expect(await page.locator('#jam-people .jam-name, #jam-called .jam-name, #queue-list .jam-name').evaluateAll(l => l.length > 3 && l.every(e => e.tagName === 'BDI'))).toBe(true);
     expect(await page.locator('#jam-people li').evaluateAll(l => l.every(e => e.scrollWidth <= e.clientWidth + 1))).toBe(true);
   });
 
@@ -3217,6 +3264,8 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await openLibrary(page, { jam: { ...RUNS, player: { udn: 'uuid:other', name: 'Kitchen' } }, queue: TURNS });
     await page.evaluate(() => { localStorage.setItem('wp.drawerTab', 'queue'); openQueue(); });
     await expect(page.locator('#jam-line')).toContainText('Jam on Kitchen · 4 people');
+    await page.evaluate(() => _loadQueue(true));
+    await expect(page.locator('#queue-list .queue-row').nth(1).getByTitle('Move down')).toHaveCount(1);
     await expect(page.locator('#np-queue .jam-badge')).toHaveText('4');
     await expect(page.locator('#npf-shuffle')).toBeEnabled();  // the turns are taken elsewhere
     await expect(page.locator('#queue-list .person')).toHaveCount(0);

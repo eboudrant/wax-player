@@ -28,8 +28,9 @@ const Profiles = (() => {
   }
 
   /** The letter of who put a track in the queue, when it is somebody else. */
-  function byMark(by) {
-    const p = several() && by && by !== me()?.id ? find(by) : null;
+  /** `but`: who needs none, else who listens here. */
+  function byMark(by, but = me()?.id) {
+    const p = several() && by && by !== but ? find(by) : null;
     return p ? `<span class="person-by" title="Added by ${esc(p.name)}">${mark(p, 'small')}<span class="sr-only">Added by ${esc(p.name)}</span></span>` : '';
   }
 

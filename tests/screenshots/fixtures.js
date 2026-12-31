@@ -70,7 +70,7 @@ function allLabels(albums) {
 /** A jam at home (server/jam.py): opts.jam true, or what differs from none running. Kept: what was asked of it, in `asked`. */
 function jamApi(over) {
   const s = {
-    running: false, name: 'Sam', letter: 'S', address: '', code_seconds: 0, seconds: 21600, may_skip: false, player: { udn: RENDERERS.renderers[0].udn, name: RENDERERS.renderers[0].name }, guests: [],
+    running: false, name: 'Sam', letter: 'S', by: 'main', address: '', code_seconds: 0, seconds: 21600, may_skip: false, player: { udn: RENDERERS.renderers[0].udn, name: RENDERERS.renderers[0].name }, guests: [],
     ...(over === true ? {} : over),
   };
   const code = () => Object.assign(s, { address: `https://music.example.com/jam#${'Zx9_'.repeat(10)}abc`, code_seconds: 840 });

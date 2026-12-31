@@ -28,6 +28,8 @@ const Jam = (() => {
   }
   /** A name as somebody typed it: it turns nothing around it, and is cut by its width. */
   const _name = (name, cls = '') => `<bdi class="jam-name ${cls}">${esc(name)}</bdi>`;
+  /** Whoever started it, for whoever looks: another person at home may. */
+  const _host = you => (!Profiles.several() || now.by === Profiles.me()?.id ? you : _name(now.name));
   const _title = () => `${now.name}'s jam`;
 
   // ── what the server says ─────────────────────────────────
@@ -35,7 +37,12 @@ const Jam = (() => {
   function seen(jam) {
     const before = can;
     can = jam || '';
-    if (!can) now = null;
+    if (!can && now) {  // switched off: there is no answer any more to say that it ended
+      const ran = now.running;
+      now = null;
+      if (AppModal.getInstance(MODAL)) _ended();
+      if (ran && queueIsOpen() && drawerTab === 'queue') _loadQueue(true);
+    }
     if (before !== can || can === 'runs' || running()) _look();  // for the badge, as often as the server is asked how it is
     draw();
   }
@@ -60,9 +67,11 @@ const Jam = (() => {
   }
 
   async function _tell(what, body = {}) {
-    asks++;  // what is on its way is from before
+    clearTimeout(timer);
+    const mine = ++asks;  // what is on its way is from before
     try {
-      _take(await _filesPost(`/api/jam/${what}`, body));
+      const answer = await _filesPost(`/api/jam/${what}`, body);
+      if (mine === asks) _take(answer);
       return true;
     } catch (e) {
       toast(e instanceof TypeError ? 'No answer: try again' : e.message, 'error');  // TypeError: no answer at all
@@ -76,11 +85,13 @@ const Jam = (() => {
 
   function queue(q) { items = q.items; }
 
-  const _runsHere = () => running() && !_elsewhere();
+  const _runsHere = () => running() && !_elsewhere() && !playerState?.external;  // the device's own music, or another server's, is nobody's here
 
   /** Whose song it is, "" when no jam runs here. */
   function mark(it) {
     if (!_runsHere()) return '';
+    const other = it.guest ? '' : Profiles.byMark(it.by, now.by);  // somebody else at home
+    if (other) return other;
     const who = it.guest ? now.guests.find(g => g.number === it.guest) : now;
     if (!who) return '<span class="person-by"></span>';  // who left while theirs plays
     return `<span class="person-by">${_letter(who, 'small')}<span class="sr-only">Added by ${_name(who.name)}</span></span>`;
@@ -98,7 +109,7 @@ const Jam = (() => {
   /** How many take part, on the button of Up next: every page at home shows that one runs. */
   function _badge() {
     const n = running() ? now.guests.length + 1 : 0;
-    const title = !n ? 'Up next' : n === 1 ? 'Up next, a jam with only you' : `Up next, a jam with ${n} people`;
+    const title = !n ? 'Up next' : n === 1 ? 'Up next, a jam with one person' : `Up next, a jam with ${n} people`;
     for (const id of ['np-queue', 'npf-queue']) {
       const b = $(id);
       if (b.title === title) continue;
@@ -120,7 +131,7 @@ const Jam = (() => {
     if (here && running()) {
       const people = [now, ...now.guests], n = people.length, where = _elsewhere();
       const html = `<span class="jam-letters">${people.slice(0, 5).map(p => _letter(p)).join('')}</span>
-        <span class="jam-says">Jam${where ? ` on ${esc(where)}` : ''} · ${n === 1 ? 'only you' : `${n} people`}</span><span class="jam-show">Show code</span>`;
+        <span class="jam-says">Jam${where ? ` on ${esc(where)}` : ''} · ${n === 1 ? `only ${_host('you')}` : `${n} people`}</span><span class="jam-show">Show code</span>`;
       if (line.dataset.html !== html) line.innerHTML = line.dataset.html = html;  // only when it changed: a press and its release stay on one thing
     }
   }
@@ -132,7 +143,15 @@ const Jam = (() => {
   }
 
   async function start() {
-    if (await _tell('start')) open();
+    const button = $('jam-start');
+    if (button.disabled) return;
+    button.disabled = true;  // a device may take seconds
+    const begun = await _tell('start');
+    button.disabled = false;
+    if (begun) {
+      $('jam-line').focus({ preventScroll: true });  // where the focus comes back to: the button is gone
+      open();
+    }
   }
 
   // ── the window ───────────────────────────────────────────
@@ -191,10 +210,15 @@ const Jam = (() => {
     }
     const minutes = Math.ceil(left / 60);
     _say('jam-minutes', address ? `New guests for ${minutes > 1 ? `${minutes} more minutes` : 'less than a minute'}` : 'Nobody new can join now. Who is in stays in.');
-    const html = `<li class="jam-person">${_letter(now)}<span class="flex-1 min-w-0">You</span><span class="jam-much">${esc(now.player?.name || '')}</span><span class="jam-no-x"></span></li>${
+    const html = `<li class="jam-person">${_letter(now)}${_host('') ? _name(now.name, 'flex-1 min-w-0') : '<span class="flex-1 min-w-0">You</span>'}<span class="jam-much">${esc(now.player?.name || '')}</span><span class="jam-no-x"></span></li>${
       now.guests.map(g => `<li class="jam-person">${_letter(g)}${_name(g.name, 'flex-1 min-w-0')}<span class="jam-much">${g.added ? `added ${g.added}` : 'just joined'}</span>
         <button class="track-action" data-guest="${g.number}" data-on-click="Jam.away(this.dataset.guest)" title="Remove" aria-label="Remove ${esc(g.name)}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>`).join('')}`;
-    if ($('jam-people').dataset.html !== html) $('jam-people').innerHTML = $('jam-people').dataset.html = html;
+    const list = $('jam-people');
+    if (list.dataset.html !== html) {
+      const at = list.contains(document.activeElement) ? document.activeElement.dataset.guest : '';
+      list.innerHTML = list.dataset.html = html;
+      if (at) (list.querySelector(`[data-guest="${at}"]`) || $(MODAL).querySelector('h3')).focus({ preventScroll: true });
+    }
     $('jam-may-skip').checked = now.may_skip;
   }
 
@@ -213,6 +237,7 @@ const Jam = (() => {
   }
 
   function rename() {
+    if (!running()) return;
     naming = true;
     const el = $('jam-called');
     el.dataset.html = '';
@@ -226,15 +251,21 @@ const Jam = (() => {
     if (e.key === 'Enter') named();
     if (e.key !== 'Escape') return;
     e.stopPropagation();  // the window stays
+    _namedNow();
+  }
+
+  /** The field goes, the pencil has the focus. */
+  function _namedNow() {
     naming = false;
+    if (!running()) return;
     _called();
+    $('jam-called').querySelector('button').focus({ preventScroll: true });
   }
 
   async function named() {
     const name = $('jam-name').value.trim();
-    if (name && name !== now.name && !await _tell('name', { name })) return;
-    naming = false;
-    if (running()) _called();
+    if (running() && name && name !== now.name && !await _tell('name', { name })) return;
+    _namedNow();
   }
 
   const newCode = () => _tell('code');
