@@ -1147,7 +1147,8 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 [data-color="pink"] { --mark: var(--wx-mark-pink); }
 .npf-flag .bi, .mark-sign { color: rgb(var(--mark)); -webkit-text-stroke: var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7); }
 .npf-marks { display: none; position: relative; height: 22px; z-index: 1; }
-.plays-episode.has-bookmarks .npf-marks { display: block; }
+.plays-episode .npf-marks { display: block; }  /* at once, also before anything is known of them: nothing moves later */
+.plays-episode .npf-transport { position: relative; z-index: 2; }  /* over a flag's place to tap */
 .npf-flag { position: absolute; bottom: 0; width: 48px; height: 46px; margin-left: -24px; display: flex; align-items: flex-end; justify-content: center; font-size: 17px; line-height: 1; }  /* its place to tap goes upwards, never into the waveform */
 .npf-flag .bi::before { vertical-align: bottom; }
 .npf-flag::after { content: ''; position: absolute; top: calc(100% - 3px); left: 50%; width: 2px; height: calc(var(--seek-h) + 5px); margin-left: -1px; background: rgb(var(--mark)); pointer-events: none; }
@@ -1684,7 +1685,7 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .npf-seek:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; border-radius: var(--wx-radius); }
 .npf-times { display: flex; justify-content: space-between; height: 18px; line-height: 18px; font-family: var(--wx-font-body); font-size: calc(13px * var(--wx-scale)); color: rgb(var(--wx-outline)); font-variant-numeric: tabular-nums; }
 /* the room between the buttons: never more than the column has (80px: shuffle and repeat, then the two buttons and Play, as wide as below) */
-.npf-transport { position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; gap: clamp(8px, (100% - 80px - 2 * clamp(48px, 5.5cqw, 64px) - clamp(64px, 7cqw, 84px)) / 4, clamp(20px, 4cqw, 48px)); }
+.npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(8px, (100% - 80px - 2 * clamp(48px, 5.5cqw, 64px) - clamp(64px, 7cqw, 84px)) / 4, clamp(20px, 4cqw, 48px)); }
 .npf-btn {  /* never shrunk by a narrow row: np-layout.js measures them, and the final column always holds them */
   width: clamp(48px, 5.5cqw, 64px); flex-shrink: 0; aspect-ratio: 1; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--wx-radius-full);
   font-size: calc(clamp(1.5rem, 2.4cqw, 2rem) * var(--wx-scale)); color: rgb(var(--wx-npf-btn-ink)); background: rgb(var(--wx-surface-high) / 0.65); transition: background 0.15s, transform 0.1s;
