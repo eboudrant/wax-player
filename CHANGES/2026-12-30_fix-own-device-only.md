@@ -8,11 +8,12 @@ that somebody else holds.
 - With a queue per device, and "Automatic", it was so already. Now it is in every setting: nobody else is shown a phone, tablet or browser, chooses it, or plays on it by naming it.
 - With one queue for every device, the device of all is one at home. Who plays on the phone in their hand has a queue of their own there, and the one for all stays as it is.
   Going back to a device at home, the music that plays goes along, unless that device plays already: as in the other settings.
-- When a phone had been the device of all before this version, no device is chosen afterwards until somebody chooses one. The phone keeps its queue.
+- When a phone had been the device of all before this version, everybody is on a device at home again after the update: the one whose queue changed last. Nothing starts by itself,
+  and the phone keeps its queue.
 - Nothing is new in the API. A client goes by the `zone` of the answers, as before.
 
 ## Changes
-- `server/player.py` (`default_udn`, `zone_for`, `choose`, `set_queue_mode`), `server/renderers.py` (the list), `server/browser.py`.
+- `server/player.py` (`default_udn`, `zone_for`, `choose`, `set_queue_mode`, `start`), `server/renderers.py` (the list), `server/browser.py`.
 - The help of the setting says it.
 - The rule for every client: `shared/cases/own-device.json`.
 

@@ -1,6 +1,7 @@
 """A phone, a tablet or a browser is a device for itself only, in every setting of the queues: shared/cases/own-device.json, on the server's own players."""
 
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -93,6 +94,24 @@ class OwnDeviceTest(test_zones.Zones):
         self.step({"who": "mac", "sees": {"listed": ["speaker", "kitchen", "mac"], "on": "", "queue": []}})
         self.step({"who": "mac", "chooses": "speaker"})
         self.step({"who": "phone", "sees": {"on": "phone", "queue": [3], "playing": True}})
+
+    def test_the_update_brings_everybody_back_to_the_last_device_of_the_house(self):
+        player.set_queue_mode("shared")
+        for n, name in enumerate(("speaker", "kitchen", "phone")):
+            pl = player.zone(self.names[name])
+            pl.add([n + 1])
+            pl._save_queue()
+            os.utime(pl.queue_file, (1000 + n, 1000 + n))
+        renderers.save_settings(renderer_udn=self.names["phone"], renderer_location="browser:")
+        player._zones.clear()
+        self.evo.calls.clear()
+        player.start()
+        self.at = {"mac": self.names["phone"], "phone": self.names["phone"]}
+        self.assertEqual([self.called[self.zone(who).zone_udn()] for who in ("mac", "phone")], ["kitchen", "phone"])
+        self.assertEqual([[e.track for e in self.zone(who).queue] for who in ("mac", "phone")], [[2], [3]])
+        self.play_on()
+        said = [c for name in ("speaker", "kitchen") for c in renderers.get(self.names[name]).calls if not c.startswith("Get")]
+        self.assertEqual(said, [], "nothing starts by itself")
 
 
 if __name__ == "__main__":

@@ -2959,13 +2959,19 @@ def start() -> Player:
     global _began
     _began = time.monotonic()
     _migrate_queue_file()
+    last, last_at = "", -1.0  # the device of the house whose queue changed last
     for f in sorted((config.DATA_DIR / "queues").glob("*.json")):
         try:
-            udn = str(json.loads(f.read_text()).get("udn") or "")
+            udn, at = str(json.loads(f.read_text()).get("udn") or ""), f.stat().st_mtime
         except (OSError, ValueError, AttributeError):
             continue
         if udn and not udn.startswith("browser:"):
             zone(udn)
+            if at > last_at:
+                last, last_at = udn, at
+    if str(renderers.load_settings().get("renderer_udn") or "").startswith("browser:"):
+        # up to 26.39 a browser could be the device of everybody: it keeps its queue, and they are on a device of the house again. Nothing is played there
+        renderers.save_settings(renderer_udn=last, renderer_location="")
     return get()
 
 
