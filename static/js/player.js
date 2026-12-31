@@ -756,10 +756,11 @@ function _applyState(s, sent) {
     : esc(idleQueue ? 'Press play to start' : s.renderer.name));
   document.getElementById('np-art').onclick = t || s.external ? openNowPlaying : null;  // the cover opens the full player
   const heart = document.getElementById('np-heart');
-  const heartKey = t && !isEpisode(t) ? `${t.id}:${t.liked}` : '';
+  const likes = t && (!isEpisode(t) || Podcasts.follows(t.podcast));  // an episode: only who follows its podcast can like it
+  const heartKey = likes ? `${t.id}:${t.liked}` : '';
   if (heart.dataset.key !== heartKey) {  // redraw only on change, so a click is never swallowed
     heart.dataset.key = heartKey;
-    heart.innerHTML = heartKey ? heartButton('track', t.id, t.liked, 'text-lg') : '';
+    heart.innerHTML = heartKey ? heartButton(isEpisode(t) ? 'episode' : 'track', t.id, t.liked, 'text-lg') : '';
   }
 
   const dur = t?.duration || now?.duration || 0;  // another source: progress shown, seeking stays with our tracks

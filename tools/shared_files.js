@@ -115,6 +115,7 @@ function fakeApi(HISTORY = []) {
   const now = () => D.NOW * 1000;
   const api = createFakeApi({ ...D, HISTORY }, null, now);
   api.handle('POST', '/api/settings/podcasts', new URLSearchParams(), { on: true });  // an experiment, off at first: the examples show it
+  api.handle('POST', '/api/like', new URLSearchParams(), { kind: 'episode', id: 100000001064, liked: true });
   return withUpdates(withSettings(api), now);
 }
 

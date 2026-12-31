@@ -826,6 +826,26 @@ test('podcasts: each person follows their own, and an episode goes on where they
   assert.notEqual(asSam('POST', '/api/player/play', { episode: on.id }).status, 200);
 });
 
+test('an episode is liked: by who follows it, the last liked first, also when it is told later', () => {
+  const { api, clock, get, post } = setup();
+  assert.equal(post('/api/like', { kind: 'episode', id: 1, liked: true }).status, 404, 'podcasts are off');
+  post('/api/settings/podcasts', { on: true });
+  const [a, b] = [get('/api/podcasts/1').items[2], get('/api/podcasts/3').items[0]], likes = () => get('/api/podcasts/liked').items.map(e => e.id);
+  for (const e of [a, b]) {
+    assert.deepEqual(post('/api/like', { kind: 'episode', id: e.id, liked: true }).body, { kind: 'episode', id: e.id, liked: true });
+    clock.advance(1);
+  }
+  assert.deepEqual([likes(), get('/api/podcasts/liked').total, get('/api/podcasts/liked').items[0].podcast_title], [[b.id, a.id], 2, 'The Harbour Hour']);
+  assert.equal(get('/api/podcasts/1').items[2].liked, true);
+  assert.equal(post('/api/player/play', { episode: a.id }).body.track.liked, true);
+  const line = (id, on, at) => ({ id, what: 'like', kind: 'episode', at, profile: 'main', podcast: b.podcast, episode: b.id, title: b.title, published: b.published, on });
+  assert.deepEqual(post('/api/outbox', { server: 'demo', now: 2000, before: null, lines: [line('a-like-told-later-1', false, 2000), line('a-like-told-later-2', true, 1000)] }).body.lines.map(l => l.is), ['taken', 'older']);
+  assert.deepEqual(likes(), [a.id]);
+  const sam = post('/api/profiles', { name: 'Sam' }).body.made, asSam = (method, path, body) => api.handle(method, path, new URLSearchParams({ profile: sam }), body);
+  assert.equal(asSam('POST', '/api/like', { kind: 'episode', id: a.id, liked: true }).status, 404);
+  assert.deepEqual(asSam('GET', '/api/podcasts/liked').body, { total: 0, items: [], more: false });
+});
+
 test('how far somebody got in an episode, told later: the last word by time, for who follows it', () => {
   const { get, post } = setup();
   post('/api/settings/podcasts', { on: true });

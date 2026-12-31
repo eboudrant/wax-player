@@ -7721,7 +7721,7 @@ test.describe('podcasts', () => {
     await expect(title(1)).toBeFocused();
   });
 
-  test('an episode plays: 30 seconds back and forward, no shuffle, no heart, its notes', async ({ page }) => {
+  test('an episode plays: 30 seconds back and forward, no shuffle, a heart, its notes, what its file is', async ({ page }) => {
     await openOne(page);
     const sent = [];
     page.on('request', r => { if (r.url().includes('/api/player/')) sent.push([new URL(r.url()).pathname.slice(12), r.postDataJSON()]); });
@@ -7730,17 +7730,86 @@ test.describe('podcasts', () => {
     await page.locator('#now-playing .for-episode').last().click();
     await expect.poll(() => sent.filter(([c]) => c !== 'queue').map(([c, b]) => [c, b.episode ? 'episode' : b.seconds])).toEqual([['play', 'episode'], ['jump', 30]]);
     for (const id of ['#np-next', '#np-prev', '#now-playing [data-shuffle]']) await expect(page.locator(id)).toBeHidden();
-    await expect(page.locator('#now-playing .heart-btn')).toHaveCount(0);
+    await expect(page.locator('#now-playing [data-like^="episode:"]')).toHaveCount(1);
     await expect(page.locator('.pod-line.current')).toHaveCount(1);
     await page.evaluate(() => openNowPlaying());
     await expect(page.locator('#npf-dur')).toHaveText(/^\u22121:1\d:\d\d$/);
     await expect(page.locator('#npf-artist')).toHaveText('Night Drive');
-    await expect(page.locator('#npf-heart button')).toBeHidden();
+    await expect(page.locator('#npf-heart button')).toBeVisible();
+    await expect(page.locator('#npf-facts')).toHaveText('MP3 128 kbit/s');
     await expect(page.locator('#npf-d-about')).toContainText('Wet streets');
     await expect(page.locator('#np-full')).toHaveScreenshot('now-episode.png');
     await page.evaluate(() => playerCommand('play', { track_ids: [101] }));
     await expect(page.locator('body')).not.toHaveClass(/plays-episode/);
     await expect(page.locator('#npf-next')).toBeVisible();
+  });
+
+  test('an episode is liked: from its three dots, while it plays, and all of them on the tab', async ({ page }) => {
+    await openOne(page);
+    const row = n => page.locator('.pod-line').nth(n), heart = '[data-like^="episode:"]';
+    await expect(page.locator(`.pod-line ${heart}`)).toHaveCount(0);
+    await row(2).locator('.pod-more').click();
+    await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    await expect(row(2).locator(heart)).toHaveClass(/liked/);
+    await row(2).locator('.pod-more').click();
+    await expect(page.getByRole('menuitem', { name: 'Liked', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await row(1).click();
+    await expect(page.locator('#np-heart button')).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#np-heart button').click();
+    await expect(row(1).locator(heart)).toHaveClass(/liked/);
+    await page.goto('/#library/podcasts');
+    await page.locator('#browse-body .filter-chip', { hasText: 'Liked' }).click();
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText('Liked episodes 2');
+    await expect(page.locator('#browse-body [data-podcast]')).toHaveCount(0);
+    await expect(page.locator('.pod-go-on')).toHaveCount(0);
+    expect((await page.locator('#browse-body .pod-says').allTextContents()).map(t => t.trim())).toEqual([expect.stringMatching(/^Night Drive · 1 h 1\d left$/), 'Night Drive · 2 h 37']);
+    await page.mouse.move(0, 0);
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('podcasts-liked.png');
+    await row(1).locator('.heart-btn').click();
+    await expect(page.locator('#browse-body .pod-line')).toHaveCount(1);
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await row(0).locator('.heart-btn').click();
+    await expect(page.locator('#browse-body')).toContainText('No liked episode yet');
+    await expect(page.locator('#np-heart button')).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#browse-body .filter-chip', { hasText: 'Liked' }).click();
+    await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
+  });
+
+  test('likes of episodes on a slow line: asked once, and no late answer takes a heart away', async ({ page }) => {
+    await openTab(page);
+    await page.evaluate(() => apiPost('/api/like', { kind: 'episode', id: 100000001062, liked: true }));
+    const asked = [];
+    await page.route('**/api/podcasts/liked*', async r => { asked.push(r.request().url()); await new Promise(done => setTimeout(done, 2200)); await r.fallback(); });
+    const chip = page.locator('#browse-body .filter-chip');
+    await chip.click();
+    await expect(page.locator('#browse-body .pod-line')).toHaveCount(1);
+    await page.waitForTimeout(1500);
+    expect(asked).toHaveLength(1);
+    await page.unroute('**/api/podcasts/liked*');
+    await page.goto('/#podcast/1');
+    const row = n => page.locator('#podcast-body .pod-line').nth(n), like = async n => {
+      await row(n).locator('.pod-more').click();
+      await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    };
+    await row(3).locator('.heart-btn').click();
+    await expect(row(3).locator('.heart-btn')).not.toHaveClass(/liked/);
+    await page.locator('#podcast-body .filter-chip').last().click();
+    await page.locator('#podcast-body .filter-chip').first().click();
+    await expect(row(3).locator('.heart-btn')).toHaveCount(0);
+    await like(3);
+    await expect(row(3).locator('.heart-btn')).toHaveClass(/liked/);
+    let late = 0;
+    await page.route('**/api/podcasts/1?*', async r => { const old = await page.evaluate(u => fetch(u).then(x => x.text()), '/api/podcasts/1?start=0&old').catch(() => ''); late++; await new Promise(done => setTimeout(done, 900)); return old ? r.fulfill({ contentType: 'application/json', body: old }) : r.fallback(); }, { times: 1 });
+    await row(4).locator('.pod-more').click();
+    await page.getByRole('menuitem', { name: 'Mark as' }).click();
+    await like(5);
+    await expect.poll(() => late).toBe(1);
+    await page.waitForTimeout(1200);
+    await expect(row(5).locator('.heart-btn')).toHaveClass(/liked/);
+    await page.evaluate(() => history.back());
+    await expect(page.locator('#browse-body .pod-line')).toHaveCount(2);
   });
 
   test('an episode gets its waveform while it plays', async ({ page }) => {

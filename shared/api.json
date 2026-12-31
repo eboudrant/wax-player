@@ -222,12 +222,17 @@
     },
     "Episode": {
       "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
-      "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number"
+      "liked": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number"
     },
     "EpisodePage": {
       "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
-      "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number",
+      "liked": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number",
       "notes": "string", "links": ["EpisodeLink"]
+    },
+    "EpisodesLiked": { "total": "number", "items": ["EpisodeLiked"], "more": "boolean" },
+    "EpisodeLiked": {
+      "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
+      "liked": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number", "podcast_title": "string", "art_hash": "string"
     },
     "EpisodeLink": { "url": "string", "host": "string" },
     "PlaylistAdded": { "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "changed": "number", "rev": "number", "added": ["number"], "missing": "number" }
@@ -265,6 +270,7 @@
     "/api/playlists?deleted=1": { "answer": "PlaylistsDeleted", "example": "playlists-deleted.json" },
     "/api/playlists/fake-playlist-0001": { "answer": "PlaylistPage", "example": "playlist.json" },
     "/api/podcasts": { "answer": "Podcasts", "example": "podcasts.json" },
+    "/api/podcasts/liked": { "answer": "EpisodesLiked", "example": "podcasts-liked.json" },
     "/api/podcasts/1": { "answer": "PodcastPage", "example": "podcast.json" },
     "/api/podcasts/episodes/100000001065": { "answer": "EpisodePage", "example": "episode.json" },
     "/api/player": { "answer": "Player", "example": "player.json" },

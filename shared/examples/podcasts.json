@@ -52,6 +52,7 @@
   "played": false,
   "new": false,
   "gone": false,
+  "liked": true,
   "codec": "mp3",
   "bitrate": 128,
   "sample_rate": 44100,

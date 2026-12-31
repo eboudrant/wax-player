@@ -564,7 +564,8 @@ const NowPlaying = (() => {
     const artistHtml = idle ? esc(artist) : episode ? Podcasts.link(t) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
     drawLinks($('npf-artist'), artistHtml);
     const album = $('npf-album');
-    album.textContent = albumName;
+    if (episode) _showDay(t);
+    else album.textContent = albumName;
     album.disabled = !t;
     album.onclick = t ? () => openDrawer('album') : null;
     const aboutIt = episode ? 'About this episode' : "The album's details";
@@ -587,10 +588,10 @@ const NowPlaying = (() => {
     $('npf-seek').classList.toggle('no-track', !t?.duration);
 
     const heart = $('npf-heart');
-    const key = t && !episode ? `${t.id}:${t.liked}` : '';
+    const key = t && (!episode || Podcasts.follows(t.podcast)) ? `${t.id}:${t.liked}` : '';
     if (heart.dataset.key !== key) {
       heart.dataset.key = key;
-      heart.innerHTML = key ? heartButton('track', t.id, t.liked, 'text-2xl') : '';
+      heart.innerHTML = key ? heartButton(episode ? 'episode' : 'track', t.id, t.liked, 'text-2xl') : '';
     }
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
@@ -656,17 +657,24 @@ const NowPlaying = (() => {
 
   /** An episode: when it came out, under its podcast's name, and its notes on the details side. */
   let episodeDay = '';
+  /** "Nov 23 · MP3 128 kbit/s", beside the cover; what is not known is left out. */
+  function _showDay(t) {
+    const sound = fmtSound(t);
+    const html = [esc(episodeDay), sound && `<span class="npf-sound">${esc(sound)}</span>`].filter(Boolean).join(' · ');
+    if ($('npf-album').innerHTML !== html) $('npf-album').innerHTML = html;
+  }
+
   async function _showEpisode(t) {
     const key = `episode:${t.id}:${playerState?.profile || ''}`;  // its notes are for whoever follows it
+    factsHtml = esc(fmtSound(t));  // it may be known only once it plays
     if (factsKey === key) return;
     factsKey = key;
     factsFor = detailsAlbum = null;
-    factsHtml = '';
     _showFactsLine(null);
     _showTrackLine(t);
     $('npf-d-about').innerHTML = '';
     $('npf-details').scrollTop = 0;
-    const say = day => { $('npf-album').textContent = $('npf-d-album').textContent = episodeDay = day; };
+    const say = day => { $('npf-d-album').textContent = episodeDay = day; _showDay(t); };
     say('');
     let e;
     try { e = await Podcasts.withNotes(t.id); } catch (err) {

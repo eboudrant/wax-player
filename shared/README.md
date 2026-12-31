@@ -42,7 +42,7 @@ queue of their own there. A client goes by the `zone` of the answers, as before:
 a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.
 
 **An episode of a podcast** plays with `POST /api/player/play` `{"episode": <its number>}`, from where this profile stopped, or `{"from_start": true}` with it. It is alone in the
-queue, the music stops after it, and repeat does not apply. In `/api/player` and the queue it has the shape of a track, with `"kind": "episode"`, `"podcast"` and `album_id` 0: no heart, no
+queue, the music stops after it, and repeat does not apply. In `/api/player` and the queue it has the shape of a track, with `"kind": "episode"`, `"podcast"` and `album_id` 0: no
 playlist. `short_title`, also in the podcast's list, is what to show: without what nearly all titles of a podcast begin with, often its name (so show that
 beside it, but not on its own page). `title` is the publisher's own, for its details and for searching. `"waveform"` in `/api/player` is true once
 `/api/tracks/<number>/waveform` has one: some minutes after an episode was first played at home, so it can come while it plays. Asked before that, it answers 404 and starts
@@ -50,6 +50,11 @@ nothing. The same with `"meters"` and `/api/tracks/<number>/meters`, which come 
 be, as long as it plays: a place for them can be kept free. Both false, or missing: there will be none, for whatever reason. None for an episode of more than six hours. From
 outside `"meters_coming"` is always false. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
 `cases/podcasts.json`. 404: not one of this profile's.
+
+**An episode can be liked** (`"episode_likes"` in `can`): `POST /api/like` `{"kind": "episode", "id": <its number>, "liked": true}`, by who follows its podcast; taking a like back
+always works. `liked` is in every answer about an episode and in `/api/player`, and `likes` there tells of it with the kind `episode`. `GET /api/podcasts/liked?start=0`: those of all
+podcasts, the last liked first, 50 at a time; a like that changes between two pages moves the rest by one, so pass over a number that is there already, and read again when `likes` tells of a change. Told later: the line `like` with `"kind": "episode"` and the names that the line `episode` has. A like goes with the podcast, 30 days after
+this profile stopped following it.
 
 **What an episode's file is**: `codec` (`"mp3"`, `"aac"`, `"flac"`, as a track's), `bitrate` (the average in kbit/s, so "MP3 128 kbit/s"), `sample_rate` and `bits`, in every answer about an
 episode, in `/api/player` and in the queue. `""` and 0: not known. The server learns it once somebody has listened to an episode (not in private listening), or when its waveform is made; the

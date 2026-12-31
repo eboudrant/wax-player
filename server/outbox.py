@@ -15,6 +15,8 @@ A line is a listen, a like, a tag or a place in an episode. It names tracks and 
    The texts are for a track that is no longer in the library. Only for music of the client's own queue: what plays through
    /api/browser/sync is counted already
   {"id", "what": "like", "at", "profile", "kind": "album"|"track", "key", "on"}
+  {"id", "what": "like", "at", "profile", "kind": "episode", "podcast", "episode", "title", "published", "on"}: an episode, named as in the line "episode"
+   below. Only for a server whose /api/hello can "episode_likes"
   {"id", "what": "tag", "at", "profile", "album", "tag", "on"}
   {"id", "what": "episode", "at", "profile", "podcast", "episode", "title", "published", "position", "played"}: how far somebody got in an episode, or
    what they said of it by hand (played; or not played, position 0), at the second `at`. An episode has no name but its number, and a server that went back
@@ -184,6 +186,8 @@ class _Batch:
 
     def _like(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         _need_number(line.get("at"))
+        if line.get("kind") == "episode":
+            return self._like_episode(c, line, who, at)
         kind, key, on = line.get("kind"), _name(line.get("key")), line.get("on")
         if kind not in ("album", "track") or not isinstance(on, bool):
             raise _Refused("line")
@@ -199,6 +203,20 @@ class _Batch:
                 taken = True
                 self.said += [(who, kind, k, on) for k in (follow(who, on, "") if follow else shown)]
         return taken, key, _once(k for _name, shown, _follow in albums for k in shown)
+
+    def _like_episode(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
+        if not podcasts.ready():
+            raise _Refused("off")
+        on = line.get("on")
+        if not isinstance(on, bool):
+            raise _Refused("line")
+        there = podcasts.said_later(c, who, line.get("podcast"), line.get("episode"), line.get("title"), line.get("published"), ended=not on)
+        if there is None:
+            raise _Refused("episode")
+        taken = podcasts.like_at(c, who, there, on, at)
+        if taken:
+            self.said.append((who, "episode", str(line["episode"]), on))
+        return taken, "", []
 
     def _tag(self, c, line: dict, who: str, at: float) -> tuple[bool, str, list[str]]:
         _need_number(line.get("at"))

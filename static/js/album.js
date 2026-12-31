@@ -361,11 +361,14 @@ function showLike(kind, id, liked) {
   if (kind === 'album') {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
+  } else if (kind === 'episode') {
+    Podcasts.showLiked(id, liked);
+    if (playerState?.track?.id === id) playerState.track.liked = liked;
   } else {
     for (const list of [_tl.tracks, _searchResults, likedTracks, _currentAlbum?.tracks || []]) for (const t of list) if (t.id === id) t.liked = liked;  // drawn again from these
     Playlists.liked(id, liked);
   }
-  return hearts;
+  return kind === 'episode' ? [...document.querySelectorAll(`[data-like="episode:${id}"]`)] : hearts;  // a row may have got its heart only now
 }
 
 // Likes made on another screen come with the player's state. Those of the first answer are in the page already.

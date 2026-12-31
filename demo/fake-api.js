@@ -705,8 +705,10 @@
     function episodeJson(e) {
       const { places, since } = podcastsOf(), at = places[e.id];
       return { id: e.id, podcast: e.podcast, title: e.title, short_title: e.short_title, published: e.published, duration: e.duration, position: at?.position || 0, played: !!at?.played,
-        new: !at && e.published > (since[e.podcast] ?? 0), gone: false, ...soundOf(e) };
+        new: !at && e.published > (since[e.podcast] ?? 0), gone: false, liked: !!likedOf()[e.id], ...soundOf(e) };
     }
+    /** The episodes that a profile likes: a number -> when. */
+    const likedOf = (id = who) => (podcastsOf(id).likes ||= {});
 
     const episodesOf = p => [...episodeOf.values()].filter(e => e.podcast === p.id);
     function podcastBrief(p) {
@@ -735,6 +737,10 @@
       if (s.playing) keepPlace();
       const { follows, places } = podcastsOf(), m = path.match(/^\/api\/podcasts(?:\/(episodes\/)?(\d{1,15}))?$/);
       const no = { status: 404, body: { error: 'not found' } };
+      if (path === '/api/podcasts/liked') {
+        const start = Number(params.get('start')) || 0, likes = likedOf(), list = Object.keys(likes).map(Number).filter(id => podcastsOf().follows.includes(episodeOf.get(id).podcast)).sort((a, b) => likes[b] - likes[a] || b - a);
+        return ok({ total: list.length, items: list.slice(start, start + PODCAST_PAGE).map(id => { const e = episodeOf.get(id); return { ...episodeJson(e), podcast_title: e.of.title, art_hash: e.of.art_hash }; }), more: list.length > start + PODCAST_PAGE });
+      }
       if (!m) return no;
       if (!m[2]) {
         const on = Object.keys(places).map(Number).filter(id => places[id].position > 0 && !places[id].played && follows.includes(episodeOf.get(id)?.podcast)).sort((a, b) => places[b].changed - places[a].changed)[0];
@@ -956,7 +962,7 @@
         profile: who, likes: [],
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
-        track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: mine().likedTracks.includes(t.id),
+        track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: isEpisode(t.id) ? !!likedOf()[t.id] : mine().likedTracks.includes(t.id),
           ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, waveform: true, meters: true, meters_coming: false, ...soundOf(t) } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
@@ -1592,12 +1598,20 @@
         if (told.has(id)) return { id, is: 'known' };
         if (!['listen', 'like', 'tag', 'episode'].includes(what)) return { id, is: 'refused', why: typeof what === 'string' ? 'unknown' : 'line' };
         if (!profiles().some(p => p.id === profile)) return { id, is: 'refused', why: 'profile' };
-        if (what === 'episode') {
+        if (what === 'episode' || (what === 'like' && line.kind === 'episode')) {
           if (!s.podcastsOn) return { id, is: 'refused', why: 'off' };
           const e = episodeOf.get(line.episode), theirs = podcastsOf(profile);
-          if (![at, line.position].every(x => Number.isFinite(x) && x >= 0) || typeof line.played !== 'boolean') return { id, is: 'refused', why: 'line' };
+          if (what === 'like' ? !(at >= 0) || typeof on !== 'boolean' : ![at, line.position].every(x => Number.isFinite(x) && x >= 0) || typeof line.played !== 'boolean') return { id, is: 'refused', why: 'line' };
           if (!e || e.podcast !== line.podcast || !theirs.follows.includes(e.podcast) || (e.title !== line.title && (!line.published || e.published !== line.published))) return { id, is: 'refused', why: 'episode' };
           told.set(id, true);
+          if (what === 'like') {
+            const name = JSON.stringify(['like of an episode', profile, e.id]), likes = likedOf(profile);
+            if (at <= (told.get(name) || 0)) return { id, is: 'older' };
+            told.set(name, at);
+            if (on) likes[e.id] ??= Math.min(at, now);
+            else delete likes[e.id];
+            return { id, is: 'taken' };
+          }
           const then = Math.min(at, now), over = line.played || episodeOver(line.position, e.duration);
           if (then <= (theirs.places[e.id]?.changed || 0)) return { id, is: 'older' };
           theirs.places[e.id] = { position: over ? 0 : Math.min(Math.round(line.position * 10) / 10, 360000), played: over, changed: then };
@@ -1745,8 +1759,18 @@
       if (path.startsWith('/api/podcasts/')) return podcastsPost(path, body);
       if (path === '/api/playlists' || path.startsWith('/api/playlists/')) return playlistsPost(path, body);
       if (path === '/api/like') {
-        const id = Number(body.id), list = body.kind === 'album' ? mine().likedAlbums : body.kind === 'track' ? mine().likedTracks : null;
-        if (!list) return err(400, 'kind must be album or track');
+        const id = Number(body.id);
+        if (body.kind === 'episode') {
+          if (!s.podcastsOn) return podcastsOff();
+          const likes = likedOf(), e = episodeOf.get(id);
+          if (body.liked && (!e || !podcastsOf().follows.includes(e.podcast))) return err(404, 'not found');
+          if (!body.liked) delete likes[id];
+          else likes[id] ??= now();
+          changed();
+          return ok({ kind: 'episode', id, liked: !!body.liked });
+        }
+        const list = body.kind === 'album' ? mine().likedAlbums : body.kind === 'track' ? mine().likedTracks : null;
+        if (!list) return err(400, 'kind must be album, track or episode');
         const i = list.indexOf(id);
         if (body.liked && i < 0) list.push(id);
         if (!body.liked && i >= 0) list.splice(i, 1);
