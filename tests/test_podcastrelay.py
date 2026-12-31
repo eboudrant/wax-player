@@ -43,7 +43,7 @@ class Publisher(test_outward.Internet, test_door.Doors):
 
     def all_places_are_free(self):
         until = time.monotonic() + 3
-        while (podcastrelay._readers or outward.EPISODE.room._value < 4) and time.monotonic() < until:
+        while podcastrelay._readers and time.monotonic() < until:
             time.sleep(0.02)
         self.assertEqual((podcastrelay._readers, outward.EPISODE.room._value), (set(), 4))
 

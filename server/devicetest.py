@@ -549,7 +549,6 @@ def start(udn: str, step: str = "") -> dict:
         if pl.external and pl._busy():
             raise UpnpError(f"{dev.name} plays from another source: stop it first, it could not be given back")
         run = Run(pl, dev, calibrate._saved_state(pl), step, before)
-        pl._asking = None  # as in calibrate.start
         pl.calibrating = pl.testing = True
         pl.lev.cancel()
         pl._close_listen("stopped")
