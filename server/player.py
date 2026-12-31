@@ -1108,13 +1108,15 @@ class Player:
 
     def _still_the_one_before(self, transport: str, qpos: int | None) -> bool:
         """(lock held) An episode was paused before it started, and the device is seen with our track before it, which it was told to stop: no
-        news, it is slow. When it plays on after a while, it is told once more."""
-        if not self._unasked_at:
+        news, it is slow. When it plays on after a while, it is told once more. Long after, somebody started it there."""
+        since = time.time() - self._unasked_at
+        if not 0 <= since < SETTLES * 4:
+            self._unasked_at = 0.0
             return False
         if transport not in ("PLAYING", "TRANSITIONING") or qpos is None or qpos == self.index:
             self._unasked_at = 0.0
             return False
-        if time.time() - self._unasked_at >= SETTLES:
+        if since >= SETTLES:
             self._unasked_at = 0.0
             with contextlib.suppress(UpnpError):  # refused: it is shown as it is
                 self._dev().call(AVT, "Pause", InstanceID=0)
