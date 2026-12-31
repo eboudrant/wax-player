@@ -162,6 +162,12 @@ class BrowserDevice(Device):
                 self.cmd += 1
             return {}
 
+    def be_quiet(self) -> None:
+        """Paused, also while its page is silent: it is told so when it is back."""
+        with _lock:
+            self.want = self.transport = "PAUSED_PLAYBACK"
+            self.cmd += 1
+
     # ── the page's side ───────────────────────────────────
 
     def sync(self, tab: str, report: dict, claim: bool = False) -> dict:
