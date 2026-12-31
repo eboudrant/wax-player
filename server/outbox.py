@@ -210,7 +210,7 @@ class _Batch:
         on = line.get("on")
         if not isinstance(on, bool):
             raise _Refused("line")
-        there = podcasts.said_later(c, who, line.get("podcast"), line.get("episode"), line.get("title"), line.get("published"))
+        there = podcasts.said_later(c, who, line.get("podcast"), line.get("episode"), line.get("title"), line.get("published"), ended=not on)
         if there is None:
             raise _Refused("episode")
         taken = podcasts.like_at(c, who, there, on, at)

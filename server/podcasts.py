@@ -841,15 +841,15 @@ def anybody_follows(asked: int) -> bool:
     )
 
 
-def said_later(c, who: str, podcast, asked, title, published) -> int | None:
+def said_later(c, who: str, podcast, asked, title, published, ended: bool = False) -> int | None:
     """The row of the episode that a client means, when it is the one it was: `title` or `published` still as said, as a publisher may
-    correct one of them. None: not there, or this profile does not follow it; never which."""
+    correct one of them. None: not there, or this profile does not follow it; never which. `ended`: also one it stopped following."""
     if type(asked) is not int or not is_one(asked) or type(podcast) is not int or not 0 < podcast < 2**62:
         return None
     row = c.execute(
         "SELECT e.id, e.title, e.published FROM u.podcast_episodes e JOIN u.podcast_follows f ON f.podcast = e.podcast"
-        " WHERE e.id = ? AND e.podcast = ? AND f.profile = ? AND f.ended IS NULL",
-        (asked - NUMBERS, podcast, who),
+        " WHERE e.id = ? AND e.podcast = ? AND f.profile = ? AND (? OR f.ended IS NULL)",
+        (asked - NUMBERS, podcast, who, ended),
     ).fetchone()
     same = row and ((row["title"] == title != podcastfeed.UNTITLED) or (type(published) in (int, float) and row["published"] == published != 0))
     return row["id"] if same else None
@@ -904,10 +904,18 @@ def mark(asked, played) -> dict:
 
 
 def like(asked, on: bool) -> None:
+    """By hand: the last word, whatever the clock says. Taking a like back always works for who has it, also twice, and when the podcast is
+    no longer followed; and one that was taken back can be given again to an episode that left its feed."""
+    row, who = _row(asked), profiles.chosen(profiles.current())
     with database.lock():
-        _of_mine(asked)
         c = database.conn()
-        like_at(c, profiles.chosen(profiles.current()), _row(asked), on, time.time())
+        had = c.execute("SELECT 1 FROM u.podcast_likes WHERE profile = ? AND episode = ?", (who, row)).fetchone()
+        if not had:
+            _of_mine(asked)
+        elif on and not follows(asked, who):
+            raise NotHere
+        c.execute("UPDATE u.podcast_likes SET changed = 0 WHERE profile = ? AND episode = ?", (who, row))
+        like_at(c, who, row, on, time.time())
         c.commit()
 
 

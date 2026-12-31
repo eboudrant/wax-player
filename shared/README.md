@@ -53,7 +53,7 @@ outside `"meters_coming"` is always false. The server keeps the place, not in pr
 
 **An episode can be liked** (`"episode_likes"` in `can`): `POST /api/like` `{"kind": "episode", "id": <its number>, "liked": true}`, by who follows its podcast; taking a like back
 always works. `liked` is in every answer about an episode and in `/api/player`, and `likes` there tells of it with the kind `episode`. `GET /api/podcasts/liked?start=0`: those of all
-podcasts, the last liked first, 50 at a time. Told later: the line `like` with `"kind": "episode"` and the names that the line `episode` has. A like goes with the podcast, 30 days after
+podcasts, the last liked first, 50 at a time; a like that changes between two pages moves the rest by one, so pass over a number that is there already, and read again when `likes` tells of a change. Told later: the line `like` with `"kind": "episode"` and the names that the line `episode` has. A like goes with the podcast, 30 days after
 this profile stopped following it.
 
 **What an episode's file is**: `codec` (`"mp3"`, `"aac"`, `"flac"`, as a track's), `bitrate` (the average in kbit/s, so "MP3 128 kbit/s"), `sample_rate` and `bits`, in every answer about an

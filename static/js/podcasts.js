@@ -56,7 +56,10 @@ const Podcasts = (() => {
   let later = null;
   let likedOn = false;  // the tab shows the liked episodes only
   let liked = null;     // those: { total, items }; null: not asked yet, false: they could not be had
-  let likedAsked = 0;
+  let likedAsked = 0;   // as `seq`, for those
+  let likedBusy = false;
+  let likedAt = 0;      // when they were read; 0: out of date
+  const said = new Map();  // an episode's number -> { on, at }: likes that this page knows of. An answer asked for before that does not undo one
   const notes = new Map();  // an episode's number -> its notes, asked once
 
   const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
@@ -147,10 +150,17 @@ const Podcasts = (() => {
 
   /** An episode was liked, or no longer, here or elsewhere (album.js showLike). A row gets its heart; one that is taken back stays, empty, until the list is drawn anew. */
   function showLiked(id, on) {
+    said.set(id, { on, at: Date.now() });
     const here = _known(id);
     for (const e of here) e.liked = on;
     drawn = '';
-    if (on && here.length && !document.querySelector(`.pod-line [data-like="episode:${id}"]`)) _redraw();
+    if (on && here.length && !$(currentView === 'podcast' ? 'podcast-body' : 'browse-body').querySelector(`.pod-line [data-like="episode:${id}"]`)) _redraw();
+  }
+
+  /** What was asked for at `at` may be from before a like. */
+  function _asLiked(items, at) {
+    for (const e of items) if (e && said.get(e.id)?.at >= at) e.liked = said.get(e.id).on;
+    return items;
   }
 
   /** From where the device is: quick presses add up on the server. */
@@ -220,6 +230,7 @@ const Podcasts = (() => {
 
   /** The liked episodes of all podcasts, the last liked first, in place of what else the tab shows. */
   function _likedTab(box, q) {
+    if (!likedBusy && Date.now() - likedAt > AGAIN_AFTER) loadLiked();
     const list = (liked?.items || []).filter(e => !q || foldText(`${e.title} ${e.podcast_title}`).includes(q));
     const rows = liked === null ? '<div class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>'
       : !liked ? moreFailedHtml('Podcasts.loadLiked()', 'The liked episodes')
@@ -230,37 +241,44 @@ const Podcasts = (() => {
 
   function toggleLiked() {
     likedOn = !likedOn;
-    if (likedOn) loadLiked();
+    likedAt = 0;
     draw();
   }
 
   async function loadLiked() {
     const my = ++likedAsked;
+    likedBusy = true;
     let now = null;
     try {
-      do {
-        const next = await apiGet(`/api/podcasts/liked?start=${now ? now.items.length : 0}`);
-        now = { ...next, items: [...(now?.items || []), ...next.items] };
-      } while (now.more && my === likedAsked);
+      for (let start = 0, next; !next || (next.more && next.items.length && my === likedAsked); start += next.items.length) {
+        next = await apiGet(`/api/podcasts/liked?start=${start}`);
+        const here = new Set(now?.items.map(e => e.id));
+        now = { ...next, items: [...(now?.items || []), ...next.items.filter(e => !here.has(e.id))] };
+      }
     } catch (e) { now = null; }
     if (my !== likedAsked) return;
+    likedBusy = false;
+    likedAt = Date.now();
     liked = now || liked || false;
     if (_onTab() && likedOn) draw();
   }
 
-  /** A like was saved, here or elsewhere (library.js onLikesChanged): the list, when it is open. */
+  /** A like was saved, here or elsewhere (library.js onLikesChanged): the list is read again, now or when it is shown next. */
   function likesChanged() {
+    likedAsked++;
+    likedBusy = false;
+    likedAt = 0;
     if (_onTab() && likedOn) loadLiked();
   }
 
   async function load() {
     askedAt = Date.now();
-    if (likedOn && _onTab()) loadLiked();
-    const my = asking = ++seq;
+    const my = asking = ++seq, began = Date.now();
     const now = await apiGet('/api/podcasts').catch(() => null);
     if (my !== seq) return;
     asking = 0;
     const before = JSON.stringify(mine);
+    if (now) _asLiked([now.go_on], began);
     mine = now || mine || false;
     askedAt = Date.now();
     if (JSON.stringify(mine) !== before) {
@@ -282,7 +300,8 @@ const Podcasts = (() => {
 
   /** What is shown may be old: read again, quietly. */
   function _readAgain() {
-    askedAt = 0;
+    askedAt = likedAt = 0;
+    if (_onTab() && likedOn) loadLiked();
     if (_onTab() || (currentView === 'podcast' && page)) load();
     if (currentView === 'podcast' && page) _read(page.id, true);
   }
@@ -320,7 +339,7 @@ const Podcasts = (() => {
   /** The podcast from the server, as many of its episodes as are shown, or its first ones (`first`). `quiet`: a page that is there stays when
    *  it cannot be had. True when the page shows it; null when something else was asked for meanwhile. */
   async function _read(id, quiet = false, first = false) {
-    const my = ++opened, only = choice, wanted = quiet && !first && page ? page.items.length : 0;
+    const my = ++opened, only = choice, wanted = quiet && !first && page ? page.items.length : 0, began = Date.now();
     let p;
     try {
       p = await apiGet(_url(id, 0, only));
@@ -340,6 +359,7 @@ const Podcasts = (() => {
       return null;
     }
     if (my !== opened || currentView !== 'podcast') return null;
+    _asLiked(p.items, began);
     const answer = JSON.stringify([only, was, p]);
     if (quiet && page && answer === drawn) return true;
     page = p;
@@ -420,14 +440,14 @@ const Podcasts = (() => {
     if (loading || !p?.more) return;
     loading = true;
     more?.disconnect();
-    const my = opened;
+    const my = opened, began = Date.now();
     let next = null;
     try { next = await apiGet(_url(p.id, p.items.length, onlyNew)); } catch (e) { /* a tap asks again */ }
     loading = false;
     if (page !== p || my !== opened) return _watchEnd();
     if (!next) { $('podcast-more').innerHTML = moreFailedHtml('Podcasts.rest()'); return; }
     $('podcast-more').innerHTML = '';
-    const here = new Set(p.items.map(e => e.id)), new_ = next.items.filter(e => !here.has(e.id));  // one that came out meanwhile moves the others on
+    const here = new Set(p.items.map(e => e.id)), new_ = _asLiked(next.items, began).filter(e => !here.has(e.id));  // one that came out meanwhile moves the others on
     drawn = '';
     p.items.push(...new_);
     p.more = next.more;
@@ -647,8 +667,10 @@ const Podcasts = (() => {
     opened++;
     looks++;
     mine = liked = null;
-    likedOn = false;
+    likedOn = likedBusy = false;
     likedAsked++;
+    likedAt = 0;
+    said.clear();
     finding = null;
     askedAt = checkedAt = asking = 0;
     notes.clear();

@@ -114,6 +114,7 @@ class SharedTest(unittest.TestCase):
             " VALUES (1065, 1, 'a', 'https://radio.example/a.mp3', 'Rain', '', 'https://radio.example/', 1, 1800, 1, 0)"
         )
         c.execute("INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES ('main', 1065, 60, 0, 1)")
+        c.execute("INSERT INTO u.podcast_likes (profile, episode, liked, since, changed) VALUES ('main', 1065, 1, 1, 1)")
         c.commit()
         outline = {"duration": 3.0, "points": [0, 180, 255]}
         levels = {"rate": 20, "duration": 3.0, "frames": 1, "levels": "yMjc3A=="}

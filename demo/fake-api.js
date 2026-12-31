@@ -738,7 +738,7 @@
       const { follows, places } = podcastsOf(), m = path.match(/^\/api\/podcasts(?:\/(episodes\/)?(\d{1,15}))?$/);
       const no = { status: 404, body: { error: 'not found' } };
       if (path === '/api/podcasts/liked') {
-        const start = Number(params.get('start')) || 0, likes = likedOf(), list = Object.keys(likes).map(Number).sort((a, b) => likes[b] - likes[a] || b - a);
+        const start = Number(params.get('start')) || 0, likes = likedOf(), list = Object.keys(likes).map(Number).filter(id => podcastsOf().follows.includes(episodeOf.get(id).podcast)).sort((a, b) => likes[b] - likes[a] || b - a);
         return ok({ total: list.length, items: list.slice(start, start + PODCAST_PAGE).map(id => { const e = episodeOf.get(id); return { ...episodeJson(e), podcast_title: e.of.title, art_hash: e.of.art_hash }; }), more: list.length > start + PODCAST_PAGE });
       }
       if (!m) return no;
