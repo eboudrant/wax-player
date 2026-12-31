@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from server import config, database, meters, renderers, scanner, waveform
+from server import config, database, media, meters, renderers, scanner, waveform
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -44,8 +44,8 @@ class ParseTest(unittest.TestCase):
             "frame:1    pts:2205    pts_time:0.05\n"
             "lavfi.astats.1.Peak_level=-3.0\nlavfi.astats.1.RMS_level=-10.0\n"
         )
-        self.assertEqual(list(meters.parse(text)), [160, 0, 236, 0, 200, 200, 228, 228], "one channel only: both sides")
-        self.assertEqual(meters.parse(""), b"")
+        self.assertEqual(list(b"".join(meters.frames(text.splitlines()))), [160, 0, 236, 0, 200, 200, 228, 228], "one channel only: both sides")
+        self.assertEqual(b"".join(meters.frames([])), b"")
 
 
 class BehindTest(unittest.TestCase):
@@ -77,7 +77,7 @@ class BehindTest(unittest.TestCase):
 
     def test_without_nice_they_are_read_all_the_same(self):
         with unittest.mock.patch("shutil.which", return_value=None):
-            self.assertEqual(meters._behind(), [])
+            self.assertEqual(media._behind(), [])
 
     def test_one_at_a_time_so_an_outline_finds_a_place(self):
         go, at_work, most = threading.Event(), [], []

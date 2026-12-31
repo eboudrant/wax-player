@@ -15,15 +15,13 @@ import hashlib
 import json
 import math
 import os
-import re
-import subprocess
 import threading
 from pathlib import Path
 
-from server import config
+from server import config, media
 
 POINTS = 1000
-RATE = 8000  # Hz: plenty for an outline, and a light filter
+RATE = media.OUTLINE_RATE
 CACHE_MB = int(os.environ.get("WAVEFORM_CACHE_MB", 100))
 
 _compute = threading.Semaphore(2)  # at most two ffmpeg runs at a time (scans also use ffmpeg)
@@ -63,38 +61,10 @@ def levels(rms_db: list[float], points: int = POINTS) -> list[int]:
     return [max(0, min(255, round((v - (top - RANGE_DB)) / RANGE_DB * 255))) if v != -math.inf else 0 for v in rms_db]
 
 
-def _parse_rms(text: str) -> list[float]:
-    out = []
-    for m in re.finditer(r"RMS_level=(\S+)", text):
-        try:
-            out.append(float(m.group(1)))
-        except ValueError:
-            out.append(-math.inf)
-    return out
-
-
 def compute(path: Path, duration: float) -> dict | None:
-    """Run ffmpeg (loudness of POINTS equal slices, astats filter) and return the waveform, or None if it fails."""
-    if duration <= 0:
-        return None
-    per = max(1, math.ceil(duration * RATE / POINTS))
-    graph = (
-        f"aformat=channel_layouts=mono,aresample={RATE},asetnsamples=n={per}:p=0,"
-        "astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,ametadata=print:file=-"
-    )
-    try:
-        out = subprocess.run(
-            [config.FFMPEG, "-v", "error", "-i", str(path), "-af", graph, "-f", "null", "-"],
-            capture_output=True,
-            timeout=300,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    rms = _parse_rms(out.stdout.decode(errors="replace"))
-    if out.returncode != 0 or not rms:
-        return None
-    return {"duration": duration, "points": levels(rms)}
+    """The loudness of POINTS equal slices as the waveform, or None if it cannot be had."""
+    rms = media.outline(path, duration, POINTS) if duration > 0 else []
+    return {"duration": duration, "points": levels(rms)} if rms else None
 
 
 def get(path: Path, duration: float, outside: bool = False) -> dict | None:
