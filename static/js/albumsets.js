@@ -518,7 +518,7 @@ const AlbumSets = (() => {
     }
     el.remove();
     renderSummary();
-    actionToast({ kind: 'done', text: 'It is not suggested again', key: 'set-refused', action: ['Undo', async () => {
+    actionToast({ kind: 'done', timeout: 30000, text: 'It is not suggested again', key: 'set-refused', action: ['Undo', async () => {
       await post('/api/sets/allow', { place }).catch(e => toast(e.message, 'error'));
       renderSummary();
       if (currentView === 'album' && _currentAlbum) openAlbumPage(_currentAlbum.id);

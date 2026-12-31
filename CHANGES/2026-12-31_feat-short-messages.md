@@ -10,7 +10,7 @@
 - As wide as its words, over the player bar, at least 48 high. A sign says what kind it is: a tick, "!", "i", or the cover of the album it is about. One button at most.
 - It rises as a round with its sign and opens to its width. The next one takes its place. Where less movement is asked for, it only fades.
 - One at a time: no stack, no "+N more", no "Clear all", no x, no line that runs out. A swipe down or sideways and Esc close it.
-- An error stays 4 seconds before anything but another error takes its place. A notice (a new album, a new version) comes back for the rest of its 30 seconds when something else was said meanwhile.
+- An error stays 4 seconds before anything but another error takes its place. A notice (a new album, a new version) comes back once, for the rest of its 30 seconds and 4 at least, when something else was said meanwhile.
 - A new album has "Show" only. Several at once are one message. A new version has "What's new", whose window has the button to update.
 - A text longer than two lines is cut; a tap shows all of it.
 

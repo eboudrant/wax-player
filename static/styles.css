@@ -484,8 +484,9 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
 }
 
 /* ── SHORT MESSAGES (toasts.js): one, as wide as its words, over the player bar; it opens out of its sign ──────── */
-#toast-container { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: 9999; width: min(480px, calc(100vw - 24px)); pointer-events: none; }
-.toast-list { display: flex; justify-content: center; }
+/* it stands on the player bar and shows nothing below its own edge: a message comes and goes behind the bar */
+#toast-container { position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%); z-index: 9999; width: min(480px, calc(100vw - 24px)); padding: 48px 0 12px; overflow-y: clip; pointer-events: none; }
+.toast-list { display: flex; justify-content: center; align-items: flex-end; }  /* at the bottom also while it leaves */
 .app-toast {
   position: relative; overflow: hidden; min-width: 48px; max-width: 100%; border-radius: min(var(--wx-radius-full), 24px);
   background: rgb(var(--wx-surface-top) / 0.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
@@ -496,7 +497,7 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
 .app-toast.dragging { transition: none; cursor: grabbing; }
 .app-toast.closing { position: absolute; pointer-events: none; }  /* the next one has its place already */
 .toast-in { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 18px 6px 12px; }
-.app-toast.covered .toast-in { padding-left: 7px; }
+.toast-in.covered { padding-left: 7px; }
 .toast-in:has(.toast-do) { padding-right: 7px; }
 .toast-was { position: absolute; inset: 0 auto auto 0; pointer-events: none; }
 .toast-sign { width: 24px; height: 24px; flex: none; border-radius: 50%; background: rgb(var(--wx-on-surface)); color: rgb(var(--wx-surface)); }

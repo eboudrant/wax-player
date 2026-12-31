@@ -397,7 +397,7 @@ test.describe('Library', () => {
     await page.clock.fastForward(1600);
     await expect(message(page)).toHaveText('Folder path copied');  // the last word, once
     await sign('info');
-    await page.clock.fastForward(4100);
+    await page.clock.fastForward(4700);
     await expect(message(page)).toHaveCount(0);
     await page.evaluate(() => { toast('One', 'error'); toast('Another', 'error'); });  // two errors: the newer one at once
     await expect(message(page)).toHaveText('Another');
@@ -408,6 +408,7 @@ test.describe('Library', () => {
   test('a short message goes with a swipe down or sideways, or Esc; a short drag springs back; twice the same is one', async ({ page }) => {
     await stopped(page);
     const drag = async (dx, dy) => {
+      await message(page).evaluate(e => Promise.all(e.getAnimations({ subtree: true }).map(x => x.finished.catch(() => {}))));  // it is in its place
       const box = await message(page).boundingBox();
       const [x, y] = [box.x + 30, box.y + 20];
       await page.mouse.move(x, y);
@@ -443,7 +444,7 @@ test.describe('Library', () => {
     await page.clock.fastForward(10000);
     await page.evaluate(() => toast('Saved'));
     await expect(message(page)).toHaveText('Saved');
-    await page.clock.fastForward(4100);
+    await page.clock.fastForward(4700);
     await expect(message(page)).toContainText('New Album');  // 20 s left
     await message(page).hover();
     await page.clock.fastForward(60000);
@@ -454,10 +455,35 @@ test.describe('Library', () => {
     await page.clock.fastForward(1500);
     await expect(message(page)).toHaveCount(0);
 
+    await page.evaluate(() => { notice('New Album', 'n'); toast('Saved'); });
+    await page.clock.pauseAt(new Date(FAKE.NOW * 1000 + 3600e3));
+    await page.evaluate(() => { Toasts.clear(); notice('New Album', 'n'); toast('Saved'); });
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(260);
+    await expect(page.locator('.app-toast')).toHaveCount(0);  // the one is gone before the other comes
+    await page.clock.runFor(200);
+    await expect(page.locator('.app-toast')).toHaveCount(0);
+    await page.clock.runFor(100);
+    await expect(message(page)).toContainText('New Album');
+    await page.evaluate(() => Toasts.clear());
+    await page.clock.runFor(1000);
+    await page.clock.resume();
+
+    await page.evaluate(() => notice('Old', 'o'));
+    await page.clock.fastForward(29000);
+    await page.evaluate(() => toast('Saved'));
+    await page.clock.fastForward(4700);
+    await page.clock.fastForward(2500);
+    await expect(message(page)).toContainText('Old');  // 4 s at least, not the one second that was left
+    await page.evaluate(() => toast('Saved'));
+    await expect(message(page)).toHaveText('Saved');
+    await page.clock.fastForward(4700);
+    await expect(message(page)).toHaveCount(0);  // it came back once already
+
     await page.evaluate(() => { notice('First', 'a'); toast('Saved'); notice('Second', 'b'); });
     await expect(message(page)).toHaveText('Saved');  // a notice does not push feedback away
     await page.evaluate(() => Toasts.close('a'));     // one that no longer applies does not come
-    await page.clock.fastForward(4100);
+    await page.clock.fastForward(4700);
     await expect(message(page)).toContainText('Second');
     await page.keyboard.press('Escape');
     await expect(message(page)).toHaveCount(1);
@@ -465,6 +491,58 @@ test.describe('Library', () => {
     await message(page).getByRole('button').press('Escape');
     await expect(message(page)).toHaveCount(0);
     expect(await page.evaluate(() => window.gone)).toBe(1);
+  });
+
+  test('a short message under a finger or the mouse: replaced, or let go outside, it still leaves; one at its end stays in its place', async ({ page }) => {
+    await stopped(page);
+    const still = () => message(page).evaluate(e => Promise.all(e.getAnimations({ subtree: true }).map(x => x.finished.catch(() => {}))));
+    const middle = async () => {
+      await still();
+      const box = await message(page).boundingBox();
+      return [box.x + 20, box.y + 20, box];
+    };
+    await page.evaluate(() => actionToast({ text: 'New Album', key: 'n', action: ['Show', () => {}] }));
+    const [x, y] = await middle();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.evaluate(() => toast('Saved'));
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(4100);
+    await page.clock.fastForward(600);
+    await expect(message(page)).toContainText('New Album');
+    await page.clock.fastForward(31000);
+    await expect(message(page)).toHaveCount(0);
+
+    await page.evaluate(() => toast('Let go outside'));
+    const [x2, , box] = await middle();
+    await page.mouse.move(x2, box.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(x2, box.y - 3);
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(4100);
+    await expect(message(page)).toHaveCount(0);
+
+    await page.evaluate(() => toast('It leaves'));
+    await still();
+    const jump = await page.evaluate(() => {
+      const e = document.querySelector('.app-toast'), was = e.getBoundingClientRect().bottom;
+      Toasts.clear();
+      return Math.abs(e.getBoundingClientRect().bottom - was);
+    });
+    expect(jump).toBeLessThan(5);
+
+    await page.evaluate(() => { window.times = 0; Toasts.show({ text: 'Removed', kind: 'done', action: ['Undo', () => { window.times++; }] }); });
+    await page.evaluate(() => { const b = document.querySelector('.app-toast:not(.closing) .toast-do'); b.click(); b.click(); });
+    expect(await page.evaluate(() => window.times)).toBe(1);
+
+    await page.evaluate(() => toast('No answer', 'error'));  // said again: it is new again
+    await page.clock.fastForward(5000);
+    await page.evaluate(() => { toast('No answer', 'error'); toast('Copied'); });
+    await expect(message(page)).toHaveText('No answer');
+    await page.clock.fastForward(4100);
+    await expect(message(page)).toHaveText('Copied');
   });
 
   test('the look of short messages, and a long one: two lines, all of it after a tap', async ({ page }) => {
@@ -6186,6 +6264,7 @@ test.describe('Pages', () => {
       first();
       if (status === 200) { await expect.poll(() => !!go).toBe(true); go(); }
       await expect(page.locator('#toast-container')).toContainText(status === 503 ? 'Not all of Long 503 is saved' : 'Saved as Long 200');
+      await expect(page.locator('.app-toast:not(.closing) .toast-sign').first()).toHaveClass(`toast-sign ${status === 503 ? 'error' : 'done'}`);
       await expect(page.locator('#playlist-name')).toBeVisible();
       await expect(page.locator('#playlist-name-field')).toHaveValue('Another');
       await expect(page.locator('#playlist-name-save')).toBeEnabled();
