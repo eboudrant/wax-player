@@ -91,7 +91,7 @@ def _make(source: Path, version: str, rate: int | None, to: Path) -> Path | None
         )
         now = source.stat()
         if out.returncode or files.version(now.st_size, now.st_mtime) != version:  # it changed meanwhile
-            log.warning("no smaller copy: %s", out.stderr.decode(errors="replace").strip()[-300:] or "the file changed")
+            log.warning("no smaller copy: %s", files.unnamed(out.stderr, source) or "the file changed")
             return None
         part.replace(to)
         return to

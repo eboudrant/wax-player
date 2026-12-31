@@ -159,6 +159,7 @@ const Updates = (() => {
 
   async function render() {
     const box = $('updates-settings');
+    _renderLog();  // also when the rest does not come
     try {
       await Promise.all([load(), ReleaseNotes.load()]);
     } catch (e) {
@@ -201,7 +202,6 @@ const Updates = (() => {
       <div id="updates-part">${_updatePart()}</div>
       ${_resultPart()}
       ${ReleaseNotes.list(s.releases)}`;
-    _renderLog();
   }
 
   /** The end of what the server said, and a button that keeps all of it (server/serverlog.py). For an admin, at home: nothing for anybody else. */
@@ -215,7 +215,7 @@ const Updates = (() => {
       box.innerHTML = '';
       return;
     }
-    const at = l => `<span class="text-on-surface-v">${esc(l.at.slice(11))}</span>  ${esc(l.text)}`;
+    const at = l => `<span class="text-on-surface-v">${esc(l.at.slice(0, 10) === log.today ? l.at.slice(11) : l.at)}</span>  ${esc(l.text)}`;
     box.innerHTML = `<p class="settings-sub">Server log</p>
       <div class="bg-surface-low rounded-lg px-4 py-3">
         <p class="text-sm text-on-surface">What the server did in the last ${log.days} days, to find out what went wrong.</p>

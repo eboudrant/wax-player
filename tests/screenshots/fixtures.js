@@ -142,8 +142,8 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/settings/podcasts') return json(route, { on: !!route.request().postDataJSON()?.on, off: '' });
     if (p === '/api/settings/small_stream') return json(route, { on: !!route.request().postDataJSON()?.on, off: '' });
     if (p === '/api/settings/scan_check') return json(route, { scan: { ...LIBRARIES.scan, check_min: route.request().postDataJSON().minutes } });
-    if (p === '/api/log') return json(route, { days: 7, lines: [
-        { at: '2026-12-05 09:32:33', text: 'Wax Player 1.2.3 is running' },
+    if (p === '/api/log') return json(route, { days: 7, today: '2026-12-05', lines: [
+        { at: '2026-12-04 22:15:08', text: 'Wax Player 1.2.3 is running' },
         { at: '2026-12-05 09:32:36', text: 'renderer found: Living Room' },
         { at: '2026-12-05 09:38:51', text: 'an episode is fetched for its waveform (228 MB)' },
         { at: '2026-12-05 09:41:17', text: 'an episode gets no waveform or meters: the disk is too full' },

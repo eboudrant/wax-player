@@ -7319,7 +7319,8 @@ test.describe('new versions (updates.js)', () => {
     await mockApi(page);
     await page.goto('/#settings/updates');
     const box = page.locator('#updates-log');
-    await expect(box.locator('pre')).toContainText('09:41:17  an episode gets no waveform or meters: the disk is too full');
+    await expect(box.locator('pre')).toContainText('2026-12-04 22:15:08  Wax Player 1.2.3 is running');  // of another day
+    await expect(box.locator('pre')).toContainText('\n09:41:17  an episode gets no waveform or meters: the disk is too full');
     await expect(box.getByRole('link', { name: 'Save the log' })).toHaveAttribute('href', /^\/api\/log\/file\?profile=/);
     await bare(page);
     await page.waitForLoadState('networkidle');

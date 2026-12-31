@@ -117,9 +117,10 @@ def _days() -> list[Path]:
 
 
 def _tidy_up() -> None:
-    oldest = time.strftime("%Y-%m-%d", time.localtime(time.time() - (DAYS - 1) * 86_400))
+    now = time.time()
+    oldest, newest = (time.strftime("%Y-%m-%d", time.localtime(now + days * 86_400)) for days in (1 - DAYS, 1))
     for f in _days():
-        if f.stem < oldest:
+        if not oldest <= f.stem <= newest:  # later than tomorrow: the clock was wrong
             with contextlib.suppress(OSError):
                 f.unlink()
 
@@ -134,7 +135,7 @@ def everything() -> bytes:
 
 
 def last(lines: int = 6) -> dict:
-    """The newest lines, for the page: [{at, text}]."""
+    """The newest lines, for the page: [{at, text}]. `today`: the server's day, a line of another one is shown with its date."""
     found: list[str] = []
     for f in reversed(_days()):
         with contextlib.suppress(OSError), f.open("rb") as day:
@@ -142,4 +143,4 @@ def last(lines: int = 6) -> dict:
             found = day.read().decode(errors="replace").splitlines()[-(lines - len(found)) :] + found
         if len(found) >= lines:
             break
-    return {"days": DAYS, "lines": [{"at": said[:19], "text": said[21:]} for said in found if len(said) > 21]}
+    return {"days": DAYS, "today": time.strftime("%Y-%m-%d"), "lines": [{"at": said[:19], "text": said[21:]} for said in found if len(said) > 21]}

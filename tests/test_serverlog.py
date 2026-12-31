@@ -4,7 +4,9 @@ import io
 import json
 import logging
 import os
+import socket
 import stat
+import struct
 import sys
 import tempfile
 import threading
@@ -15,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import admins, config, serverlog
+from server import admins, config, files, serverlog
 from server.handler import Handler, Server
 
 
@@ -90,7 +92,7 @@ class LogTest(unittest.TestCase):
 
         serverlog.stop()
         (self.data / "log").mkdir()
-        for ago in (1, serverlog.DAYS - 1, serverlog.DAYS + 1):
+        for ago in (1, serverlog.DAYS - 1, serverlog.DAYS + 1, -400):  # the last one from when the clock was wrong
             (self.data / "log" / f"{day(ago)}.log").write_text(f"{day(ago)} 10:00:00  {ago} days ago\n")
         (self.data / "log" / "mine.txt").write_text("not ours")
         serverlog.start(self.data)
@@ -151,6 +153,20 @@ class AnswerTest(unittest.TestCase):
         self.assertEqual((status, said), (200, serverlog.everything()))
         self.assertTrue(headers["Content-Type"].startswith("text/plain"))
         self.assertRegex(headers["Content-Disposition"], r'^attachment; filename="wax-player-log-\d{4}-\d\d-\d\d\.txt"$')
+
+    def test_who_leaves_in_the_middle_is_no_line(self):
+        for _ in range(3):
+            s = socket.create_connection(("127.0.0.1", self.server.server_port))
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # a reset
+            s.close()
+        time.sleep(0.3)
+        self.assertEqual(self.ask("/api/log")[0], 200)
+        self.assertEqual(len(serverlog.last()["lines"]), 1)
+
+    def test_what_ffmpeg_says_names_no_file(self):
+        f = Path("/music/An Artist/02 My Song.flac")
+        said = files.unnamed(f"Error opening input file {f}.\n[flac] 02 My Song.flac: broken".encode(), f)
+        self.assertEqual(said, "Error opening input file the file.\n[flac] the file: broken")
 
     def test_at_home_and_for_an_admin_only(self):
         for path in ("/api/log", "/api/log/file"):

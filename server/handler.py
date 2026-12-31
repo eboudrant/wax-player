@@ -144,6 +144,7 @@ import os
 import re
 import select
 import socket
+import sys
 import threading
 import time
 import urllib.parse
@@ -258,6 +259,11 @@ class Server(http.server.ThreadingHTTPServer):
     # is 5: on Linux the next ones were let in a second late or more, elsewhere refused
     request_queue_size = 128
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """What nobody foresaw, with its traceback. Who left in the middle is none of it."""
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
 
 
 _asked = threading.Condition()
@@ -1966,7 +1972,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 start, at = seektime.byte_at(f, _npt_seconds(tm.group(1)), duration)
             except (seektime.SeekError, ValueError, OSError) as e:
-                print(f"  time seek failed on {f.name}: {e}")
+                print(f"  time seek failed ({f.suffix}): {e.strerror if isinstance(e, OSError) else e}")  # not what plays
                 self.send_response(416)
                 self.end_headers()
                 return
