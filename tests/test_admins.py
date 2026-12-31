@@ -29,13 +29,14 @@ CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/sett
 /api/library/remove /api/library/remove/plan /api/library/remove/batch /api/library/remove/batch/plan /api/library/trash/empty /api/profiles
 /api/profiles/main /api/profiles/abc/remove /api/outside/address /api/outside/client /api/outside/switch /api/outside/people /api/outside/people/remove
 /api/outside/browsers/remove /api/outside/idle/remove /api/outside/check /api/outside/invite
-/api/outside/device /api/settings/podcasts /api/settings/small_stream""".split()
+/api/outside/device /api/settings/podcasts /api/settings/small_stream /api/settings/jam""".split()
 OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser/sync /api/browser/select /api/browser/bye /api/history/12/play
 /api/like /api/outbox /api/scan /api/albums/3/tags /api/albums/3/details /api/albums/3/info/refresh /api/albums/3/cover /api/albums/3/cover/reset
 /api/albums/3/cover/upload /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
 /api/renderers/volume_again /api/settings/theme /api/admin/unlock /api/admin/lock /api/admin/pin /api/outside/reserve /api/outside/prove
 /api/playlists /api/playlists/0123456789abcdef/add /api/podcasts/look /api/podcasts/add /api/podcasts/check /api/podcasts/1/remove
-/api/podcasts/1/restore /api/podcasts/episodes/100000000001 /api/podcasts/bookmark""".split()
+/api/podcasts/1/restore /api/podcasts/episodes/100000000001 /api/podcasts/bookmark
+/api/jam/start /api/jam/name /api/jam/code /api/jam/close /api/jam/away /api/jam/skip /api/jam/end""".split()
 
 
 class ListTest(unittest.TestCase):
@@ -47,7 +48,7 @@ class ListTest(unittest.TestCase):
 
     def test_each_change_the_handler_knows_is_in_one_of_the_lists(self):
         post = HANDLER[HANDLER.index("    def _post(self):") :]
-        named = {p for p in re.findall(r'"(/api/[a-z_/]+[a-z])"', post)} - {"/api/profiles", "/api/sets"}
+        named = {p for p in re.findall(r'"(/api/[a-z_/]+[a-z])"', post)} - {"/api/profiles", "/api/sets", "/api/jam"}
         self.assertEqual(sorted(named - set(CLOSED) - set(OPEN)), [])
 
     def test_the_page_says_who_asks(self):

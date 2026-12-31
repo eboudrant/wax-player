@@ -69,6 +69,8 @@ Phase 1 leftovers: search (FTS5), artist view, Home view. Code map: `server/rend
 X-Wax-Client / X-Wax-Zone headers, queue mode "device" (a queue each) or "shared" (one for all); "auto" is "device" for the server
 (`queue_auto`), and a page that opens shows the room that plays: `static/js/rooms.js`, from `/api/playing`), `server/upnp/` (SSDP, SOAP, DIDL),
 `server/turns.py` (several people's songs in one queue, one for each person, round and round: `Player.begin_turns`, `Entry.guest`: such a song counts in nobody's listening; nothing turns it on yet), `tests/test_turns.py`,
+`server/jam.py` (a jam: friends add songs to what plays at home. `ready()` is the one question; `BUILT`, a constant that stays False until its last part, keeps it shut whatever a setting says; in memory only,
+`end` is the one way out; its code is in an answer for home only, never at the door; guests have no way in yet), `tests/test_jam.py`,
 `server/pausetimes.py` (one line in the log for each pause and play of a client: when it came, was sent, was taken, and was so; no title),
 `server/sonos.py` (Sonos groups, only for a device with ZoneGroupTopology: a group is one line and plays through its leader, `renderers.plays_for`;
 the group's volume; the queue follows a new leader, `player._music_moved`; `tests/fake_sonos.py` is a pretend home, never tried on a real one),
