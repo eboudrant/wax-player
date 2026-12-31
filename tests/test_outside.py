@@ -234,7 +234,7 @@ class OutsideTest(test_door.Doors):
             if (method, path.rstrip("/")) in there or (method, path) == by_name:  # music, pictures and the page's files: these are there
                 continue
             status, said = self.out("kim", method, path, {} if method == "POST" else None, client=C1)
-            if (method, path) in self.COMMANDS:
+            if (method, path) in self.COMMANDS or (method, path) == ("POST", "/api/podcasts/bookmark"):
                 self.assertNotEqual(status, 403, path)
             else:
                 self.assertEqual((status, said), (403, {"error": "this is only there at home"}), f"{method} {path}")
@@ -496,6 +496,11 @@ class OutsideTest(test_door.Doors):
         for who, status, likes in (("sam", 404, []), ("kim", 200, [n])):
             self.assertEqual(self.out(who, "POST", "/api/like", {"kind": "episode", "id": n, "liked": True})[0], status)
             self.assertEqual([e["id"] for e in self.out(who, "GET", "/api/podcasts/liked")[1]["items"]], likes)
+        mark = {"id": "a" * 32, "episode": n, "position": 5, "comment": "mine"}
+        for who, status in (("sam", 404), ("kim", 200), ("sam", 404)):
+            self.assertEqual(self.out(who, "POST", "/api/podcasts/bookmark", mark)[0], status)
+        self.assertEqual(self.out("sam", "POST", "/api/podcasts/bookmark", {"id": "a" * 32, "gone": True})[0], 404)
+        self.assertEqual([m["comment"] for m in self.out("kim", "GET", f"/api/podcasts/episodes/{n}")[1]["marks"]], ["mine"])
         self.assertEqual(self.out("kim", "POST", f"/api/podcasts/episodes/{n}", {"played": "yes"})[0], 400)
 
     def test_playlists_of_ones_own(self):

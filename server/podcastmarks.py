@@ -100,9 +100,11 @@ def change(body: dict) -> dict:
         if not old and not is_place(body["position"]):
             raise podcasts.PodcastError("position is a number of seconds")
         try:
-            for column, what in (("color_at", color), ("comment_at", comment)):  # by hand: the last word, whatever the clock says
-                if old and what is not None:
-                    c.execute(f"UPDATE u.podcast_marks SET {column} = 0 WHERE profile = ? AND id = ?", (who, mark))  # nosec B608 - the two above
+            c.execute(  # by hand: the last word, whatever the clock says
+                "UPDATE u.podcast_marks SET color_at = CASE WHEN ? THEN 0 ELSE color_at END, comment_at = CASE WHEN ? THEN 0 ELSE comment_at END"
+                " WHERE profile = ? AND id = ?",
+                (color is not None, comment is not None, who, mark),
+            )
             write(c, who, mark, row, old["position"] if old else body["position"], color, comment, now)
             c.commit()
         except Exception:

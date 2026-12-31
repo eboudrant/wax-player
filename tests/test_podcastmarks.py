@@ -106,6 +106,14 @@ class MarksTest(test_episode_likes.LikesBase):
 
     # ── it goes and comes back ──
 
+    def test_by_hand_after_the_clock_was_set_back(self):
+        self.post({"id": A, "episode": self.number, "position": 5, "color": "blue", "comment": "old"})
+        c = database.conn()
+        c.execute("UPDATE u.podcast_marks /* every profile */ SET color_at = color_at + 3600, comment_at = comment_at + 3600")
+        c.commit()
+        self.assertEqual(self.post({"id": A, "comment": "new"})[1]["comment"], "new")
+        self.assertEqual(self.post({"id": A, "color": "pink"})[1], {"id": A, "episode": self.number, "position": 5.0, "color": "pink", "comment": "new"})
+
     def test_thirty_days_for_each(self):
         kim = self.somebody_else()
         self.make()
