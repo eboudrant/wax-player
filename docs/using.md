@@ -30,7 +30,7 @@ at home only.
 - While an episode plays, 10 seconds back and forward stand where previous and next are. Quick taps add up: three are 30 seconds.
 - While an episode plays, the bookmark button in Now Playing saves the place where you are. A tap on a bookmark plays from there, gives it a color or a text, or removes it. Anyone at home who opens your profile can read the text.
 - Each person follows their own podcasts. What you play while incognito keeps no place.
-- The first time somebody who follows the podcast plays an episode at home, its waveform comes after a while (not in private listening). For that Wax Player downloads the whole episode once more, and deletes it again.
+- The first time somebody who follows the podcast plays an episode at home, its waveform comes after a while, mostly growing from left to right (not in private listening). For that Wax Player downloads the whole episode once more, and deletes it again.
 - A new episode of a podcast that somebody here listened to in the last 40 days gets its waveform before anybody plays it, while nothing else plays. The publisher counts that as a download.
 - Wax Player fetches the episodes from the publisher while they play, and keeps none of them. The publisher sees your home's internet address, as with any
   podcast app.

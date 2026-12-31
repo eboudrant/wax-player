@@ -2,6 +2,7 @@
 //  WAVEFORM: SoundCloud style seek bar
 //  The server measures each track's loudness once (server/waveform.py); the seek bar draws it as mirrored bars, the
 //  played part in the accent color, the part up to the pointer lighter on hover. Click or drag to seek (player.js).
+//  An episode's is made while its file comes to the server: the part so far is shown, and grows from left to right.
 //  Without a waveform (other source, file that cannot be read) the plain seek line stays.
 // ─────────────────────────────────────────────────────────────────
 
@@ -11,9 +12,13 @@ const Waveform = (() => {
   // a theme can ask for blocks (--wx-wave-block: their width in pixels, heights in whole blocks) and a pointer where the
   // played part ends (--wx-wave-pointer: its colour)
   const SPLIT = 0.68;  // the bars above the base line; the reflection below takes the rest
-  let wave = null;      // { trackId, points }: one shape, drawn in every seek bar
+  const RISES = 300;    // ms
+  const ASKS = 2000;    // ms between two looks at one that grows
+  let wave = null;      // { trackId, points, until }: one shape, drawn in every seek bar. until: it goes so far, in seconds; none: it is whole
+  let asked = 0;        // when a part was asked for last
   let loadingId = null;
   let room = false;     // an episode plays: its waveform can come while it does, so its place is kept free
+  let comes = null;     // the episode whose waveform is being made
   let waits = false;    // a waveform is there, and a finger on the seek bar
   let none = null;  // the track that has no waveform: the state comes each second, and the server would look at the file each time
 
@@ -41,7 +46,7 @@ const Waveform = (() => {
   const el = id => document.getElementById(id);
 
   async function _load(trackId) {
-    if (loadingId === trackId || wave?.trackId === trackId || none === trackId) return;
+    if (loadingId === trackId || (wave?.trackId === trackId && !wave.until) || none === trackId) return;
     loadingId = trackId;
     let data = null, there = false;
     try {
@@ -54,6 +59,21 @@ const Waveform = (() => {
     wave = data && Array.isArray(data.points) && data.points.length ? { trackId, points: data.points } : null;
     if (!wave && there) none = trackId;
     _mode();
+  }
+
+  /** The part so far of one that is being made. */
+  async function _part(trackId) {
+    if (loadingId || (wave && !wave.until) || performance.now() - asked < ASKS) return;
+    asked = performance.now();
+    let data = null;
+    try {
+      const r = await fetch(`/api/tracks/${trackId}/waveform?part=1`);
+      if (r.ok) data = await r.json();
+    } catch (e) { /* at the next look */ }
+    if (comes !== trackId || loadingId || !data?.points?.length || (wave && !(data.until > wave.until))) return;  // meanwhile another, or all of it
+    const first = !wave;
+    wave = { trackId, points: data.points, until: data.until };
+    if (first) _mode(); else draw();
   }
 
   function _mode() {
@@ -73,6 +93,13 @@ const Waveform = (() => {
     const t = s?.track;
     const had = room;
     room = !!t && !s.external && isEpisode(t);
+    comes = room && !t.waveform && t.waveform_coming ? t.id : null;
+    if (comes) {
+      loadingId = null;
+      if (waits || room !== had || (wave && wave.trackId !== comes)) { if (wave?.trackId !== comes) wave = null; _mode(); }
+      _part(comes);
+      return;
+    }
     if (!t || s.external || (isEpisode(t) && !t.waveform)) {  // an episode has one a while after it was played first
       wave = null;
       loadingId = null;
@@ -83,7 +110,7 @@ const Waveform = (() => {
     if (wave?.trackId !== t.id) {
       if (wave || room !== had) { wave = null; _mode(); }  // never show the previous track's shape
       _load(t.id);
-    }
+    } else if (wave.until) _load(t.id);  // all of it is there: the part stays until it has come
   }
 
   /** Where the track is, for one seek bar ('bar': the player bar, 'full': the Now Playing screen, which previews drags). */
@@ -98,18 +125,31 @@ const Waveform = (() => {
     _draw(t);
   }
 
-  /** Bar heights (0..1) for n bars: the loudest point of each bar's share of the track. */
-  function _bars(n) {
+  /** Bar heights (0..1) for n bars: the loudest point of each bar's share of the track. What is still to come is a flat line. */
+  function _bars(n, dur) {
     const pts = wave.points;
+    const all = wave.until ? pts.length * Math.max(1, dur / wave.until) : pts.length;  // as many points as the whole of it will have
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const from = Math.floor((i * pts.length) / n);
-      const to = Math.max(from + 1, Math.floor(((i + 1) * pts.length) / n));
+      const from = Math.floor((i * all) / n);
+      const to = Math.max(from + 1, Math.floor(((i + 1) * all) / n));
       let m = 0;
       for (let k = from; k < to; k++) if (pts[k] > m) m = pts[k];
       out[i] = Math.max(0.04, Math.pow(m / 255, 1.6));  // curve: louder and quieter passages stand apart
     }
     return out;
+  }
+
+  /** The heights at this moment: a part that has just come rises, and the last step, when the loudest place is known, is soft as well. */
+  function _now(c) {
+    if (!c.rises) return c.bars;
+    const x = (performance.now() - c.rises.at) / RISES;
+    if (x >= 1) {
+      c.rises = null;
+      return c.bars;
+    }
+    const e = 1 - (1 - x) ** 3;
+    return c.bars.map((b, i) => c.rises.from[i] + (b - c.rises.from[i]) * e);
   }
 
   function draw() {
@@ -135,8 +175,14 @@ const Waveform = (() => {
     const gap = colors.block ? Math.max(1, Math.round(colors.block / 2)) : GAP;
     const step = h2 => (colors.block ? Math.max(colors.block, Math.ceil(h2 / colors.block) * colors.block) : h2);
     const n = Math.max(1, Math.floor((w + gap) / (bw + gap)));
-    if (!t.cache || t.cache.wave !== wave || t.cache.n !== n) t.cache = { wave, n, bars: _bars(n) };  // redrawn every frame
-    const bars = t.cache.bars;
+    if (!t.cache || t.cache.wave !== wave || t.cache.n !== n || (wave.until && t.cache.dur !== t.dur)) {  // redrawn every frame
+      const was = t.cache;
+      t.cache = { wave, n, dur: t.dur, bars: _bars(n, t.dur) };
+      const grows = was ? was.wave.until && was.wave.trackId === wave.trackId && was.n === n : wave.until;
+      if (grows && motionOk()) t.cache.rises = { from: was ? _now(was) : new Float32Array(n).fill(0.04), at: performance.now() };
+    }
+    const bars = _now(t.cache);
+    if (t.cache.rises && !t.next) t.next = requestAnimationFrame(() => { t.next = 0; _draw(t); });
     const base = Math.round(h * SPLIT);
     const hover = t.hover;
     // the played part ends at the exact place, inside a bar if need be: the bars are drawn twice, the played colors
@@ -178,7 +224,7 @@ const Waveform = (() => {
   /** A piece of the waveform, larger, in a canvas of its own: `at` says which second is at which pixel. False: there is no waveform. */
   function piece(c, dur, at) {
     const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
-    if (!wave || !dur || !w || !h) return false;
+    if (!wave || wave.until || !dur || !w || !h) return false;
     c.width = Math.round(w * dpr);
     c.height = Math.round(h * dpr);
     const ctx = c.getContext('2d'), pts = wave.points, base = Math.round(h * SPLIT);
