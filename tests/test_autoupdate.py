@@ -232,6 +232,14 @@ class AutoUpdateTest(unittest.TestCase):
                 os.environ.pop("TZ", None)
                 time.tzset()
 
+    def test_an_empty_restore_folder_is_no_restore(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(config, "DATA_DIR", Path(tmp)):
+            pending = Path(tmp) / backup.PENDING
+            pending.mkdir()
+            self.assertFalse(autoupdate.working())
+            (pending / "manifest.json").write_text("{}")
+            self.assertTrue(autoupdate.working())
+
 
 if __name__ == "__main__":
     unittest.main()

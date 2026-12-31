@@ -66,7 +66,8 @@ class BackupError(Exception):
 
 
 def settings() -> dict:
-    saved = renderers.load_settings().get("backup", {})
+    saved = renderers.load_settings().get("backup")
+    saved = saved if isinstance(saved, dict) else {}
     out = dict(DEFAULTS)
     if isinstance(saved.get("local_on"), bool):
         out["local_on"] = saved["local_on"]
@@ -120,7 +121,8 @@ def save_settings(**changes) -> dict:
         clean["dir"] = d
     with renderers._lock:
         all_settings = renderers.load_settings()
-        renderers.save_settings(backup={**all_settings.get("backup", {}), **clean})
+        before = all_settings.get("backup")
+        renderers.save_settings(backup={**(before if isinstance(before, dict) else {}), **clean})
     _wake.set()  # another time: the scheduler looks again
     return settings()
 
@@ -143,6 +145,11 @@ def _set_status(**kw) -> None:
             renderers.save_settings(backup_status={**(s if isinstance(s, dict) else {}), **kw})
     except OSError as e:
         print(f"  the backup's status could not be saved: {e}", flush=True)
+
+
+def restore_waits() -> bool:
+    """A restore is applied at the next start."""
+    return (config.DATA_DIR / PENDING / "manifest.json").is_file()
 
 
 # ── making a backup ───────────────────────────────────────
@@ -190,6 +197,10 @@ def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None 
         # made when it was chosen, so its disk or share is away: a folder made in its place would hold backups that nobody finds later
         raise FileNotFoundError(f"the backup folder {dest_dir} is not there: connect its disk or share, or choose the folder again")
     dest_dir.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        for left in dest_dir.glob(".wax-player-*.zip.part"):  # the server was killed while it wrote
+            if NAME.match(left.name[1:-5]) and left.stat().st_mtime < time.time() - 86400:
+                left.unlink()
     stamp = time.strftime("%Y%m%d-%H%M%S")
     final = dest_dir / f"{prefix}{stamp}.zip"
     if final.exists():  # two in the same second
@@ -268,12 +279,13 @@ def list_local() -> list[dict]:
 
 def run(reason: str = "now") -> dict:
     """One backup to every destination that is on; a failure is reported, the others go on."""
-    global _running
+    global _running, _tried
     with _lock:
         _running = True
         try:
             s = settings()
-            _set_status(last_try=time.time())  # the day's attempt, made or failed: the next one is tomorrow
+            _tried = time.time()
+            _set_status(last_try=_tried)  # the day's attempt, made or failed: the next one is tomorrow
             done, errors = [], []
             with tempfile.TemporaryDirectory() as work:
                 p = None
@@ -329,24 +341,31 @@ def list_drive() -> tuple[list[dict], str]:
     """The backups on the Drive (cached a minute) and an error to show, if it could not be read."""
     if not settings()["drive_on"] or not gdrive.connected():
         return [], ""
-    if _drive_cache.get("at", 0) > time.time() - DRIVE_CACHE_S:
-        return _drive_cache["list"], ""
+    if _drive_cache.get("at", 0) > time.time() - DRIVE_CACHE_S and _drive_cache["of"] == gdrive.changes:
+        return _drive_cache["list"], _drive_cache["error"]
     try:
-        files = gdrive.list_backups()
+        of = gdrive.changes
+        files = gdrive.list_backups(wait=10)  # a page waits for it
     except gdrive.DriveError as e:
+        _drive_cache.update(at=time.time(), list=[], error=str(e), of=of)
         return [], str(e)
     out = [
         {"name": f["name"], "id": f["id"], "size": int(f.get("size") or 0), "created": _created(f["name"]), "where": "drive", "safety": False}
         for f in files
         if NAME.match(f["name"])
     ]
-    _drive_cache.update(at=time.time(), list=out)
+    _drive_cache.update(at=time.time(), list=out, error="", of=of)
     return out, ""
 
 
 def restore_drive(file_id: str, exit_after: float | None = 1.5) -> dict:
     """Download a backup from the Drive and restore it like a local one."""
-    match = next((f for f in list_drive()[0] if f["id"] == file_id), None)
+    if _drive_cache.get("error"):
+        _drive_cache.clear()
+    found, error = list_drive()
+    match = next((f for f in found if f["id"] == file_id), None)
+    if error:
+        raise BackupError(error, 502)
     if not match:
         raise BackupError("no such backup on Google Drive", 404)
     with tempfile.TemporaryDirectory() as work:
@@ -613,12 +632,16 @@ def before_new_version() -> Path | None:
 # ── every day ─────────────────────────────────────────────
 
 
-def _due(now: float, at: str, last_try: float | None) -> bool:
-    """Is today's backup due: past its time and not tried since then."""
+_tried = 0.0  # the last try, as in the status, which a full disk does not keep
+
+
+def _due(now: float, at: str, *tries: float | None) -> bool:
+    """Is today's backup due: past its time and not tried since then. A try later than now was made while the clock was wrong; one that is
+    no time says nothing."""
     hh, mm = (int(x) for x in at.split(":"))
     t = time.localtime(now)
     today_at = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, hh, mm, 0, 0, 0, -1))
-    return now >= today_at and (last_try or 0) < today_at
+    return now >= today_at and all(t < today_at or t > now for t in tries if isinstance(t, (int, float)))
 
 
 def start_background() -> None:
@@ -626,11 +649,11 @@ def start_background() -> None:
         while True:
             _wake.wait(timeout=60)
             _wake.clear()
-            s = settings()
-            if (s["local_on"] or s["drive_on"]) and _due(time.time(), s["time"], status().get("last_try")):
-                try:
+            try:
+                s = settings()
+                if (s["local_on"] or s["drive_on"]) and _due(time.time(), s["time"], status().get("last_try"), _tried):
                     run("daily")
-                except Exception as e:  # noqa: BLE001 - one bad day must not end the daily backups
-                    print(f"  {e}", flush=True)
+            except Exception as e:  # noqa: BLE001 - one bad day must not end the daily backups, nor a value that was changed by hand
+                print(f"  daily backup: {e}", flush=True)
 
     threading.Thread(target=loop, name="backup", daemon=True).start()

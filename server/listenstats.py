@@ -46,6 +46,11 @@ def _ranked(c: Counter, n: int | None = TOP) -> list[dict]:
     return [{"label": k, "seconds": round(v)} for k, v in c.most_common(n) if v > 0]
 
 
+# When the sound began. Not started_at, where the track's own beginning would have been: hours before, for a long one that goes on. `began` keeps the
+# order of the history: after a clock that was ahead it is later than the listen's own end, which then tells.
+_HEARD = "CASE WHEN l.began <= l.ended_at THEN l.began ELSE MAX(l.started_at, l.ended_at - l.listened) END"
+
+
 def _rows(since: float) -> list[dict]:
     # genre, year and format were not copied for the plays recorded before the history: taken from the library then;
     # without a genre tag, the first MusicBrainz genre of the album (album info)
@@ -53,7 +58,7 @@ def _rows(since: float) -> list[dict]:
     return database.query(
         f"SELECT l.id, l.track_path, CASE WHEN d.merged THEN d.album_key ELSE l.album_key END AS album_key, l.title,"
         f" CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
-        f" COALESCE({database.ALBUM}, l.album) AS album, l.duration, l.started_at, l.ended_at, l.listened,"
+        f" COALESCE({database.ALBUM}, l.album) AS album, l.duration, {_HEARD} AS started_at, l.ended_at, l.listened,"
         " l.outcome, l.counted, COALESCE(t.edit_genre, NULLIF(l.genre, ''), NULLIF(t.genre, ''), NULLIF(a.genre, ''),"
         " json_extract(i.data, '$.genres[0]'), '') AS genre,"
         " COALESCE(t.edit_year, NULLIF(l.year, 0), NULLIF(t.year, 0), a.year, 0) AS year, COALESCE(NULLIF(l.codec, ''), t.codec, '') AS codec,"
@@ -62,7 +67,7 @@ def _rows(since: float) -> list[dict]:
         " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN set_discs d ON d.disc_key = l.album_key"
         " LEFT JOIN albums a ON a.key = COALESCE(d.album_key, l.album_key)"
         " LEFT JOIN u.album_info i ON i.album_key = l.album_key"
-        " WHERE l.profile = wax_profile() AND l.started_at >= ? ORDER BY l.started_at, l.id",
+        f" WHERE l.profile = wax_profile() AND {_HEARD} >= ? ORDER BY {_HEARD}, l.id",
         (since,),
     )
 
@@ -89,7 +94,7 @@ def compute(rows: list[dict], library: dict, now: float, zone: datetime.tzinfo =
         d[0] += heard
         d[1] += 1
         heat[when.weekday()][when.hour] += heard
-        g = (r["genre"] or "").split(";")[0].strip()
+        g = re.split(r"[,;/]", r["genre"] or "")[0].strip()
         genres[g[:1].upper() + g[1:] if g else "Unknown"] += heard
         decades[f"{r['year'] // 10 * 10}s" if r["year"] else "Unknown"] += heard
         fmt = _format_of(r["track_path"], r["codec"]) if (r["codec"] or "." in r["track_path"]) else "?"

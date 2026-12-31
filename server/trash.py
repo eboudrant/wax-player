@@ -80,11 +80,19 @@ def status() -> dict:
     }
 
 
+_QUOTES = str.maketrans("\u2018\u2019\u02bc\u201c\u201d", "'''" + '""')  # a phone types curly ones where a title has straight ones, or the other way round
+
+
+def _plain(title: str) -> str:
+    """A title as it is compared with what somebody typed. The page does the same: `_plainTitle` in settings.js."""
+    return title.strip().translate(_QUOTES).casefold()
+
+
 def _check(headers, typed: str, expected: str, exact: bool = False) -> None:
-    """exact: the word typed as shown (DELETE, to delete for good); else the album title, in any case."""
+    """exact: the word typed as shown (DELETE, to delete for good); else the album title, in any case and with quotes of either kind."""
     if through_tunnel(headers):
         raise RemoveError("files can only be removed from the local network", 403)
-    same = (typed or "").strip() == expected if exact else (typed or "").strip().casefold() == expected.strip().casefold()
+    same = (typed or "").strip() == expected if exact else _plain(typed or "") == _plain(expected)
     if not same:
         raise RemoveError("the confirmation does not match", 400)
 
@@ -153,7 +161,8 @@ def plan(album_id: int, keep_id: int, groups: list[dict] | None = None) -> dict:
     folder = (base / rel).resolve() if rel and rel != "." else base
     if not folder.is_relative_to(base) or not _writable(folder):
         raise RemoveError("the music folder is read-only: mount it writable to remove files (see the install guide)", 409)
-    whole = folder != base and _only_album_files(folder, set(files))
+    # its folder is its first disc's: the others may be beside it
+    whole = folder != base and all(f.is_relative_to(folder) for f in files) and _only_album_files(folder, set(files))
     extra = []
     if whole:
         extra = sorted(p for p in folder.rglob("*") if p.is_file() and p not in set(files))

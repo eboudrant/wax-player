@@ -949,6 +949,9 @@ async function copyDuplicatePath(path) {
 
 // ── the two confirmations ──
 
+/** A title as it is compared with what somebody typed: curly quotes are straight ones, as in `_plain` of server/trash.py. */
+const _plainTitle = v => v.trim().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').toLowerCase();
+
 function _confirmStep2(expected, label, run, exact = false, icon = 'bi-trash3') {
   const body = document.getElementById('remove-body');
   body.insertAdjacentHTML('beforeend', `
@@ -963,7 +966,7 @@ function _confirmStep2(expected, label, run, exact = false, icon = 'bi-trash3') 
     </div>`);
   const input = document.getElementById('remove-typed');
   const go = document.getElementById('remove-go');
-  const same = v => exact ? v.trim() === expected : v.trim().toLowerCase() === expected.trim().toLowerCase();
+  const same = v => exact ? v.trim() === expected : _plainTitle(v) === _plainTitle(expected);
   input.addEventListener('input', () => { go.disabled = !same(input.value); });
   go.addEventListener('click', async () => {
     go.disabled = true;

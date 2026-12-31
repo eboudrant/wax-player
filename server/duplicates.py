@@ -161,6 +161,43 @@ def explain(albums: list[dict]) -> dict:
     }
 
 
+def _year_said(title: str) -> str:
+    m = _YEAR_SUFFIX.search(title)
+    return m[0].strip(" ()[]") if m else ""
+
+
+def _same_songs(groups: list[list[dict]]) -> list[list[dict]]:
+    """Each group, parted where the titles say different years, "Name (1994)" and "Name (2001)", and less than half of the smaller album's songs are
+    the same: two albums, not two copies. Without two years nothing is told by the songs, whose titles differ between copies too (no tags, a remaster)."""
+    ids = [a["id"] for g in groups if len({_year_said(a["title"]) for a in g} - {""}) > 1 for a in g]
+    songs: dict[int, set[str]] = defaultdict(set)
+    for n in range(0, len(ids), 500):
+        some = ids[n : n + 500]
+        for r in database.query(f"SELECT album_id, title FROM tracks WHERE album_id IN ({','.join('?' * len(some))})", tuple(some)):  # nosec B608 - placeholders only
+            songs[r["album_id"]].add(title_key(r["title"]))
+
+    def shared(a: dict, b: dict) -> float:
+        x, y = songs[a["id"]], songs[b["id"]]
+        return len(x & y) / max(1, min(len(x), len(y)))
+
+    def apart(a: dict, b: dict) -> bool:
+        x, y = _year_said(a["title"]), _year_said(b["title"])
+        return bool(x and y and x != y) and shared(a, b) < 0.5
+
+    out: list[list[dict]] = []
+    for g in groups:
+        parts: list[list[dict]] = []
+        # those that say a year first: one without goes to the one it has the most songs in common with
+        for a in sorted(g, key=lambda a: (not _year_said(a["title"]), _rank(a))):
+            fits = [p for p in parts if not apart(p[0], a)]
+            if fits:
+                max(fits, key=lambda p: shared(p[0], a)).append(a)
+            else:
+                parts.append([a])
+        out += parts
+    return out
+
+
 def find() -> dict:
     """Errors first, then warnings, each sorted by artist and title. An album still being copied is not looked at yet."""
     from server import scanner
@@ -174,7 +211,8 @@ def find() -> dict:
         by_album[(artist_key(a["artist"]), title_key(a["title"]))].append(a)
     explained = [{**_group("error", g), **explain(g)} for g in by_folder.values() if len(g) > 1]
     errors = [g for g in explained if g["kind"] != "discs"]  # CD1/ and CD2/ with other tracks: one set, not a duplicate
-    warnings = [_group("warning", g) for g in by_album.values() if len({a["folder"] for a in g}) > 1]
+    apart = lambda g: len({a["folder"] for a in g}) > 1  # noqa: E731
+    warnings = [_group("warning", g) for g in _same_songs([g for g in by_album.values() if apart(g)]) if apart(g)]
     order = lambda g: (g["artist"].casefold(), g["title"].casefold())  # noqa: E731
     errors.sort(key=order)
     warnings.sort(key=order)

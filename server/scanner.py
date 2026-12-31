@@ -281,6 +281,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         # gone files leave the library; so do files of a folder taken out of the settings
         removed = [rel for rel in known if rel not in found and not unavailable(rel)]
         dropped = [p for p in removed if not any(under(p, r) for r in libs)]  # of a folder taken out: nothing to doubt
+        waited = bool(_doubt)
         removed, unsure = _sure_gone([p for p in removed if any(under(p, r) for r in libs)], quiet)
         removed += dropped
         if settle:
@@ -301,7 +302,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         pending: list[tuple] = []
         lost: set[str] = set()  # new or changed files that could not be read, though the fault is not in them
         moved.note(changed)
-        moved.begin()
+        moved.begin(again=waited)
 
         def flush():
             with database.lock():
@@ -375,7 +376,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             try:
                 if changed or removed or ready:
                     rebuild_albums(announce=False)
-                came = moved.follow(waiting) if changed or removed or ready else set()
+                came = moved.follow(waiting, _queued_ids()) if changed or removed or ready else set()
                 if came:
                     rebuild_albums(announce=False)
                     folders = folders | came  # a cover the owner chose, for an album that was here before the old one went
@@ -394,9 +395,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         _set(phase="grouping albums")
         boxes = spelling.follow_files()  # a backup from another system: the same names, accents spelled its way
         ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
-        grouped = False
+        grouped, empty = False, _empty_albums()
         try:
-            if changed or removed or ready or boxes or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
+            if changed or removed or ready or boxes or empty or not database.counts()["albums"] or _grouping_version() != GROUPING_VERSION:
                 grouped, albums = True, rebuild_albums(announce=False)
                 database.rebuild_search_index()  # the hourly rescan of an unchanged library skips both
             else:
@@ -404,8 +405,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             if spelling.follow_albums():
                 grouped, albums = True, rebuild_albums(announce=False)
                 database.rebuild_search_index()
-            if changed or removed or ready:
-                if came := moved.follow(waiting):
+            if changed or removed or ready or empty:
+                if came := moved.follow(waiting, _queued_ids()):
                     albums = rebuild_albums(announce=False)
                 if came or moved.renumbered:
                     database.rebuild_search_index()
@@ -888,6 +889,11 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     return count
 
 
+def _empty_albums() -> bool:
+    """An album without a track: its tracks went, and the scan was cut off before the albums were grouped."""
+    return bool(database.query("SELECT 1 FROM albums a WHERE NOT EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = a.id) LIMIT 1"))
+
+
 def _art_source(libs: list, album: dict) -> Path | None:
     """The image file or track an album's cover comes from; `album` is an album, or a disc inside a set ("disc_key")."""
     where, arg = ("home_key=?", album["disc_key"]) if "disc_key" in album else ("album_id=?", album["id"])
@@ -966,7 +972,7 @@ def refresh_art(libs: list, progress: bool = True, folders: set[str] | None = No
                 continue
             a["art_src"] = ""  # the files' picture is tried at each scan: the pick goes when it can be read
         if src is None:
-            if a["art_hash"]:
+            if a["art_hash"] and _folder_there(a["folder"], libs):
                 todo.append((a, None, 0.0))
             continue
         try:
@@ -1073,6 +1079,18 @@ def _holds_something(root: Path) -> bool:
             return any(e.name not in config.SKIP_DIRS and not libraries.hidden(e.name) for e in it)
     except OSError:
         return False
+
+
+def _queued_ids() -> set[int]:
+    from server import player
+
+    return player.queued_ids()
+
+
+def _folder_there(folder: str, libs: list) -> bool:
+    """It can be looked into now: a share that is away says nothing about what is in it."""
+    place = libraries.real(folder, libs)
+    return place is not None and _holds_something(place)
 
 
 MANY_TRACKS, MANY_SHARE = 50, 0.1  # more tracks than this, and than this part of the library, gone at once: not believed at once

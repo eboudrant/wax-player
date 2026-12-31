@@ -17,6 +17,7 @@ class SettingsFileTest(unittest.TestCase):
         for p in (
             mock.patch.object(renderers, "SETTINGS_FILE", self.file),
             mock.patch.dict(renderers._known, file=None, text=""),
+            mock.patch.object(renderers, "_later", 0.0),
             mock.patch("builtins.print"),
         ):
             p.start()
@@ -87,6 +88,20 @@ class SettingsFileTest(unittest.TestCase):
         self.restart()
         renderers.keep_settings_copy()
         self.assertEqual(copy.read_text(), self.file.read_text())
+
+    def test_a_damaged_file_and_a_full_disk(self):
+        self.file.write_text("{ broken")
+        with mock.patch.object(renderers.os, "fsync", side_effect=OSError(28, "No space left on device")):
+            for _ in range(20):
+                self.assertEqual(renderers.max_volume("uuid:a"), 40)
+            with self.assertRaises(OSError):
+                renderers.save_settings(theme="wax")  # not over the damaged one
+            self.assertEqual(self.file.read_text(), "{ broken")
+            self.assertEqual(sum("yet" in str(c) for c in print.call_args_list), 2, "said once and at the save, not at each look")
+        self.assertEqual(self.aside(), [])
+        self.restart()
+        renderers.save_settings(theme="pixel")  # there is room again
+        self.assertEqual(set(json.loads(self.file.read_text())), {"music_dirs", "max_volume", "queue_mode", "theme"})
 
 
 if __name__ == "__main__":

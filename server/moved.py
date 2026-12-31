@@ -76,15 +76,18 @@ _OWN = (
 # Nothing that knows an id outlives the server, but for a saved queue, which has the paths (database.track_ids_by_path).
 _ids: dict[str, int] = {}  # path -> the id it had, of the tracks that left since the start
 going: dict[int, str] = {}  # id -> path, of those that left in this scan and may be found again at its end: a queue saved now keeps them
+_queued: frozenset = frozenset()  # ids that a queue holds: they stay
 _newest = 0  # the last id given before this scan
 renumbered = False  # the last `follow` gave a track its id back: what goes by the ids (the search index) is made again
 
 
-def begin() -> None:
-    """A scan starts. A track that is there already has an id that somebody may use: only those that come now can take the one of a track that went."""
+def begin(again: bool = False) -> None:
+    """A scan starts. A track that is there already has an id that somebody may use: only those that come now can take the one of a track that went.
+    again: the scan before was not sure yet what went; those that came with it can too, but for what is in a queue since (`follow`)."""
     global _newest
     going.clear()
-    _newest = database.query("SELECT COALESCE(MAX(id), 0) AS n FROM tracks")[0]["n"]
+    if not again:
+        _newest = database.query("SELECT COALESCE(MAX(id), 0) AS n FROM tracks")[0]["n"]
 
 
 def _keep_ids(c, moves: dict[str, str]) -> None:
@@ -94,7 +97,9 @@ def _keep_ids(c, moves: dict[str, str]) -> None:
         if c.execute("SELECT 1 FROM tracks WHERE path = ?", (old,)).fetchone():
             continue  # another file has its name now, and with it the id; what is in _ids is of one that went before
         had = _ids.get(old)
-        if had and there and there["id"] > _newest and had != there["id"] and not c.execute("SELECT 1 FROM tracks WHERE id = ?", (had,)).fetchone():
+        if not (had and there) or had == there["id"] or there["id"] <= _newest or there["id"] in _queued:
+            continue
+        if not c.execute("SELECT 1 FROM tracks WHERE id = ?", (had,)).fetchone():
             c.execute("UPDATE tracks SET id = ? WHERE id = ?", (had, there["id"]))
             renumbered = True
 
@@ -223,11 +228,13 @@ def _in(path: str) -> str:
     return path.rpartition("/")[0] or "."
 
 
-def follow(waiting: set[str] | frozenset = frozenset()) -> set[str]:
+def follow(waiting: set[str] | frozenset = frozenset(), queued: set[int] | frozenset = frozenset()) -> set[str]:
     """After the albums are grouped: the owner's data follows what moved. Returns the folders of the albums it went to; the
     caller groups the albums again when there are any (a correction or a set may be among it).
+    `queued`: the ids that the queues hold now.
     `waiting`: folders with files that are still being written. Their files are looked at when all of them are read."""
-    global renumbered
+    global renumbered, _queued
+    _queued = frozenset(queued)
     with database.lock():
         c, renumbered = database.conn(), False
         folders = _follow(c, waiting)

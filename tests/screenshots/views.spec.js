@@ -5199,6 +5199,22 @@ test.describe('Pages', () => {
     await expect(page.locator('#duplicates-modal .app-modal-content')).toHaveScreenshot('duplicates.png');
   });
 
+  test('review: a typed title counts with quotes of either kind', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/#settings/tidy');
+    await expect(page.locator('#duplicates-review')).toBeVisible();
+    await page.evaluate(() => { document.getElementById('remove-body').innerHTML = ''; _confirmStep2("Don't Look", 'Move', () => {}); });
+    const typed = title => page.evaluate(v => {
+      const input = document.getElementById('remove-typed');
+      input.value = v;
+      input.dispatchEvent(new Event('input'));
+      return !document.getElementById('remove-go').disabled;
+    }, title);
+    expect(await typed('don\u2019t look')).toBe(true);
+    expect(await typed("Don't Look ")).toBe(true);
+    expect(await typed('Dont Look')).toBe(false);
+  });
+
   test('settings: fixing several duplicates selected, confirmed with REMOVE n', async ({ page }) => {
     await mockApi(page);
     await page.goto('/#settings/tidy');

@@ -117,7 +117,7 @@ def _on() -> bool:
 
 
 def _others_work() -> bool:
-    return bool(scanner.state()["running"] or loudness.state()["running"] or backup.status()["running"] or (config.DATA_DIR / backup.PENDING).exists())
+    return bool(scanner.state()["running"] or loudness.state()["running"] or backup.status()["running"] or backup.restore_waits())
 
 
 def _in_use() -> bool:

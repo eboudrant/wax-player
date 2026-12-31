@@ -2817,6 +2817,13 @@ def anything_plays() -> bool:
     return any(pl.calibrating or pl._playing_ours() for pl in players)
 
 
+def queued_ids() -> set[int]:
+    """The tracks in every queue. No player's lock is taken: a scan asks."""
+    with _zones_lock:
+        players = {*_zones.values(), *([player] if player else [])}
+    return {e.track for pl in players for e in list(pl.queue)}
+
+
 def in_use() -> bool:
     """Something plays through this server, or a device is being tested."""
     with _zones_lock:

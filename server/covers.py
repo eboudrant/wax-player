@@ -376,28 +376,37 @@ def _matches(c: dict, album: dict) -> bool:
     return various or metadata._similar(c.get("artist", ""), album["artist"]) >= 0.6
 
 
-def auto_candidates(album: dict):
+def _sure(search, album: dict, failed: list) -> str:
+    """The first cover of that place that surely belongs to the album; '' also when it does not answer, noted in `failed`."""
+    try:
+        return next((c["url"] for c in search(album, "") if _matches(c, album)), "")
+    except Exception as e:  # noqa: BLE001 - the next place is asked all the same
+        failed.append(e)
+        return ""
+
+
+def auto_candidates(album: dict, failed: list):
     """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz, then Deezer. (source, url)"""
-    for c in _apple(album, ""):
-        if _matches(c, album):
-            yield "apple", c["url"]
-            break
+    if url := _sure(_apple, album, failed):
+        yield "apple", url
     info = metadata.get_info(album["key"]) or {}
     if info.get("mbid"):  # matched on MusicBrainz by the album info pass: its release group's front cover
         yield "musicbrainz", f"https://coverartarchive.org/release-group/{info['mbid']}/front-1200"
-    for c in _deezer(album, ""):
-        if _matches(c, album):
-            yield "deezer", c["url"]
-            break
+    if url := _sure(_deezer, album, failed):
+        yield "deezer", url
 
 
 def auto_pick(album: dict) -> str:
-    """Give the album the first sure cover; returns its source, or '' when none was found."""
-    for source, url in auto_candidates(album):
+    """Give the album the first sure cover; returns its source, or '' when none was found. When a place did not answer and no other had one,
+    its error: the album is tried again."""
+    failed: list[Exception] = []
+    for source, url in auto_candidates(album, failed):
         try:
             return source if choose(album["id"], url=url, source=source, auto=True) else ""
         except CoverError:
             continue  # no front image for that release group, or a broken link: next source
+    if failed:
+        raise failed[0]
     return ""
 
 

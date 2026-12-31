@@ -187,7 +187,7 @@ def check(force: bool = False, older_than: float | None = None) -> dict:
         every = older_than if older_than is not None else RETRY_ERROR if d.get("error") else CHECK_EVERY
         due = d.get("checked", 0) + every
         outdated = newer(config.VERSION, d.get("latest", "")) and d.get("checked", 0) < STARTED
-        if not force and not outdated and now < due:
+        if not force and not outdated and d.get("checked", 0) <= now < due:  # a check later than now: the clock was wrong
             return d
         try:
             status, body, etag = _ask(d.get("etag", "") if d.get("latest") and "notes" in d else "")
@@ -212,7 +212,7 @@ def check_now() -> dict:
     global _last_force
     if not enabled():
         raise UpdateError("the check is off" if config.METADATA_ONLINE else "offline mode: Wax Player does not go online")
-    if time.time() - _last_force < CHECK_NOW_GAP:
+    if 0 <= time.time() - _last_force < CHECK_NOW_GAP:
         return _cache()
     _last_force = time.time()
     return check(force=True)

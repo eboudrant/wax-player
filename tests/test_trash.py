@@ -384,6 +384,14 @@ class TrashTest(unittest.TestCase):
             trash.remove(dup, keep, "Blu", self.lan)
         self.assertTrue((self.music / "Old/Blue").is_dir())
 
+    def test_quotes_of_either_kind_are_the_same_title(self):
+        for title, typed in (("Don't Look", "don\u2019t look"), ("Don\u2019t Look", " Don't Look"), ('The "Blue" One', "the \u201cblue\u201d one")):
+            with self.subTest(typed):
+                trash._check(self.lan, typed, title)
+        for typed in ("Dont Look", ""):
+            with self.assertRaises(trash.RemoveError):
+                trash._check(self.lan, typed, "Don't Look")
+
     def test_never_through_the_tunnel(self):
         keep, _, dup, _ = self.pair()
         with self.assertRaises(trash.RemoveError) as e:

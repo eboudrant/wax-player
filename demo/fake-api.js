@@ -106,7 +106,8 @@
         return { status: 409, body: { error: 'these are not two copies but one album whose tags disagree: fix the tags, nothing is moved' } };
       }
       if (path === '/api/library/remove/plan') return { status: 200, body: plan };
-      if (String(body.confirm || '').trim().toLowerCase() !== plan.album.title.toLowerCase()) {
+      const plain = v => String(v || '').trim().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').toLowerCase();
+      if (plain(body.confirm) !== plain(plan.album.title)) {
         return { status: 400, body: { error: 'the confirmation does not match' } };
       }
       removal.removed.add(plan.album.id);
@@ -1466,7 +1467,7 @@
         d[0] += heard; d[1] += 1;
         perDay.set(iso(w), d);
         heat[(w.getUTCDay() + 6) % 7][w.getUTCHours()] += heard;
-        const g = (a.genre || '').split(';')[0].trim();
+        const g = (a.genre || '').split(/[,;/]/)[0].trim();
         add(genres, g ? g[0].toUpperCase() + g.slice(1) : 'Unknown', heard);
         add(decades, a.year ? `${Math.floor(a.year / 10) * 10}s` : 'Unknown', heard);
         const fmt = { flac: 'FLAC', mp3: 'MP3', wav: 'WAV', aif: 'AIFF', aiff: 'AIFF' }[t.codec] || (t.codec || '?').toUpperCase();
