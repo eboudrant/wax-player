@@ -790,10 +790,10 @@ def followed(asked: list[int], who: str) -> set[int]:
 
 
 def shown(asked: list[int]) -> set[int]:
-    """Those that the request's profile may put into a queue or a playlist: of a podcast it follows, and not gone."""
+    """Those that the request's profile may put into a queue or a playlist: of a podcast it follows that still has them."""
     found = set()
     for some in _parts(asked) if ready() else []:
-        rows = database.query(f"SELECT e.id{_FROM} WHERE e.id IN ({','.join('?' * len(some))}){_SHOWN}", some)  # nosec B608 - only ?
+        rows = database.query(f"SELECT e.id{_FROM} WHERE e.id IN ({','.join('?' * len(some))}) AND e.gone IS NULL", some)  # nosec B608 - only ?
         found |= {number(r["id"]) for r in rows}
     return found
 

@@ -725,6 +725,14 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.assertEqual(self.says("play", track_ids=[self.number])[0], 404)
         self.assertEqual(self.says("play", track_ids=[self.number, 2])[1]["missing"], 1)
 
+    def test_one_that_left_its_feed_is_not_put_in(self):
+        podcasts.like(self.number, True)
+        with database.lock():
+            database.conn().execute("UPDATE u.podcast_episodes SET gone = 5 WHERE id = ?", (self.number - podcasts.NUMBERS,))
+            database.conn().commit()
+        self.assertEqual(self.says("play", track_ids=[1, self.number])[1]["missing"], 1)
+        self.assertEqual(self.tracks(), [1])
+
     def test_a_place_is_told_only_to_whose_it_is(self):
         other = profiles.add("Bo", None)
         self.put(AT)
