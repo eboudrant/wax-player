@@ -64,6 +64,9 @@ that file. Keep a copy of a file before you change it.
 **Another music folder.** From the source: Settings > Folders and scans, the folder's path, **Add**. In Docker, the container has to see it first: add a line under `volumes`, such as
 `- /volume1/more-music:/more-music:ro`, make the container again as in step 1 (a plain restart does not see a new folder), then add `/more-music` in Settings.
 
+**Something does not work as it should.** Settings > Updates > **Server log** > **Save the log**: what the server did in the last 7 days, as a text file. For an admin, at home. It can name
+devices, folders and albums, so the user looks at it before they send it to anybody.
+
 **It does not start, or the container starts again and again.** Read the log (`docker logs wax-player`; on a Synology Container Manager > Container >
 wax-player > Log). `may not write in its data folder` or a `Permission denied` on `/data`: the user that Wax Player runs as has no right of its own there. The log
 says the user's number. On a Synology, the user ticks Read/Write for themself on the shared folder with the data (Control Panel > Shared Folder > Edit > Permissions), also when their
