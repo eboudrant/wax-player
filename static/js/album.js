@@ -362,8 +362,8 @@ function showLike(kind, id, liked) {
     const a = albums.find(x => x.id === id);
     if (a) a.liked = liked;
   } else if (kind === 'episode') {
+    Playlists.liked(id, liked);  // first: the other may draw its lines again
     Podcasts.showLiked(id, liked);
-    Playlists.liked(id, liked);
     if (playerState?.track?.id === id) playerState.track.liked = liked;
   } else {
     for (const list of [_tl.tracks, _searchResults, likedTracks, _currentAlbum?.tracks || []]) for (const t of list) if (t.id === id) t.liked = liked;  // drawn again from these

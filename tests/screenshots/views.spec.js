@@ -8175,6 +8175,10 @@ test.describe('podcasts', () => {
 
     // podcasts are turned off elsewhere: the page that is open says so
     await page.evaluate(() => closeQueue());
+    for (const on of [true, false]) {  // liked, and not any more, on another screen: the line says so
+      await page.evaluate(on => showLike('episode', Number(document.querySelector('.pl-line [href="#podcast/1"]').closest('.pl-line').dataset.trackId), on), on);
+      await expect(begun.locator('.heart-btn')).toHaveAttribute('aria-pressed', String(on));
+    }
     await begun.locator('.heart-btn').click();
     await expect(begun.locator('.heart-btn')).toHaveClass(/liked/);
     const now = await page.evaluate(() => fetch('/api/playlists/fake-playlist-0002', { headers: waxHeaders() }).then(r => r.json()));
@@ -8182,6 +8186,8 @@ test.describe('podcasts', () => {
     await page.route('**/api/playlists/fake-playlist-0002*', r => r.fulfill({ json: off }));
     await page.evaluate(() => Podcasts.here(false));
     await expect(lines.filter({ hasText: 'Podcasts are turned off' })).toHaveCount(3);
+    await page.evaluate(() => Podcasts.here(true));  // the same answer, for another reason
+    await expect(lines.filter({ hasText: 'You no longer follow its podcast' })).toHaveCount(3);
   });
 
   test('no longer followed, and back', async ({ page }) => {

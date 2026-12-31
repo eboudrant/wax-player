@@ -15,7 +15,7 @@ const shownTitle = t => t?.short_title || t?.title || '';
 function titleBeside(t) {
   const title = t.title || '', name = t.artist || '';
   if (name && title.slice(0, name.length).toLowerCase() === name.toLowerCase()) {
-    const rest = title.slice(name.length).match(/^(?:\s+[#([]?\d+[)\]]?)?(?:\s*[:|\u00b7\u2022]\s+|\s+[-\u2013\u2014/]\s+)(.*\p{L}.*)$/u);
+    const rest = title.slice(name.length).match(/^(?:\s+[#([]?(?!(?:19|20)\d\d\b)\d+[)\]]?)?(?:\s*[:|\u00b7\u2022]\s+|\s+[-\u2013\u2014/]\s+)(.*\p{L}.*)$/u);
     if (rest) return rest[1];
   }
   return shownTitle(t);
@@ -726,6 +726,7 @@ const Podcasts = (() => {
       again();  // before the address is set: it goes to the list from a podcast's page
       Playlists.placesChanged();
     }
+    if (currentView === 'playlist') Playlists.linesAgain();  // why a line cannot be played: known only now
     if (leave && location.hash !== '#now') location.replace('#library');  // else the way back from that screen leads there (router.js)
   }
 
