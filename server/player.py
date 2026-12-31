@@ -2832,6 +2832,7 @@ def choose(client: str, current: Player, udn: str) -> dict:
         raise UpnpError("a browser plays only for itself")
     target = zone(udn)
     everybodys = zone(default_udn()) if shared and not own else current
+    alone = current.zone_udn().startswith("browser:")  # it plays on its own
     if target.testing or (not (shared and own) and (current.testing or everybodys.testing)):
         raise UpnpError("a device test is running: finish or stop it first")
     with target.lock:
@@ -2846,13 +2847,17 @@ def choose(client: str, current: Player, udn: str) -> dict:
             everybodys.poll_once()  # just after a start: does it play?
         with everybodys.lock:
             sounds = everybodys._playing_ours()
-        alone = current.zone_udn().startswith("browser:")  # it played on its own: that music goes along, as in the other modes, but over none that plays
-        if sounds or not alone or not transfer(current, target, everything=False):
+        if sounds or not alone or not transfer(current, target, everything=False):  # its music goes along, as in the other modes, but over none that plays
             transfer(everybodys, target, everything=True)
-        if alone and current._playing_ours():
-            current.pause()  # its music stayed behind: who went back to the queue of all does not hear both, and finds it at its place
     if not own:
         renderers.save_settings(renderer_udn=dev.udn, renderer_location=dev.location)
+    if shared and not own and alone and current._playing_ours():
+        # its music stayed behind: who went back to the queue of all does not hear both, and finds it at its place
+        try:
+            current.pause()
+        except UpnpError:  # its page is silent just now: told when it is back
+            if isinstance(current.device, browser.BrowserDevice):
+                current.device.be_quiet()
     target._wake.set()
     return target.state()
 

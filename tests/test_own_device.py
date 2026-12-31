@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -108,6 +109,15 @@ class OwnDeviceTest(test_zones.Zones):
         with mock.patch.object(dev, "call", slow):
             player.choose(PHONE, phone, self.names["kitchen"])
         self.assertEqual(self._queues(speaker, kitchen, phone), [[], [1, 2], [3]])
+
+    def test_the_phone_that_is_left_is_silent_also_when_its_page_was_not_heard_of(self):
+        speaker, kitchen, phone = self._one_for_all_and_one_on_the_phone()
+        self.phone.seen = time.time() - 200
+        player.choose(PHONE, phone, self.names["kitchen"])
+        self.assertEqual(self._queues(speaker, kitchen, phone), [[], [1, 2], [3]])
+        self.assertEqual(renderers.load_settings()["renderer_udn"], self.names["kitchen"])
+        before = {"cmd": self.phone.cmd - 1, "uri": self.phone.uri, "state": "PLAYING", "position": 20}
+        self.assertEqual(self.phone.sync(self.phone.tab or "t", before)["want"], "PAUSED_PLAYBACK")
 
     def test_right_after_a_start_the_device_of_all_is_asked_whether_it_plays(self):
         speaker, kitchen, phone = self._one_for_all_and_one_on_the_phone()

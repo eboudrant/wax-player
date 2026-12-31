@@ -9,10 +9,10 @@ and went back to a device at home that plays heard both, and the Pause button wa
 - With a queue for each device nothing changes: there two devices may play, each with its own.
 
 ## Changes
-- `server/player.py` (`choose`).
+- `server/player.py` (`choose`), `server/browser.py` (`be_quiet`: also when its page was not heard of just then, so that it is told later).
 
 ## Verification
 - `shared/cases/own-device.json`: two cases say it now. They failed before.
 
 ## Files modified
-- `server/player.py`, `shared/cases/own-device.json`
+- `server/player.py`, `server/browser.py`, `tests/test_own_device.py`, `shared/cases/own-device.json`
