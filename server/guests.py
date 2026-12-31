@@ -113,14 +113,18 @@ def search(j: jam.Jam, text: str) -> dict:
     return _songs(j, database.search_tracks(text, MOST_FOUND))
 
 
-def some(j: jam.Jam, g: jam.Guest) -> dict:
-    """A few songs by chance, before anything is typed: others when the page is opened again a while later, so nobody goes through the library with it.
-    None that they see already, playing or waiting. One that is only "A song" to them may be among these: that it never is would tell."""
+def named(j: jam.Jam, g: jam.Guest) -> set[int]:
+    """The songs that guests see already, playing or waiting. This may wait for the player: before a turn at the library is taken, never within."""
     _view(j, jam.of(g)[1])
-    named = j.view[3] if j.view else set()
+    return j.view[3] if j.view else set()
+
+
+def some(j: jam.Jam, g: jam.Guest, but: set[int]) -> dict:
+    """A few songs by chance, before anything is typed: others when the page is opened again a while later, so nobody goes through the library with it.
+    None of `but` (`named`). One that is only "A song" to them may be among these: that it never is would tell."""
     if g.some is None or time.monotonic() - g.some[0] >= SOME_STAY:
-        g.some = time.monotonic(), database.some_tracks(SOME, named)
-    return _songs(j, [t for t in g.some[1] if t["id"] not in named])
+        g.some = time.monotonic(), database.some_tracks(SOME, but)
+    return _songs(j, [t for t in g.some[1] if t["id"] not in but])
 
 
 def _songs(j: jam.Jam, tracks: list[dict]) -> dict:
@@ -153,7 +157,7 @@ def _player(g: jam.Guest, why: str) -> tuple[jam.Jam, player.Player]:
 
 def add(g: jam.Guest, word) -> dict:
     j, pl = _player(g, "song")
-    if not g.adds.one_more():
+    if not (g.adds.one_more() and j.adds.one_more()):
         raise jam.Refused("later")
     track = j.words.of("song", word)
     if track is None:
@@ -171,7 +175,7 @@ def add(g: jam.Guest, word) -> dict:
 
 def take(g: jam.Guest, item) -> dict:
     j, pl = _player(g, "item")
-    if not g.adds.one_more():
+    if not (g.adds.one_more() and j.adds.one_more()):
         raise jam.Refused("later")
     entry = j.words.of("item", item)
     if entry is None or not pl.guest_takes_back(entry, g.number):

@@ -505,8 +505,9 @@ class DoorHandler(Handler):
             return self.send_json(guests.now(self._guest))
         if p in ("/jam/search", "/jam/some"):
             j = guests.may_search(self._guest)
+            but = guests.named(j, self._guest) if p == "/jam/some" else set()  # it may wait for the player, so not in a turn
             with profiles.use(""):
-                return self._in_turn(lambda: self.send_json(guests.some(j, self._guest) if p == "/jam/some" else guests.search(j, self._query("q"))))
+                return self._in_turn(lambda: self.send_json(guests.some(j, self._guest, but) if p == "/jam/some" else guests.search(j, self._query("q"))))
         f = guests.cover(self._guest, p.removeprefix("/jam/cover/"))
         return self.send_file(f, cache="private, max-age=21600") if f else self._not_so(jam.Refused("song"))
 

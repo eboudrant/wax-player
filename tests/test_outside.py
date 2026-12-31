@@ -959,8 +959,11 @@ class OutsideTest(test_door.Doors):
                 for line in path.read_text(encoding="utf-8").splitlines()
                 if re.search(r"(java|ecma)script", line, re.I) and not line.lstrip().startswith("#")
             ]
-            known = ("_TEXT = ", 'JAM_FILES = {"/jam": ("page.html", ')  # which files are packed, and the one script of a jam's guests, the same for all
-            self.assertEqual(says, [line for line in says if line.startswith(known)], f"{path.name}: nothing more")
+            of_guests = (  # the one script of a jam's guests, the same for all: the whole line
+                'JAM_FILES = {"/jam": ("page.html", "text/html"), "/jam/page.js": ("page.js", "text/javascript"), "/jam/page.css": ("page.css", "text/css")}'
+            )
+            known = [line for line in says if line.startswith("_TEXT = ") or line == of_guests]  # the first: which files are packed
+            self.assertEqual(says, known, f"{path.name}: nothing more")
         for path in ("/api/status", "/"):
             self.assertEqual(self.ask(self.home, "GET", path)[1]["X-Content-Type-Options"], "nosniff", path)
 

@@ -15,7 +15,7 @@ This is the part for the guests. **It is shut**: the constant `jam.BUILT` stays 
 - What the host plays in private listening is "A song", a podcast is "A podcast".
 - A guest searches by title, artist and album, adds up to 10 songs that wait, takes back their own, leaves, and skips when the host allows it: the song that plays and no other, once in 10 seconds for all together.
 - A guest's song starts no music, but for one case: the jam's own queue came to its end less than 5 minutes ago, and nobody pressed Stop or Pause since.
-- All guests together count as one person at the entrance, so the house always has room. How often one may search and add has a limit, and all of them together have one.
+- All guests together count as one person at the entrance, so the house always has room. How often one may search, add and take back has a limit, and all of them together have one: 4 changes of the queue a second. After the first 10 guests a new one can come in every 3 seconds.
 - What plays is looked at once a second at most, however many guests there are, and nobody waits for a slow device. A Pause or Stop at home is always stronger than a guest's song or skip.
 - Before anything is typed the page shows four songs by chance, the same ones for a minute, none that plays or waits already.
 - The page is small and its own: it loads nothing of the app, only its one script may run there, and names and titles are written as text only.

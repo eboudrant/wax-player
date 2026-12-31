@@ -265,6 +265,54 @@ class WhatTheyAreTold(Guests):
             with mock.patch.object(database, "some_tracks", return_value=[]):
                 self.assertEqual(offered(), set())
 
+    def test_the_songs_by_chance_keep_nobody_waiting_for_the_player(self):
+        jam.start(self.pl, "Sam")
+        lea, waits = self.lea(), threading.Event()
+        real = guests._view
+
+        def view(j, pl):
+            waits.set()
+            return real(j, pl)
+
+        with mock.patch.object(guests, "_view", view), mock.patch.object(guests, "PATIENCE", 5.0):
+            with self.pl.lock:  # busy with its device
+                asks = threading.Thread(target=self.ask, args=("GET", "/jam/some", None, lea))
+                asks.start()
+                self.assertTrue(waits.wait(5))
+                self.assertTrue(door._reading.acquire(timeout=1), "the library is free for the house meanwhile")
+                door._reading.release()
+                self.assertTrue(asks.is_alive(), "it waits indeed")
+            asks.join(5)
+        self.assertFalse(asks.is_alive())
+
+    def test_whoever_comes_again_and_again_has_an_end(self):
+        jam.start(self.pl, "Sam")
+        code, came = self.code(), 0
+        for _ in range(20):
+            try:
+                secret, _number = jam.join(code, "Lea")
+            except jam.Refused as e:
+                self.assertEqual(e.why, "later")
+                continue
+            came += 1
+            again, _number = jam.join(code, "Lea", secret)
+            self.assertEqual(again, secret, "a good pass is no new guest")
+            jam.goes(jam.guest(secret))
+        self.assertEqual(came, jam.MOST_GUESTS)
+        self.later(4)
+        jam.join(code, "Tom", once="b" * 32)
+        jam.join(code, "Tom", once="b" * 32)  # the same page once more
+        self.refuses("later", jam.join, code, "Kim")
+
+    def test_all_guests_together_change_the_queue_only_so_often(self):
+        jam.start(self.pl, "Sam")
+        them, song = [self.lea(n) for n in ("Lea", "Tom", "Kim")], self.words()[4]
+        self.later()
+        said = [self.ask("POST", "/jam/add", {"song": song}, who)[0] for who in them for _ in range(2)]
+        self.assertEqual(said, [200] * jam.MOST_CHANGES + [429, 429])
+        jam.guest(them[0]).adds.left = 2.0
+        self.assertEqual(self.ask("POST", "/jam/take", {"item": "x"}, them[0])[1]["why"], "later")
+
     def test_some_songs_by_chance(self):
         jam.start(self.pl, "Sam")
         lea, tom = self.lea(), self.lea("Tom")

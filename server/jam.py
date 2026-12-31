@@ -41,7 +41,9 @@ LONGEST_NAME = 20
 MOST_MARKS = 2  # on one letter: more of them would stand over the lines around it
 COLORS = ("straw", "sky", "rose", "leaf", "lilac", "coral", "mint", "sand")  # of the guests, as profiles.COLORS; the host has none of them
 MOST_WORDS = 5000
-MOST_SEARCHES, MOST_OF_ONE, MOST_ADDS = 6, 3, 2  # a second: searches of all guests, of one, and songs that one adds
+MOST_SEARCHES, MOST_OF_ONE, MOST_ADDS = 6, 3, 2  # a second: searches of all guests, of one, and songs that one adds or takes back
+MOST_CHANGES = 4  # a second, by all guests: each may tell the device which song is next
+NEW_GUESTS = 1 / 3  # a second, after the first MOST_GUESTS: whoever leaves and comes again has new limits of their own
 LOOK = 5.0  # seconds between two looks
 LOST = 60  # seconds that a queue may take to another device
 BLANK = "\u115f\u1160\u2800\u3164\uffa0"  # letters and signs that show nothing
@@ -77,18 +79,20 @@ class Refused(Exception):
 
 
 class Rate:
-    """So many a second, and as many at once."""
+    """So many a second, and as many at once, or `burst`."""
 
-    def __init__(self, most: float):
-        self.most, self.left, self.at = most, float(most), time.monotonic()
+    def __init__(self, most: float, burst: float = 0):
+        self.most, self.burst, self.at = most, float(burst or most), time.monotonic()
+        self.left, self._lock = self.burst, threading.Lock()
 
     def one_more(self) -> bool:
-        now = time.monotonic()
-        self.left, self.at = min(self.most, self.left + (now - self.at) * self.most), now
-        if self.left < 1:
-            return False
-        self.left -= 1
-        return True
+        with self._lock:
+            now = time.monotonic()
+            self.left, self.at = min(self.burst, self.left + (now - self.at) * self.most), now
+            if self.left < 1:
+                return False
+            self.left -= 1
+            return True
 
 
 class Words:
@@ -153,6 +157,8 @@ class Jam:
     changes: int = 0  # by guests: the view from before one is old, and shown only while there is no other
     skipped: float = -math.inf  # when a guest last skipped
     searches: Rate = field(default_factory=lambda: Rate(MOST_SEARCHES))  # of all of them together
+    adds: Rate = field(default_factory=lambda: Rate(MOST_CHANGES))  # of all of them, as `take`
+    comes: Rate = field(default_factory=lambda: Rate(NEW_GUESTS, MOST_GUESTS))  # new guests
 
 
 _lock = threading.RLock()  # the jam itself. The player is never asked with it held: it may be busy with its device for seconds
@@ -493,6 +499,8 @@ def join(code, name, secret="", once="") -> tuple[str, int]:
             else:
                 if len(j.guests) >= MOST_GUESTS:
                     raise Refused("full")
+                if not j.comes.one_more():
+                    raise Refused("later")
                 _numbers += 1
                 number, secret = _numbers, secrets.token_urlsafe(32)
                 taken = {g.color for g in j.guests.values()}
