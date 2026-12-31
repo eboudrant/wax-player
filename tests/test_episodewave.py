@@ -282,7 +282,7 @@ class Outlines(test_podcastrelay.Publisher):
     def test_ffmpeg_that_was_not_given_all_of_it(self):
         """It ends well when its input ends: that says nothing of the rest."""
         self.sound = mp3(seconds=40, quiet=10)
-        real = episodewave._Meanwhile._feed
+        real = episodewave._Meanwhile.feed
 
         def gives_up(self, to):
             real_write, came = to.write, []
@@ -295,7 +295,7 @@ class Outlines(test_podcastrelay.Publisher):
 
             real(self, mock.Mock(write=write, flush=to.flush, __enter__=lambda s: s, __exit__=lambda *a: to.close()))
 
-        with mock.patch.object(episodewave._Meanwhile, "_feed", gives_up):
+        with mock.patch.object(episodewave._Meanwhile, "feed", gives_up):
             self.assertAlmostEqual(self.wants()["duration"], 40, delta=0.6)
         self.assertEqual(len(self.ran), 3, "read once more, whole")
 
@@ -317,6 +317,37 @@ class Outlines(test_podcastrelay.Publisher):
                 mock.patch.object(episodewave, "AFTER", 0.5),
             ):
                 self.alike(self.wants(), got)
+
+    def test_one_that_comes_late_starts_nothing(self):
+        gate = threading.Event()
+        real = episodewave._Meanwhile._run
+
+        def late(self, kind):
+            gate.wait(5)
+            real(self, kind)
+
+        job = episodewave._Job(self.number)
+        with mock.patch.object(episodewave._Meanwhile, "_run", late):
+            meanwhile = episodewave._Meanwhile(job, Path("/nowhere"), 1)
+            meanwhile.begin("audio/mpeg")
+            with mock.patch.object(threading.Thread, "join"):  # it was waited for long enough
+                meanwhile.end()
+            job.process = after = mock.Mock()
+            gate.set()
+            meanwhile._reads.join(5)
+        self.assertEqual((self.ran, job.process), ([], after))
+
+    def test_no_thread_to_be_had(self):
+        self.sound = mp3(seconds=40, quiet=10)
+        start = threading.Thread.start
+
+        def none(thread):
+            if "its bytes" in thread.name:
+                raise RuntimeError("can't start new thread")
+            start(thread)
+
+        with mock.patch.object(threading.Thread, "start", none):
+            self.assertAlmostEqual(self.wants()["duration"], 40, delta=0.6)
 
     def test_a_disk_that_fails_while_it_is_handed_on(self):
         self.sound = mp3(seconds=40, quiet=10)

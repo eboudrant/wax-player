@@ -482,14 +482,14 @@ def _ffmpeg(path: Path | None, kind: str, most: float, graph: str) -> list[str]:
     ]
 
 
-def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool], feed: Callable[[IO[bytes]], None] | None = None) -> bool:
-    """Run ffmpeg and give `take` what it says. Whether all went well: it ended by itself, and `take` found nothing wrong. `feed` hands it the file."""
+def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool], meanwhile: _Meanwhile | None = None) -> bool:
+    """Run ffmpeg and give `take` what it says. Whether all went well: it ended by itself, and `take` found nothing wrong. `meanwhile` hands it the file."""
     with _turn:
-        if job.stopped:
+        if job.stopped or meanwhile and meanwhile.over:
             raise _No("stopped", SOON)
         job.process = p = subprocess.Popen(  # nosec B603 - our own words, and a name of ours
             command,
-            stdin=subprocess.PIPE if feed else subprocess.DEVNULL,
+            stdin=subprocess.PIPE if meanwhile else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env={"PATH": os.environ.get("PATH", os.defpath)},
@@ -497,13 +497,13 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool], feed
     with contextlib.suppress(OSError, AttributeError):
         os.setpriority(os.PRIO_PROCESS, p.pid, 19)
     long = threading.Event()
-    late = threading.Timer(MOST_SECONDS + (outward.SOUND.seconds if feed else 0), lambda: (long.set(), p.kill()))
+    late = threading.Timer(MOST_SECONDS + (outward.SOUND.seconds if meanwhile else 0), lambda: (long.set(), p.kill()))
     late.daemon = True
     late.start()
     well = False
     try:
-        if feed:
-            threading.Thread(target=feed, args=(p.stdin,), name="episode outline, its bytes", daemon=True).start()
+        if meanwhile:
+            threading.Thread(target=meanwhile.feed, args=(p.stdin,), name="episode outline, its bytes", daemon=True).start()
         well = take(p.stdout)
     finally:
         late.cancel()
@@ -512,7 +512,8 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool], feed
         p.stdout.close()
         code = p.wait()
         with _turn:
-            job.process = None
+            if job.process is p:
+                job.process = None
     if job.stopped:
         raise _No("stopped", SOON)
     if well and code in ENDED and not long.is_set():  # it says nothing about the file. Only a day later, should a file do it after all
@@ -547,6 +548,7 @@ class _Meanwhile:
 
     def __init__(self, job: _Job, path: Path, size: int):
         self._job, self._path, self._size = job, path, size
+        self.over = False  # nobody waits for it any more: it starts nothing
         self._given = 0  # bytes that ffmpeg took
         self._here = threading.Event()  # all of the file, or no more of it
         self._well = False
@@ -562,10 +564,10 @@ class _Meanwhile:
             self._reads = None
 
     def _run(self, kind: str) -> None:
-        with contextlib.suppress(_No, OSError, ValueError):
-            self._well = _read(self._job, _command(None, kind), _into(self._job.part), self._feed)
+        with contextlib.suppress(_No, OSError, ValueError, RuntimeError):  # the last: no thread to be had
+            self._well = _read(self._job, _command(None, kind), _into(self._job.part), self)
 
-    def _feed(self, to: IO[bytes]) -> None:
+    def feed(self, to: IO[bytes]) -> None:
         with contextlib.suppress(OSError, ValueError), to, self._path.open("rb") as f:  # ffmpeg may be gone
             while True:
                 last = self._here.is_set()  # before the look: what came until then is read
@@ -597,6 +599,7 @@ class _Meanwhile:
         """Nothing is left running, before the file goes."""
         if self._reads and self._reads.is_alive():
             with _turn:
+                self.over = True
                 if p := self._job.process:
                     p.kill()
             self._here.set()

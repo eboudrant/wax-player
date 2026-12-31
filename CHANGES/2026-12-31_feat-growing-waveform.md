@@ -12,7 +12,8 @@ Prompts summary: the owner asked whether the waveform could be built while the e
 - ffmpeg gets no name and no address for it: we hand it the bytes, and it may read nothing else.
 - `waveform_coming` on the track that plays, and `/api/tracks/<number>/waveform?part=1` with `until`. A client that does not know them sees what it saw.
 - The page asks every two seconds. What is to come is a flat line, a part rises in 0.3 seconds, and the last step, when the loudest place is known,
-  is soft as well. Nothing changes under a finger. With reduced motion nothing moves.
+  is soft as well. Nothing changes under a finger. The plain line of an episode
+  lies at the foot of the bars from the start, so neither it nor the bookmarks step. With reduced motion nothing moves.
 
 ## Changes
 - `server/episodewave.py`: `_Meanwhile`, `coming`, `part`; `server/waveform.py`: the least that the loudest place counts as.
