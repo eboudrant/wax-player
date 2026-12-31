@@ -789,6 +789,31 @@ def followed(asked: list[int], who: str) -> set[int]:
     return found
 
 
+def shown(asked: list[int]) -> set[int]:
+    """Those that the request's profile may put into a queue or a playlist: of a podcast it follows that still has them."""
+    found = set()
+    for some in _parts(asked) if ready() else []:
+        rows = database.query(f"SELECT e.id{_FROM} WHERE e.id IN ({','.join('?' * len(some))}) AND e.gone IS NULL", some)  # nosec B608 - only ?
+        found |= {number(r["id"]) for r in rows}
+    return found
+
+
+def to_queue(asked: list, index: int = 0) -> tuple[list[int], int, int | None]:
+    """The numbers of tracks and episodes of a request: those to queue, where the one at `index` stands among them (or the next that is there), and
+    how many episodes were left out; None: no episode was among them, all is as it was asked."""
+    numbers = [int(n) for n in asked]
+    episodes = [n for n in numbers if is_one(n)]
+    if not episodes:
+        return numbers, index, None
+    if any(type(n) is not int for n in asked):  # True, 1.5 or "5"
+        raise ValueError("track_ids")
+    there = shown(list(set(episodes)))
+    kept = [i for i, n in enumerate(numbers) if not is_one(n) or n in there]
+    if not kept:
+        raise NotHere
+    return [numbers[i] for i in kept], next((at for at, i in enumerate(kept) if i >= index), len(kept) - 1), len(numbers) - len(kept)
+
+
 def places(asked: list[int]) -> dict[int, dict]:
     """How far the request's profile is in these."""
     found = {}

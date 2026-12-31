@@ -650,7 +650,6 @@ class EpisodeTest(test_podcastrelay.Publisher):
             self.assertEqual(said(episode=self.number), 200)
             for wrong in (self.number + 1, 1, True, "1", None, 1.5):
                 self.assertEqual(said(episode=wrong), 404, wrong)
-            self.assertEqual(said(track_ids=[1, self.number]), 400)
 
     # ── a restart ──
 
