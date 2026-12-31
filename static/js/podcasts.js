@@ -93,6 +93,7 @@ const Podcasts = (() => {
 
   // ── an episode: what every place says of it ──────────────
 
+  const isOne = id => id >= 1e11 && id < 1e12;  // the number of an episode: a track's is far below (server/podcasts.py), one of another server above
   const isOn = id => playerState?.track?.id === id && isEpisode(playerState.track);
   const plays = id => isOn(id) && !!playerState.playing;
   const begun = e => e.position > 0 && !e.played;
@@ -117,6 +118,9 @@ const Podcasts = (() => {
 
   function _menu(el, e) {
     PopMenu.toggle(el, `episode:${e.id}`, () => [
+      { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueTracks([e.id], 'next') },
+      { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueTracks([e.id], 'end') },
+      ...Playlists.forAdding(() => Playlists.addEpisode(e, e.podcast_title || page?.title || '')),
       { name: e.liked ? 'Liked' : 'Like', icon: e.liked ? 'bi-heart-fill' : 'bi-heart', run: () => _like(e) },
       ...(begun(e) || e.played ? [{ name: 'Play from the start', icon: 'bi-skip-backward', run: () => play(e.id, true) }] : []),
       { name: e.played ? 'Mark as not played' : 'Mark as played', icon: e.played ? 'bi-circle' : 'bi-check-lg', run: () => mark(e, !e.played) },
@@ -311,6 +315,7 @@ const Podcasts = (() => {
     if (_onTab() && likedOn) loadLiked();
     if (_onTab() || (currentView === 'podcast' && page)) load();
     if (currentView === 'podcast' && page) _read(page.id, true);
+    Playlists.placesChanged();
   }
 
   // ── its page ─────────────────────────────────────────────
@@ -727,9 +732,9 @@ const Podcasts = (() => {
 
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
-    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
+    here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, jump, JUMP, isOne, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
     post: _post,
-    lineHtml: _lineHtml, goOnHtml: _goOnHtml,
+    begun, leftText, bar, lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => shownTitle(_known(id)[0]),
   };
 })();

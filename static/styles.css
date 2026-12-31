@@ -1087,6 +1087,8 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pl-line:hover { background: rgb(var(--wx-surface-high) / 0.5); }
 .pl-line.current { background: rgb(var(--wx-surface-high)); border-radius: var(--wx-radius-md); }
 .pl-line.current .pl-title { color: rgb(var(--wx-primary)); }
+.pl-text { position: relative; }
+.pl-text .pod-bar { position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; margin: 0; }  /* not taller for it: a dragged line counts on equal ones */
 .pl-line.gone { cursor: default; }
 .pl-line.gone > :not(.pl-out, .pl-handle) { opacity: 0.45; }
 .pl-handle { height: 40px; color: rgb(var(--wx-outline)); cursor: grab; touch-action: none; }  /* a finger on it moves the line, not the page */

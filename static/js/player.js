@@ -912,19 +912,21 @@ function queueTracks(trackIds, where) { _queueAdd({ track_ids: trackIds }, where
 function _queueRowHtml(it, total, current = -1) {
   const key = _queueKey(it);
   const art = it.art_hash ? `<img alt="" src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
-  const cls = it.current ? 'current' : (it.played ? 'played' : '');
+  const episode = isEpisode(it), goesOn = episode && !it.current && Podcasts.begun(it);  // `played` of an episode: this person has heard it, not that its turn is over
+  const cls = it.current ? 'current' : (it.played && !episode ? 'played' : '');
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
       <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
       <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
       <button class="track-action" data-on-click="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   return `
-    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" data-on-click="queueJump(${key})" title="Play this track">
+    <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" data-on-click="queueJump(${key})" title="Play this ${episode ? 'episode' : 'track'}">
       ${art}
       <div class="min-w-0">
         <p ${rowKey([shownTitle(it), it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(shownTitle(it))}</p>
-        <p class="text-xs text-on-surface-v truncate">${isEpisode(it) ? esc(it.album) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
+        <p class="text-xs text-on-surface-v truncate">${episode ? esc([it.album, goesOn && Podcasts.leftText(it)].filter(Boolean).join(' · ')) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
+        ${goesOn ? Podcasts.bar(it) : ''}
       </div>
-      <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${fmtDuration(it.duration)}</span>${buttons}</div>
+      <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${episode ? fmtHours(it.duration) : fmtDuration(it.duration)}</span>${buttons}</div>
     </div>`;
 }
 
@@ -950,7 +952,7 @@ async function _loadQueue(force = false, opened = false) {
   const items = q.items.filter(it => q.index < 0 || it.pos >= q.index);
   const upcoming = items.filter(it => it.pos > q.index).length;
   const total = q.items.length;
-  _queueTracks = items.filter(it => !isEpisode(it)).map(it => it.id);
+  _queueTracks = items.map(it => it.id);
   const more = '<button id="queue-more" class="queue-more" data-on-click="_queueMenu(this)" title="More" aria-label="Save or clear what comes next" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>';
   let html = '';
   let last = null;

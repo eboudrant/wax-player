@@ -784,6 +784,33 @@ test('a playlist plays: from a line, shuffled, or after what is there', () => {
   assert.equal(post('/api/player/play', { playlist: 'no-such-playlist-1' }).status, 404);
 });
 
+test('episodes in playlists and in the queue: for who follows them, and they go on where they stopped', () => {
+  const { api, get, post } = setup();
+  const sam = post('/api/profiles', { name: 'Sam' }).body.made;
+  const asSam = (method, path, body) => api.handle(method, path, new URLSearchParams({ profile: sam }), body);
+  const start = post('/api/playlists', { name: 'Off', track_ids: [101, 100000001001] }).body;
+  assert.deepEqual([start.tracks, start.episodes, start.missing], [1, 0, 1], 'podcasts are off');
+  post('/api/settings/podcasts', { on: true });
+  const on = get('/api/podcasts').go_on, p = post('/api/playlists', { name: 'Both', track_ids: [101, on.id, 203, 5] }).body;
+  assert.deepEqual([p.tracks, p.episodes, p.missing], [3, 1, 1]);
+  assert.equal(get('/api/playlists', `track=${on.id}`).playlists.find(x => x.id === p.id).has, true);
+  const line = get(`/api/playlists/${p.id}`).items[1];
+  assert.deepEqual([line.kind, line.can_play, line.why, line.position, line.artist, line.id], ['episode', true, '', on.position, line.album, on.id]);
+  const s = post('/api/player/play', { playlist: p.id, item: line.item }).body;
+  assert.deepEqual([s.track.id, s.queue_length, s.position], [on.id, 3, Math.floor(on.position - 5)]);
+  const q = get('/api/player/queue').items;
+  assert.deepEqual([q[1].position > 0, q[1].played, 'position' in q[0]], [true, false, false]);
+  post('/api/player/repeat', { mode: 'all' });
+  post('/api/player/next');
+  assert.equal(post('/api/player/next').body.track.id, 101, 'there is music in it: it begins again');
+  assert.equal(asSam('POST', '/api/player/queue/add', { track_ids: [on.id] }).status, 404);
+  assert.equal(asSam('POST', '/api/player/queue/add', { track_ids: [101, on.id] }).body.missing, 1);
+  post(`/api/podcasts/${on.podcast}/remove`);
+  const left = get(`/api/playlists/${p.id}`);
+  assert.deepEqual([left.items[1].can_play, left.items[1].why, left.episodes, left.duration], [false, 'left', 1, left.items[0].duration + left.items[2].duration]);
+  assert.equal(post('/api/player/play', { playlist: p.id }).body.queue_length, 2);
+});
+
 test('the demo has playlists: of tracks that are there, and a deleted one', () => {
   const { createDemoData } = require('../demo/demo-data.js');
   const data = createDemoData(require('../demo/demo-albums.js'), D);

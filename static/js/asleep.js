@@ -21,9 +21,8 @@ const Asleep = (() => {
   /** A resume, next, previous or a place of the queue, played here: the tracks of that device's queue, which one first, and where in it.
    *  null: nothing to play. */
   function fromQueue({ start, items, index, position = 0, repeat = 'off', entry = null, pos = null }) {
-    const music = items.filter(t => t.kind !== 'episode');
-    const at = i => (items[i].kind === 'episode' ? { episode: items[i].id, position: 0 }  // it goes on at its own place
-      : { track_ids: music.map(t => t.id), index: music.indexOf(items[i]), position: 0 });
+    const alone = items.length === 1 && items[0].kind === 'episode';
+    const at = i => (alone ? { episode: items[0].id, position: 0 } : { track_ids: items.map(t => t.id), index: i, position: 0 });
     if (!items.length) return null;
     if (start === 'queue/jump') {
       const i = items.findIndex(t => (entry !== null ? t.entry === entry : t.pos === pos));
@@ -34,7 +33,8 @@ const Asleep = (() => {
     if (start === 'next') return after >= 0 ? at(after) : repeat === 'off' ? null : at(0);
     if (start === 'previous') return at(position > 3 && now >= 0 ? now : Math.max(0, items.filter(t => t.pos < index).length - 1));
     if (now < 0) return at(Math.max(0, after));
-    return position < 1 && after < 0 ? at(0) : { ...at(now), position };  // the queue was over: from its start, as the device would
+    return position < 1 && after < 0 ? at(0) : items[now].kind === 'episode' ? at(now)  // it goes on at its listener's own place
+        : { ...at(now), position };  // the queue was over: from its start, as the device would
   }
 
   /** Music was started and there is no device: the start waits while the list of them is open, and plays on the one that is chosen, once.

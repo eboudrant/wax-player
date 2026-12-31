@@ -235,13 +235,16 @@
       return o.playlists;
     }
 
+    /** What this person may put in a list or a queue: a track, or an episode of a podcast they follow. */
+    const canQueue = id => trackById.has(id) || (!!s.podcastsOn && isEpisode(id) && podcastsOf().follows.includes(episodeOf.get(id).podcast));
+
     function playlistBrief(p) {
-      const lines = p.lines.filter(l => l.removed_at === null), covers = [];
-      for (const l of lines) {
-        const art = trackById.has(l.track) && albumNow(trackById.get(l.track).album_id).art_hash;
+      const lines = p.lines.filter(l => l.removed_at === null), covers = [], here = lines.filter(l => !isEpisode(l.track) || canQueue(l.track));
+      for (const l of here) {
+        const art = trackById.has(l.track) ? albumNow(trackById.get(l.track).album_id).art_hash : episodeOf.get(l.track)?.of.art_hash;
         if (art && !covers.includes(art) && covers.length < 4) covers.push(art);
       }
-      return { id: p.id, name: p.name, tracks: lines.length, episodes: 0, duration: lines.reduce((n, l) => n + ((trackById.get(l.track) || l.was)?.duration || 0), 0), covers, created: p.created, changed: p.changed, deleted_at: p.deleted_at, rev: p.rev,
+      return { id: p.id, name: p.name, tracks: lines.length, episodes: lines.filter(l => isEpisode(l.track)).length, duration: here.reduce((n, l) => n + ((playable(l.track) || l.was)?.duration || 0), 0), covers, created: p.created, changed: p.changed, deleted_at: p.deleted_at, rev: p.rev,
         ...(p.deleted_at === null ? {} : { days_left: Math.max(0, Math.ceil((p.deleted_at - now()) / 86400 + PLAYLIST_DAYS)) }) };
     }
 
@@ -249,7 +252,7 @@
       const all = playlistsOf(), at = deleted ? 'deleted_at' : 'changed';
       return {
         playlists: all.filter(p => (p.deleted_at !== null) === deleted).sort((a, b) => b[at] - a[at])
-          .map(p => ({ ...playlistBrief(p), ...(track === null ? {} : { has: p.lines.some(l => l.removed_at === null && l.track === track) }) })),
+          .map(p => ({ ...playlistBrief(p), ...(track === null ? {} : { has: p.lines.some(l => l.removed_at === null && l.track === track && canQueue(track)) }) })),
         deleted: all.filter(p => p.deleted_at !== null).length,
       };
     }
@@ -259,21 +262,30 @@
     function playlistPage(p) {
       return { ...playlistBrief(p), items: p.lines.filter(l => l.removed_at === null).map(l => {
         const t = trackById.get(l.track), a = t && albumNow(t.album_id);
+        if (isEpisode(l.track)) return episodeLine(l.item, episodeOf.get(l.track));
         return t ? { item: l.item, id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: mine().likedTracks.includes(t.id) }
           : { item: l.item, id: null, title: '', artist: '', album: '', duration: 0, ...l.was, album_id: null, art_hash: '', liked: false };
       }) };
+    }
+
+    /** As server/podcasts.py as_line: whoever does not follow the podcast sees what the line keeps. */
+    function episodeLine(item, e) {
+      const here = canQueue(e.id), kept = { title: e.title, artist: e.of.title, album: e.of.title, album_id: null, duration: e.duration, kind: 'episode', podcast: e.podcast };
+      if (!here) return { item, id: e.id, ...kept, art_hash: '', liked: false, short_title: e.title, published: 0, position: 0, played: false, bookmarks: 0, can_play: false, why: 'left', codec: '', bitrate: 0, sample_rate: 0, bits: 0 };
+      const { new: _new, gone: _gone, ...told } = episodeJson(e);
+      return { item, ...kept, ...told, art_hash: e.of.art_hash, can_play: true, why: '' };
     }
 
     /** What a playlist gives the queue: { ids, start }, or { status, error }. */
     function playlistToPlay(id, item) {
       const p = playlistHere(id);
       if (!p) return { status: 404, error: 'not found' };
-      const lines = p.lines.filter(l => l.removed_at === null), here = lines.filter(l => trackById.has(l.track));
+      const lines = p.lines.filter(l => l.removed_at === null), here = lines.filter(l => canQueue(l.track));
       if (!here.length) return { status: 409, error: lines.length ? 'the files of this playlist are gone' : 'this playlist is empty' };
       if ((item ?? null) !== null && !Number.isInteger(item)) return { status: 409, error: 'item must be a number' };
       const at = (item ?? null) === null ? 0 : lines.findIndex(l => l.item === item);
       if (at < 0) return { status: 409, error: 'this track is not in the playlist any more' };
-      const start = lines.slice(0, at).filter(l => trackById.has(l.track)).length;
+      const start = lines.slice(0, at).filter(l => canQueue(l.track)).length;
       if (start === here.length) return { status: 409, error: 'the file of this track is gone, and nothing comes after it' };
       return { ids: here.map(l => l.track), start };
     }
@@ -306,7 +318,7 @@
         const wrong = wrongName(), there = body.id && all.find(p => p.id === body.id);
         if (wrong) return wrong;
         if (there) return there.deleted_at === null ? answer(there, false, { added: [], missing: 0 }) : bad(409, 'choose another id');
-        const ids = asked(), here = ids.filter(i => trackById.has(i));
+        const ids = asked(), here = ids.filter(canQueue);
         if (ids.length && !here.length) return bad(404, 'not in the library any more');
         if (all.length >= PLAYLISTS_MOST) return bad(409, `you can have ${PLAYLISTS_MOST} playlists, deleted ones too: delete one for good to make room`);
         if (full(here.length)) return isFull();
@@ -346,7 +358,7 @@
       }
       const before = body.once ? p.lines.filter(l => l.once === body.once).map(l => l.item) : [];
       if (before.length) return answer(p, false, { added: before, missing: 0 });
-      const ids = asked(), here = ids.filter(i => trackById.has(i));
+      const ids = asked(), here = ids.filter(canQueue);
       if (!ids.length) return bad(400, 'say which tracks: track_ids or album_id');
       if (!here.length) return bad(404, 'not in the library any more');
       if (full(here.length)) return isFull();
@@ -891,9 +903,9 @@
       return overAgain();
     }
 
-    /** Where the queue begins again when it repeats (server/player.py _over_again). Episodes do not. */
+    /** Where the queue begins again when it repeats (server/player.py _over_again). Episodes alone do not. */
     function overAgain() {
-      return !s.queue.length || (s.repeat || 'off') === 'off' || isEpisode(s.queue.at(-1).track) ? null : s.queue.findIndex(e => !isEpisode(e.track));
+      return !s.queue.some(e => !isEpisode(e.track)) || (s.repeat || 'off') === 'off' || (s.repeat === 'one' && isEpisode(current()?.id)) ? null : 0;
     }
 
     /** The sleep timer stops the music after this track (server/sleeptimer.py ends_here). */
@@ -1028,14 +1040,22 @@
         index: s.index, version: s.version,
         items: s.queue.map((e, pos) => {
           const t = playable(e.track);
-          if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, short_title: t.short_title, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', ...soundOf(t), by: chosen(e.by), current: pos === s.index };
+          if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, short_title: t.short_title, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', ...soundOf(t), by: chosen(e.by), current: pos === s.index,
+            ...(chosen(e.by) === who ? { position: podcastsOf().places[t.id]?.position || 0, played: !!podcastsOf().places[t.id]?.played } : {}) };
           const a = albumNow(t.album_id);
           return { pos, entry: e.entry, id: t.id, title: t.title, artist: t.artist, duration: t.duration, album_id: a.id, album: a.title, art_hash: a.art_hash, ...discOf(t), by: chosen(e.by), current: pos === s.index };
         }),
       };
     }
 
-    const entries = ids => ids.filter(id => trackById.has(id)).map(id => ({ entry: s.nextEntry++, track: id, by: who }));
+    const entries = ids => ids.filter(canQueue).map(id => ({ entry: s.nextEntry++, track: id, by: who }));
+    /** With episodes among them it is said how many of what was asked for are not there; none at all: 404. */
+    function missingOf(ids) {
+      if (!ids.some(isEpisode)) return {};
+      if (!ids.some(canQueue)) throw new Gone('not found');
+      return { missing: ids.filter(id => !canQueue(id)).length };
+    }
+    class Gone extends Error {}
     const albumTrackIds = id => setById(id)?.order || (setById(id)?.discs.map(d => d.id) || [id]).flatMap(x => (tracksOf.get(x) || []).map(t => t.id));
 
     function edited() {
@@ -1070,11 +1090,12 @@
           }
           const list = body.playlist !== undefined ? playlistToPlay(body.playlist, body.item) : null;
           const ids = list ? list.ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
+          const missing = missingOf(ids);
           s.queue = entries(ids);
           s.cursor = null;
           let index = list ? list.start : Number(body.index || 0);
           if (!list && body.track_id !== undefined) index = Math.max(0, ids.indexOf(Number(body.track_id)));
-          index = Math.max(0, Math.min(index, ids.length - 1));
+          index = Math.max(0, Math.min(ids.slice(0, index).filter(canQueue).length, s.queue.length - 1));  // that one is left out: the next one there
           if (s.queue.length && (s.shuffle || (list && body.shuffle === true))) {  // the track asked for first, or any of them, the others after it in a random order
             s.original = s.queue.map(q => q.entry);
             s.shuffle = true;
@@ -1084,8 +1105,8 @@
             index = 0;
           }
           s.version += 1;
-          startAt(Math.min(index, s.queue.length - 1));
-          return playerState();
+          startAt(index);
+          return { ...playerState(), ...missing };
         }
         case 'pause':
           keepPlace();
@@ -1208,19 +1229,19 @@
         }
         case 'queue/add': {
           const ids = body.playlist !== undefined ? playlistToPlay(body.playlist).ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
-          const add = entries(ids);
+          const add = entries(ids), missing = missingOf(ids);
           if (s.original && (body.where !== 'next' || !s.queue.length)) s.original.push(...add.map(q => q.entry));
           if (!s.queue.length) {
             s.queue = add;
             s.index = 0;
             s.version += 1;
             startAt(0);
-            return playerState();
+            return { ...playerState(), ...missing };
           }
           const at = body.where === 'next' ? s.index + 1 : s.queue.length;
           if (body.where === 'next') besideCurrent(add, true);
           s.queue.splice(at, 0, ...add);
-          return edited();
+          return { ...edited(), ...missing };
         }
         case 'queue/remove': {
           const pos = placeOf(body);
@@ -1971,6 +1992,7 @@
           return ok(command(path.slice('/api/player/'.length), body));
         } catch (e) {
           if (e instanceof Conflict) return err(409, e.message, playerState());
+          if (e instanceof Gone) return err(404, e.message);
           return err(400, `bad request: ${e.message}`);
         }
       }
