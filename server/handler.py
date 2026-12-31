@@ -453,7 +453,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         data = serverlog.everything()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Disposition", f'attachment; filename="wax-player-log-{time.strftime("%Y-%m-%d")}.txt"')
+        self.send_header("Content-Disposition", f'attachment; filename="wax-player-log-{time.strftime("%Y-%m-%d-%H%M")}.txt"')
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
