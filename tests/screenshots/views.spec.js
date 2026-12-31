@@ -1213,6 +1213,7 @@ test.describe('Profiles: who is listening', () => {
     await page.evaluate(() => Toasts.clear());
     await expect(page.locator('.app-toast')).toHaveCount(0);
     await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('settings-pin.png');
 
     // Sam is no admin
