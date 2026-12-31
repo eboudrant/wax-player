@@ -3329,7 +3329,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await expect(other.locator('#jam-start')).toBeHidden();
     expect(asked).toEqual([]);
     await other.goto('/#settings/experimental');
-    await expect(other.locator('#settings-small-stream')).toBeVisible();
+    await expect(other.locator('#settings-podcasts')).toBeVisible();
     await expect(other.locator('#settings-jam')).toBeHidden();
     await other.close();
   });
