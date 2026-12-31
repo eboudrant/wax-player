@@ -288,6 +288,7 @@ const BrowserPlayer = (() => {
     nextLoaded = false;
     broken = null;
     lost = false;
+    metaKey = '';  // the same track can come back here
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   }
 
@@ -325,7 +326,7 @@ const BrowserPlayer = (() => {
     broken = at;
     let there = true;
     try {
-      const r = await fetch(uri, { headers: { Range: 'bytes=0-1' } });
+      const r = await fetch(uri, { headers: { Range: 'bytes=0-1' }, signal: AbortSignal.timeout?.(TELL_MS) });  // no answer is one too
       r.body?.cancel();
       there = !isProxys(r.status);
     } catch (err) { there = false; }
@@ -492,7 +493,7 @@ const BrowserPlayer = (() => {
       syncSoon(0);
       return true;
     } catch (e) {
-      toast(e.message || 'Could not play in this browser', 'error');
+      toast(ownWords(e) || 'Could not play in this browser', 'error');
       return false;
     }
   }

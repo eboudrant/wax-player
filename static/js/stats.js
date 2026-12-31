@@ -70,6 +70,7 @@ async function renderStats() {
       apiGet(`/api/stats/listening?${tz}${days ? `&days=${days}` : ''}`),
     ]);
   } catch (e) {
+    if (statsTab !== 'listening' || days !== statsDays) return;
     box.innerHTML = '<p class="text-danger">Could not load the statistics.</p>';
     return;
   }
@@ -144,6 +145,7 @@ async function renderLibraryStats() {
   try {
     s = await apiGet('/api/stats/library');
   } catch (e) {
+    if (statsTab !== 'library') return;
     box.innerHTML = '<p class="text-danger">Could not load the library statistics.</p>';
     return;
   }

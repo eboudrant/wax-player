@@ -6,6 +6,7 @@
 let _backup = null;
 let _drivePoll = null;
 let _backupSummary = () => {};  // the line in the list of Settings, with the hour as it is now
+let _backupAgain = 0;  // while one is being made: looked at again
 let _backupAll = false;  // the whole list of backups shown, not only the last three
 const _BACKUPS_SHOWN = 3;
 
@@ -24,6 +25,8 @@ async function renderBackupSettings(saved = [], opened = false) {
     return;
   }
   const b = _backup, s = b.settings, st = b.status || {};
+  clearTimeout(_backupAgain);
+  if (st.running) _backupAgain = setTimeout(_backupOver, 10000);
   const lan = b.local;
   const off = lan ? '' : 'disabled';
   const last = st.last_ok
@@ -209,6 +212,15 @@ async function disconnectDrive() {
     toast(String(e.message), 'error');
   }
   renderBackupSettings();
+}
+
+/** A backup is being made: the card is drawn again once, when it is over, so that nobody loses what they do there meanwhile. */
+async function _backupOver() {
+  if (currentView !== 'settings') return;  // drawn anew with the next visit
+  const b = await apiGet('/api/backup').catch(() => null);
+  clearTimeout(_backupAgain);  // a setting was saved meanwhile, and the card drawn
+  if (b && !b.status?.running) renderBackupSettings();
+  else _backupAgain = setTimeout(_backupOver, 10000);
 }
 
 function saveBackupDir() { saveBackupSettings({ dir: document.getElementById('backup-dir').value }); }

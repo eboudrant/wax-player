@@ -114,6 +114,18 @@ class BrowserTest(unittest.TestCase):
         self.pl._poll()
         self.assertEqual(self.pl.state()["transport"], "PAUSED_PLAYBACK")
 
+    def test_a_jump_just_before_the_next_track_is_none_in_that_one(self):
+        self.pl.play_tracks([1, 2], 0)
+        self.page.sync(state="PLAYING", pos=30)
+        self.page.sync()
+        self.pl.seek(150)
+        self.pl.play_tracks([2], 0)  # before the page has asked again
+        self.page.sync()
+        self.assertEqual((self.pl.state()["track"]["id"], self.page.pos), (2, 0))
+        self.pl.seek(20)
+        self.page.sync()
+        self.assertEqual(self.page.pos, 20)
+
     def test_gapless_and_the_listen_is_recorded(self):
         self.pl.play_tracks([1, 2], 0)
         self.page.sync()
