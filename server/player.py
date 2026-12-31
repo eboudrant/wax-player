@@ -10,6 +10,7 @@ and after the queue is edited. Editing what comes next re-sends SetNextAVTranspo
 
 from __future__ import annotations
 
+import collections
 import concurrent.futures
 import contextlib
 import hashlib
@@ -1311,6 +1312,11 @@ class Player:
             rest, before = [e for e in rest if e is not stays[0]], stays[0].guest
         self.queue[here:] = stays + turns.order(rest, lambda e: e.guest, self.turns, before)
 
+    def waiting_for(self) -> dict[int, int]:
+        """How many songs of each guest wait."""
+        with self.lock:
+            return dict(collections.Counter(e.guest for e in self.queue[self.index + 1 :] if e.guest))
+
     def _past_guests(self, at: int) -> int:
         """(lock held) The music goes on with the song at `at`, further down. What guests added before it is not passed over: it waits behind it.
         Where that song stands then."""
@@ -1481,7 +1487,17 @@ class Player:
                 own_place = (
                     places.get(e.track, {"position": 0, "played": False}) if podcasts.is_one(e.track) and not e.ear and profiles.chosen(e.by) == asks else {}
                 )
-                items.append({"pos": pos, "entry": e.entry, **t, **own_place, "by": profiles.chosen(e.by), "current": pos == index})
+                items.append(
+                    {
+                        "pos": pos,
+                        "entry": e.entry,
+                        **t,
+                        **own_place,
+                        **({"guest": e.guest} if e.guest else {}),
+                        "by": profiles.chosen(e.by),
+                        "current": pos == index,
+                    }
+                )
         return {"index": index, "version": version, "items": items}
 
     def tell_other(self, command: str, body: dict) -> dict | None:
@@ -3160,6 +3176,13 @@ def names_changed() -> None:
     for pl in players:
         with pl.lock:
             pl.version += 1
+
+
+def in_turns() -> list[Player]:
+    """Where several people's songs take turns (server/jam.py): one player at most, none for the moment in which its queue changes the device."""
+    with _zones_lock:
+        players = {*_zones.values(), *([player] if player else [])}
+    return [pl for pl in players if pl.turns is not None]
 
 
 def switch_podcasts(on: bool) -> dict:

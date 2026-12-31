@@ -7,7 +7,7 @@ shared/api.json. "library" names library.db: under another name the numbers of a
 
 import re
 
-from server import access, config, database, otherserver, podcasts, renderers, streamed
+from server import access, config, database, jam, otherserver, podcasts, renderers, streamed
 
 API = 1
 CAN: tuple[str, ...] = (
@@ -47,6 +47,7 @@ CAN: tuple[str, ...] = (
 # podcasts: only while turned on (Settings > Experimental): /api/podcasts, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
 # episode_lines: with podcasts, /api/outbox takes how far one got in an episode without the server (server/outbox.py)
 # episode_likes: with podcasts, an episode can be liked: "kind": "episode" in /api/like and in a line of /api/outbox, /api/podcasts/liked (server/podcasts.py)
+# jam: only while turned on (Settings > Experimental): /api/jam, at home, and "guest" in the lines of a queue (server/jam.py)
 # bookmarks: with podcasts, marks in an episode: /api/podcasts/bookmark, the line "bookmark" of /api/outbox, "at" in /api/player/play (server/podcastmarks.py)
 # small_stream: only while it is turned on (Settings > Experimental): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)
 # profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
@@ -60,6 +61,7 @@ def answer() -> dict:
         "can": [
             *CAN,
             *(["podcasts", "episode_lines", "episode_likes", "bookmarks", "episodes_in_lists"] if podcasts.ready() else []),
+            *(["jam"] if jam.ready() else []),
             *(["small_stream"] if streamed.ready() else []),
         ],
         "library": database.library_id(),

@@ -46,6 +46,9 @@ GET  /api/files/<id>.<ext>  the same file for a client that plays or keeps it: i
 GET  /api/renderers         renderers found on the LAN, and the one this page plays on
 POST /api/renderers/search  search again (SSDP + StreamMagic probe)
 POST /api/renderers/select  {"udn": ...}: play on that device (the music goes along, see server/player.py zones)
+GET, POST /api/settings/jam  {"on": true|false}: an experiment, a jam with friends (server/jam.py): {"on", "off": why it cannot be}
+GET  /api/jam               the jam at home, with the code for guests (home only); POST /api/jam/start {"name"?}, /name {"name"}, /code (a new one), /close
+                            (nobody new comes in), /away {"guest"}, /skip {"on"}, /end
 GET, POST /api/settings/podcasts  {"on": true|false}: an experiment, podcasts for everybody here (server/podcasts.py); off: /api/podcasts is not there
 GET, POST /api/settings/small_stream  {"on": true|false}: an experiment, music made smaller while it plays away from home (server/streamed.py)
 POST /api/settings/scan_check  {"minutes": 0|1|5|15|60}: how often new music is looked for between scans (0: off)
@@ -175,6 +178,7 @@ from server import (
     hello,
     history,
     invitation,
+    jam,
     labels,
     letin,
     levelling,
@@ -713,6 +717,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(database.catalog(), tagged=True)
         if p == "/api/settings/podcasts":
             return self.send_json(podcasts.public())
+        if p == "/api/settings/jam":
+            return self.send_json(jam.public())
+        if p == "/api/jam":
+            return self._jam(p, None)
         if p == "/api/settings/small_stream":
             return self.send_json(streamed.public())
         if p == "/api/hello":
@@ -890,6 +898,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not isinstance(body.get("on"), bool):
                 return self.send_json({"error": "on: true or false"}, 400)
             return self.send_json(player.switch_podcasts(body["on"]))
+        if p.startswith("/api/jam/"):
+            return self._jam(p, body)
+        if p == "/api/settings/jam":
+            if not isinstance(body.get("on"), bool):
+                return self.send_json({"error": "on: true or false"}, 400)
+            try:
+                return self.send_json(jam.turn_on(body["on"]))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 409)
         if p == "/api/settings/small_stream":
             if not isinstance(body.get("on"), bool):
                 return self.send_json({"error": "on: true or false"}, 400)
@@ -1153,6 +1170,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._404()
         except playlists.PlaylistError as e:
             return self.send_json({"error": str(e)}, e.status)
+
+    def _jam(self, p: str, body: dict | None):
+        """What whoever is at home does with a jam (server/jam.py). The code for guests is in the answers: never outside."""
+        if self._outside():
+            return self._only_at_home("a jam")
+        try:
+            if not jam.ready():
+                raise jam.Refused("off")
+            what = p.removeprefix("/api/jam").removeprefix("/")
+            if body is None:
+                return self.send_json(jam.state())
+            if what == "start":
+                return self.send_json(jam.start(self._zone(), body.get("name") or ""))
+            if what == "name":
+                return self.send_json(jam.rename(body.get("name")))
+            if what == "code":
+                return self.send_json(jam.new_code())
+            if what == "close":
+                return self.send_json(jam.close())
+            if what == "end":
+                jam.end()
+                return self.send_json(jam.state())
+            if what == "skip" and isinstance(body.get("on"), bool):
+                return self.send_json(jam.let_skip(body["on"]))
+            if what == "away" and type(body.get("guest")) is int:
+                return self.send_json(jam.send_away(body["guest"]))
+            raise jam.Refused("asked")
+        except jam.Refused as e:
+            return self.send_json({"error": e.words, "why": e.why}, e.status)
 
     def _no_podcasts(self):
         return self.send_json({"error": "Podcasts are turned off (Settings > Experimental)"}, 404)

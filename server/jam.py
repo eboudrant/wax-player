@@ -1,0 +1,361 @@
+"""
+wax-player: a jam: friends add songs to what plays at home, from their own browser (Settings > Experimental, off at first)
+Whoever is at home starts it, for the device that plays. It has a code to scan, and each guest a name of their choice; their songs take turns
+(server/turns.py). One jam at a time.
+
+- `BUILT` is False until all of it is there: then no request and no saved setting can turn it on (`ready`, the one question).
+- It is there only while the port for outside may be open (server/signin.py), as guests come in that way.
+- It is in memory only and ends with the server. It also ends by `end`, after LASTS, when nothing has played for QUIET, and with whatever `ready`
+  asks for. `end` is the one way: names, code and passes are gone with it. The songs that wait stay, and are the house's then.
+- The code: 32 random bytes behind the "#" of an https address, which a browser sends to nobody. Good for GOOD seconds, for as many as come; whoever is
+  in stays in. A new one ends the old one, and so does sending a guest away, who would be back with it at once.
+- A guest is a number that is never given again, a name, and the hash of a pass. No profile, no device, no account.
+- Nothing here is written down or logged with a name, and what somebody is told when it does not work is one of WORDS.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import threading
+import time
+import unicodedata
+from dataclasses import dataclass
+
+from server import browser, player, profiles, renderers, signin, turns
+
+BUILT = False  # the way in for guests, and the pages, are still to come
+SETTING = "jam"
+GOOD = 15 * 60  # seconds for a code
+LASTS = 6 * 3600
+QUIET = 30 * 60
+MOST_GUESTS = 10
+MOST_WAITING = 10  # songs of one guest
+LONGEST_NAME = 20
+MOST_MARKS = 2  # on one letter: more of them would stand over the lines around it
+LOOK = 5.0  # seconds between two looks whether it is over
+
+WORDS = {
+    "off": ("A jam is not turned on here.", 404),
+    "none": ("There is no jam now.", 409),
+    "runs": ("A jam is on already.", 409),
+    "browser": ("Choose a player at home first: a jam is not for the music in a browser.", 409),
+    "private": ("Private listening is on: turn it off first.", 409),
+    "name": ("A name has 1 to 20 letters.", 400),
+    "code": ("This code is over. Ask for a new one.", 403),
+    "full": ("This jam has as many guests as it can take.", 409),
+    "guest": ("This guest is not in the jam.", 404),
+    "asked": ("This cannot be asked of a jam.", 400),
+}
+
+
+class Refused(Exception):
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.words, self.status = WORDS[why]
+        self.why = why
+
+
+@dataclass
+class Guest:
+    number: int
+    name: str
+    mark: str  # the hash of their pass
+    added: int = 0
+
+
+@dataclass
+class Jam:
+    host: str  # the name that guests see
+    by: str  # the profile that started it: told to no guest
+    began: float  # time.monotonic, as all times here
+    heard: float  # when music was last seen playing
+    guests: dict[int, Guest]
+    code: str = ""
+    code_ends: float = 0.0
+    may_skip: bool = False
+
+
+_lock = threading.RLock()  # the jam itself. The player is never asked with it held: it may be busy with its device for seconds
+_changing = threading.Lock()  # one start, end or guest sent away after the other. Taken before _lock and the player's own
+_jam: Jam | None = None
+_numbers = turns.HOUSE  # the last one that a guest was given, in whichever jam: above the house's
+
+
+# ── whether there can be one ──
+
+
+def is_on() -> bool:
+    return renderers.load_settings().get(SETTING) is True
+
+
+def why_not() -> str:
+    """Why it cannot be turned on, "" when it can."""
+    if not BUILT:
+        return "This is not ready yet."
+    return "" if signin.is_on() else "Needs Wax Everywhere"
+
+
+def ready() -> bool:
+    return BUILT and is_on() and signin.is_on()
+
+
+def public() -> dict:
+    """For Settings."""
+    off = why_not()
+    return {"on": is_on() and not off, "off": off}
+
+
+def turn_on(on: bool) -> dict:
+    if on and (off := why_not()):
+        raise ValueError(off)
+    renderers.save_settings(**{SETTING: on})
+    if not on:
+        end()
+    return public()
+
+
+# ── names ──
+
+
+def clean_name(said) -> str:
+    """A name as it may be shown: plain letters and signs in one line, nothing that turns the text around it or stands over other lines."""
+    if not isinstance(said, str) or len(said) > 200:
+        raise Refused("name")
+    out, marks = [], 0
+    for c in unicodedata.normalize("NFC", said):
+        kind = unicodedata.category(c)
+        if kind[0] == "Z" or c in "\t\n\r":
+            c, marks = " ", 0
+        elif kind[0] == "C":
+            continue
+        elif kind[0] == "M":
+            marks += 1
+            if marks > MOST_MARKS or not out or out[-1] == " ":
+                continue
+        else:
+            marks = 0
+        out.append(c)
+    name = " ".join("".join(out).split())
+    if not 1 <= len(name) <= LONGEST_NAME:
+        raise Refused("name")
+    return name
+
+
+def letter(name: str) -> str:
+    """The one that stands for them beside a song."""
+    return next((c for c in name if c.isalnum()), name[:1]).upper()[:1]
+
+
+# ── starting and ending ──
+
+
+def _hash(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def _the_one() -> Jam:
+    """(lock held)"""
+    if not ready():
+        raise Refused("off")
+    if _jam is None or _over(_jam, time.monotonic()):
+        raise Refused("none")
+    return _jam
+
+
+def _over(j: Jam, now: float) -> bool:
+    return now - j.began >= LASTS or now - j.heard >= QUIET
+
+
+def start(pl: player.Player, name: str = "") -> dict:
+    """For what `pl` plays. `name`: what guests see, else the name of the request's profile."""
+    global _jam
+    if not ready():
+        raise Refused("off")
+    if pl.outside or pl.device is None or browser.is_browser(pl.device):
+        raise Refused("browser")
+    by = profiles.chosen(profiles.current())
+    if pl.incognito:
+        raise Refused("private")
+    host = clean_name(name) if name else _own_name(by)
+    with _changing:
+        _end_if_over()
+        with _lock:
+            if _jam is not None:
+                raise Refused("runs")
+            now = time.monotonic()
+            _jam = j = Jam(host, by, now, now, {})
+            _new_code(j)
+        pl.begin_turns()
+    threading.Thread(target=_watch, args=(j,), name="jam", daemon=True).start()
+    return state()
+
+
+def _own_name(profile: str) -> str:
+    name = next((p["name"] for p in profiles.public() if p["id"] == profile), "")
+    try:
+        return clean_name(name[:LONGEST_NAME])
+    except Refused:
+        return "Home"
+
+
+def end() -> None:
+    """Whoever ends it, and for whatever reason."""
+    with _changing:
+        _end()
+
+
+def _end() -> None:
+    """(_changing held)"""
+    global _jam
+    with _lock:
+        _jam = None
+    for pl in player.in_turns():
+        pl.end_turns()
+
+
+def _end_if_over() -> None:
+    """(_changing held)"""
+    with _lock:
+        over = _jam is not None and (not ready() or _over(_jam, time.monotonic()))
+    if over:
+        _end()
+
+
+def _watch(j: Jam) -> None:
+    while _jam is j:
+        look()
+        time.sleep(LOOK)
+
+
+def look() -> None:
+    """Is it over, and does its music play?"""
+    playing = any(pl.sounds() and not pl.external for pl in player.in_turns())
+    with _lock:
+        if _jam is not None and playing:
+            _jam.heard = time.monotonic()
+    with _changing:
+        _end_if_over()
+
+
+# ── what the host does ──
+
+
+def _new_code(j: Jam) -> None:
+    j.code, j.code_ends = secrets.token_urlsafe(32), time.monotonic() + GOOD
+
+
+def new_code() -> dict:
+    with _lock:
+        _new_code(_the_one())
+    return state()
+
+
+def close() -> dict:
+    """Nobody new comes in, until there is another code."""
+    with _lock:
+        _the_one().code = ""
+    return state()
+
+
+def rename(name) -> dict:
+    name = clean_name(name)
+    with _lock:
+        _the_one().host = name
+    return state()
+
+
+def let_skip(on: bool) -> dict:
+    with _lock:
+        _the_one().may_skip = on
+    return state()
+
+
+def send_away(number: int) -> dict:
+    """Their pass, their songs that wait, and the code that they still have."""
+    with _changing:
+        with _lock:
+            j = _the_one()
+            if j.guests.pop(number, None) is None:
+                raise Refused("guest")
+            j.code = ""
+        for pl in player.in_turns():
+            pl.leaves(number)
+    return state()
+
+
+def runs() -> bool:
+    with _lock:
+        return _jam is not None and ready() and not _over(_jam, time.monotonic())
+
+
+def state() -> dict:
+    """For home only: the code is in it."""
+    waiting: dict[int, int] = {}
+    device = None
+    for pl in player.in_turns():
+        waiting, device = pl.waiting_for(), pl.device
+    with _lock:
+        if not runs():
+            return {"running": False, "name": _own_name(profiles.chosen(profiles.current()))}
+        j, now = _jam, time.monotonic()
+        code = j.code if now < j.code_ends else ""
+        return {
+            "running": True,
+            "name": j.host,
+            "letter": letter(j.host),
+            "address": f"https://{signin.host()}/jam#{code}" if code else "",
+            "code_seconds": round(j.code_ends - now) if code else 0,
+            "seconds": round(LASTS - (now - j.began)),
+            "may_skip": j.may_skip,
+            "player": {"udn": device.udn, "name": device.name} if device else None,
+            "guests": [
+                {"number": g.number, "name": g.name, "letter": letter(g.name), "added": g.added, "waiting": waiting.get(g.number, 0)} for g in j.guests.values()
+            ],
+        }
+
+
+# ── who comes in: asked by nobody yet ──
+
+
+def _is_code(j: Jam, code) -> bool:
+    good = j.code if time.monotonic() < j.code_ends else ""
+    return isinstance(code, str) and len(code) < 100 and bool(good) and hmac.compare_digest(good.encode(), code.encode())
+
+
+def _whose(j: Jam, secret) -> Guest | None:
+    if not isinstance(secret, str) or not 0 < len(secret) < 100:
+        return None
+    mark, found = _hash(secret), None
+    for g in j.guests.values():  # all of them: how long it takes says nothing
+        if hmac.compare_digest(g.mark, mark):
+            found = g
+    return found
+
+
+def join(code, name, secret="") -> tuple[str, int]:
+    """The pass and the number of somebody who comes in. With a pass that is good (`secret`) it is the same guest, under this name from now on."""
+    global _numbers
+    name = clean_name(name)
+    with _lock:
+        j = _the_one()
+        if g := _whose(j, secret):
+            g.name = name
+            return secret, g.number
+        if not _is_code(j, code):
+            raise Refused("code")
+        if len(j.guests) >= MOST_GUESTS:
+            raise Refused("full")
+        _numbers += 1
+        number, secret = _numbers, secrets.token_urlsafe(32)
+        j.guests[number] = Guest(number, name, _hash(secret))
+    for pl in player.in_turns():
+        pl.joins(number)
+    return secret, number
+
+
+def guest(secret) -> Guest | None:
+    """Who has this pass, None: nobody of this jam."""
+    with _lock:
+        return _whose(_jam, secret) if runs() else None
