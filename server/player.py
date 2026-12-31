@@ -81,7 +81,7 @@ AWAY_SHORT = browser.AWAY_SHORT
 GONE_SECONDS = 120.0  # a device that played and has not answered for this long no longer plays (switched off, a page closed)
 LED_NEAR, LED_AGAIN, LED_MOST = 30.0, 10.0, 3  # an episode that is so far before its place is sent there again after so many seconds, so often
 NOT_PLAYED_SECONDS = 6.0  # seconds a device stays stopped on a track it was just given: it cannot play it
-BUSY_SECONDS = 20.0  # an episode whose turn has come waits so long for a place at the publishers (podcastrelay)
+BUSY_SECONDS = 35.0  # an episode whose turn has come waits so long for a place at the publishers: longer than one of them may take (outward.EPISODE)
 MISSING_MOST = 5  # episodes in a row that could not be had: then only music is looked for
 NOT_PLAYED_MOST = 3  # that many in a row, and it stays there
 NOTICE_SECONDS = 12.0  # how long the page is told of a track that was passed over
@@ -313,6 +313,7 @@ class Player:
         self._given: deque[int] = deque(maxlen=50)  # entry ids sent with SetNextAVTransportURI: a device can keep them after they left our queue
         self._untold: int | None = None  # entry id of a track that was started and has not been seen playing yet
         self._asking: Asked | None = None
+        self._unasked_at = 0.0  # when a pause ended that: the device may still be heard with the track before, until it was seen quiet
         self._missing = 0  # episodes in a row that could not be had
         self._silent_start: float | None = None  # since when the device has stopped on it
         self._unplayable: list[str] = []  # titles of the tracks in a row that it did not play
@@ -620,7 +621,7 @@ class Player:
     def _take_over(self, moved: dict):
         """(lock held) Take a queue handed over by _hand_over: it plays on from about the same point, or waits paused."""
         self._close_listen("stopped")
-        self.listen_entry, self._asking = None, None
+        self.listen_entry, self._asking, self._unasked_at = None, None, 0.0
         if not podcasts.ready():  # turned off while the queue was on its way
             moved = _without_episodes(moved)
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
@@ -910,7 +911,7 @@ class Player:
         self.listen_entry = None  # a new start of the same entry counts again
         self._slept, self._ready, self.sleep.missed = None, None, 0.0
         self._started += 1
-        self._asking = None
+        self._asking, self._unasked_at = None, 0.0
         self._untold, self._silent_start, self._anew = None, None, None
         self.was_playing = False  # what played before it says nothing about this one
         self.user_stopped, self.external, self.error, self.ended = False, False, "", False
@@ -1102,7 +1103,21 @@ class Player:
         if not self._asking:
             return False
         self._stand_ready(self.index, self._asking.at)
-        self.transport = "STOPPED"
+        self.transport, self._unasked_at = "STOPPED", time.time()
+        return True
+
+    def _still_the_one_before(self, transport: str, qpos: int | None) -> bool:
+        """(lock held) An episode was paused before it started, and the device is seen with our track before it, which it was told to stop: no
+        news, it is slow. When it plays on after a while, it is told once more."""
+        if not self._unasked_at:
+            return False
+        if transport not in ("PLAYING", "TRANSITIONING") or qpos is None or qpos == self.index:
+            self._unasked_at = 0.0
+            return False
+        if time.time() - self._unasked_at >= SETTLES:
+            self._unasked_at = 0.0
+            with contextlib.suppress(UpnpError):  # refused: it is shown as it is
+                self._dev().call(AVT, "Pause", InstanceID=0)
         return True
 
     def _to_be_had(self, track_ids: list[int], start: int, number: int) -> int:
@@ -1113,8 +1128,10 @@ class Player:
             if n - start >= MISSING_MOST:
                 continue
             with contextlib.suppress(podcasts.NotHere, podcastrelay.Failed):
-                self._look_at(track_ids[n], podcasts.address(track_ids[n], mine=True), BUSY_SECONDS / 4, lambda: number == self._commands)
+                self._look_at(track_ids[n], podcasts.address(track_ids[n], mine=True), BUSY_SECONDS / 7, lambda: number == self._commands)
                 return n
+            if number != self._commands:  # paused, or something else was chosen meanwhile
+                return start
         raise UpnpError("this episode cannot be had from its publisher now")
 
     def _queue_next(self):
@@ -2145,6 +2162,8 @@ class Player:
             if self._asking:  # it has nothing of ours yet, and says how it was left
                 if standby and self._unasked():
                     self.standby = True  # sent to sleep meanwhile, by its remote or its app
+                return
+            if not standby and self._still_the_one_before(info.get("CurrentTransportState", ""), self._queue_pos(uri)):
                 return
             self.transport = info.get("CurrentTransportState", "")
             if standby:

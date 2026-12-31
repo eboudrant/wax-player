@@ -625,3 +625,40 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.until(lambda: self.pl._asking is None)
         self.assertIn(f"/media/{self.number}", self.dev.uri, "and it begins when the music comes back")
         self.assertEqual(self.pl._goes_on[1], BEGINS)
+
+    def test_the_device_is_late_after_a_pause(self):
+        slow = self.chosen()
+        self.pl.pause()
+        slow.go.set()
+        old = self.dev.uri
+        for _ in range(2):
+            self.poll("PLAYING", 61, 200)
+            self.assertEqual((self.now(), self.pl.state()["playing"]), ("E", False))
+        self.dev.calls.clear()
+        self.pl._unasked_at -= player.SETTLES
+        self.poll("PLAYING", 66, 200)
+        self.assertEqual((self.dev.calls.count("Pause"), self.now()), (1, "E"), "it did not stop: told once more")
+        self.poll("PAUSED_PLAYBACK", 66, 200)
+        self.assertEqual((self.now(), self.dev.uri), ("E", old))
+        self.pl.resume()
+        self.until(lambda: self.pl._asking is None)
+        self.assertIn(f"/media/{self.number}", self.starts())
+
+    def test_played_on_the_device_itself_after_a_pause(self):
+        slow = self.chosen()
+        self.pl.pause()
+        slow.go.set()
+        self.poll("STOPPED", 0, 200)
+        self.poll("PLAYING", 1, 200)
+        self.assertEqual((self.now(), self.pl.state()["playing"]), (1, True), "its own remote")
+
+    def test_a_list_is_paused_while_it_waits_for_a_place(self):
+        self.queue(1)
+        with mock.patch.object(podcastrelay, "file", side_effect=podcastrelay.Failed(503)):
+            play = threading.Thread(target=self.queue, args=("E", 2))
+            play.start()
+            time.sleep(0.1)
+            self.dev.transport = "PAUSED_PLAYBACK"
+            self.pl.pause()
+            play.join(3)
+        self.assertEqual((self.now(), self.pl.state()["playing"], self.pl.state()["error"]), ("E", False, ""))
