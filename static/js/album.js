@@ -271,7 +271,7 @@ async function loadDrawerAlbum(force = false) {
     <div class="flex items-center gap-4 pt-4 pb-3">
       ${cover ? `<img src="${esc(cover)}" alt="" class="w-20 h-20 rounded object-cover shrink-0">` : '<div class="w-20 h-20 rounded bg-surface-low flex items-center justify-center shrink-0"><i class="bi bi-vinyl text-3xl text-outline-v"></i></div>'}
       <div class="min-w-0 flex-1">
-        <h4 class="font-headline font-bold text-xl text-on-surface leading-tight line-clamp-2">${esc(album.title)}</h4>
+        <h4 class="font-headline font-bold text-xl text-on-surface leading-tight line-clamp-2">${albumLink({ id: t.id, album_id: album.id, album: album.title })}</h4>
         <p class="font-headline italic text-on-surface-v truncate">${esc(album.artist)}</p>
         <button class="mt-1 font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim hover:text-primary" data-on-click="showAlbum(${album.id})">
           Album page <i class="bi bi-arrow-right"></i></button>
@@ -488,7 +488,7 @@ let _albumTrack = null;  // the track the page is opened for
 /** Open an album page from anywhere in the app (a new history entry, so the browser's Back works too). `track`: the one it is opened
  *  for: of an album of many discs, its disc. */
 function showAlbum(id, track = null) {
-  if (currentView === 'album' && location.hash === `#album/${id}`) return;
+  if (currentView === 'album' && location.hash === `#album/${id}`) return track ? _trackInSight(track) : undefined;
   _albumFromApp = true;
   if (location.hash !== `#album/${id}`) _albumAfresh = true;  // a second tap while it is on its way opens nothing more
   _albumTrack = track;
@@ -518,7 +518,7 @@ async function openAlbumPage(id) {
   }
   if (!back) document.getElementById('detail-body').innerHTML = '';
   const place = back ? (opening ? _viewScroll.album : window.scrollY) || 0 : 0;
-  if (opening && !place) CoverFlight.leave(id);  // it lands at the page's top
+  if (opening && !place && !track) CoverFlight.leave(id);  // it lands at the page's top
   navigateTo('album');
   window.scrollTo(0, place);
   const wanted = () => seq === _showSeq && location.hash === `#album/${id}`;  // paging fast: only the last album asked for; and not after a Back
@@ -543,9 +543,16 @@ async function openAlbumPage(id) {
   _currentAlbum = album;
   _renderAlbumBody(album, track);
   if (back) window.scrollTo(0, y);
-  if (track) Discs.showTrack(track);
-  if (!place) CoverFlight.land(id);
+  if (track) _trackInSight(track);
+  else if (!place) CoverFlight.land(id);
   Keys.goTo(document.querySelector('#detail-body .album-back'));
+}
+
+/** The page was opened for one track: where it lies further down, it is brought in sight; the top of the page stays where both fit. */
+function _trackInSight(id) {
+  Discs.showTrack(id);
+  const row = document.querySelector(`#detail-body .track-row[data-track-id="${Number(id)}"]`), at = row?.getBoundingClientRect();
+  if (at && (at.top < 0 || at.bottom > window.innerHeight * 0.8)) row.scrollIntoView({ block: 'center', behavior: 'instant' });  // the player's bar covers what is lowest
 }
 
 /** The open album again, for another person: its likes and plays are theirs. */

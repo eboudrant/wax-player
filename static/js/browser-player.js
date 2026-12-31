@@ -468,16 +468,16 @@ const BrowserPlayer = (() => {
     _keysFor(isEpisode(t));
   }
 
-  /** The lock screen of an episode has 30 seconds back and forward where a track has previous and next. */
+  /** The lock screen of an episode has 10 seconds back and forward where a track has previous and next. */
   let keysOfEpisode = false;
   function _keysFor(episode) {
     if (keysOfEpisode === episode) return;
     keysOfEpisode = episode;
-    const jump = by => () => ownCommand('jump', { seconds: by });
+    const jump = way => () => (WaxZone.get() === udn ? Jumps.press(way) : ownCommand('jump', { seconds: way * Jumps.STEP }));  // the page shows another device: nothing here to count in
     _onKey('previoustrack', episode ? null : () => ownCommand('previous'));
     _onKey('nexttrack', episode ? null : () => ownCommand('next'));
-    _onKey('seekbackward', episode ? jump(-Podcasts.JUMP) : null);
-    _onKey('seekforward', episode ? jump(Podcasts.JUMP) : null);
+    _onKey('seekbackward', episode ? jump(-1) : null);
+    _onKey('seekforward', episode ? jump(1) : null);
   }
 
   if ('mediaSession' in navigator) {

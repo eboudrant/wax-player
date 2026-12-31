@@ -791,6 +791,21 @@ class PlayerLogicTest(unittest.TestCase):
         self.poll("PLAYING", 59)
         self.assertLess(self.pl.listen_heard - heard, 1, "a silence is not listened to")
 
+    def test_another_track_begins_while_the_device_thinks_about_a_seek(self):
+        self.poll("PLAYING", 20)
+        dev = self.pl.device
+        call = dev.call
+
+        def slow(service, action, **args):
+            if action == "Seek":
+                self.pl._started += 1  # it began meanwhile
+            return call(service, action, **args)
+
+        with mock.patch.object(dev, "call", slow):
+            self.pl.seek(100)
+        with self.pl.lock:
+            self.assertFalse(self.pl._silent_after_a_seek("STOPPED", "", None), "what was asked of the one before is not told of this one")
+
     def test_paused_and_the_device_has_nothing_after_a_seek_play_starts_it_anew(self):
         self.poll("PAUSED_PLAYBACK", 20)
         self.pl.seek(100)

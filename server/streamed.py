@@ -34,7 +34,8 @@ SETTING = "small_stream"
 LONGEST = 30 * 60  # seconds of music: a longer track is played as it is, or everybody would wait for it
 QUIET = 6  # seconds without a byte, then the line is cut: a client hangs up by itself after 8
 IDLE = 30  # seconds that nobody reads a copy: it is given up
-LEFT = 3  # the same, when the one who wanted it waits for another track: they went on to that one
+LEFT = 1  # the same, when the one who wanted it waits for a track they had asked for before: the next one, say, or they only jumped in this one
+SOON = 0.5  # a track asked for later than this before they left the other: they went on to it, and the other ends at once
 MOST = 500_000_000  # bytes of all these copies; those being made for outside, or at home, half of it
 EACH = 2  # copies being made for one person
 STARTS, WITHIN = 30, 600  # copies begun for one person, in so many seconds
@@ -138,9 +139,10 @@ class Job:
     def idle(self) -> bool:
         """With `_turn` held."""
         alone = 0 if self.readers else time.monotonic() - self.left
-        if alone <= LEFT or not self.begun:
+        if self.readers or not self.begun:
             return alone > IDLE
-        return alone > IDLE or any(j.readers and not j.begun and self.people.keys() <= j.people.keys() for j in _jobs.values())
+        wait = [j.asked for j in _jobs.values() if j.readers and not j.begun and self.people.keys() <= j.people.keys()]
+        return alone > (IDLE if not wait else 0 if max(wait) > self.left - SOON else LEFT)
 
     def to_go(self) -> float:
         """Seconds until it is whole, about; 0 when nothing is known yet."""
@@ -172,7 +174,7 @@ def _wanted(copy: Copy, who: str, outside: bool) -> Job:
     now = time.monotonic()
     if not is_on():  # turned off since they asked
         raise No
-    for j in [j for j in _jobs.values() if j.idle() and not j.stopped]:
+    for j in [j for name, j in _jobs.items() if name != copy.name and j.idle() and not j.stopped]:  # not the one that is wanted now
         j.give_up()
     job = _jobs.get(copy.name)
     if job and job.stopped:
