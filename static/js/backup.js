@@ -26,7 +26,7 @@ async function renderBackupSettings(saved = [], opened = false) {
   }
   const b = _backup, s = b.settings, st = b.status || {};
   clearTimeout(_backupAgain);
-  if (st.running) _backupAgain = setTimeout(() => { if (box.offsetParent) renderBackupSettings(); }, 5000);
+  if (st.running) _backupAgain = setTimeout(_backupOver, 10000);
   const lan = b.local;
   const off = lan ? '' : 'disabled';
   const last = st.last_ok
@@ -212,6 +212,14 @@ async function disconnectDrive() {
     toast(String(e.message), 'error');
   }
   renderBackupSettings();
+}
+
+/** A backup is being made: the card is drawn again once, when it is over, so that nobody loses what they do there meanwhile. */
+async function _backupOver() {
+  if (currentView !== 'settings') return;  // drawn anew with the next visit
+  const b = await apiGet('/api/backup').catch(() => null);
+  if (b && !b.status?.running) renderBackupSettings();
+  else _backupAgain = setTimeout(_backupOver, 10000);
 }
 
 function saveBackupDir() { saveBackupSettings({ dir: document.getElementById('backup-dir').value }); }

@@ -1029,8 +1029,8 @@ const NowPlaying = (() => {
     }, true);
     // space plays and pauses, the arrows go to the previous and next track
     document.addEventListener('keydown', e => {
-      if (!open || e.repeat || AppModal.top() || e.target.closest?.('input, select, textarea, [role="slider"], #queue-drawer')) return;
-      if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); togglePlay(); }
+      if (!open || AppModal.top() || e.target.closest?.('input, select, textarea, [role="slider"], #queue-drawer')) return;
+      if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); if (!e.repeat) togglePlay(); }
     });
     if (window.ResizeObserver) {
       new ResizeObserver(() => { _fitSoon(); _kick(); }).observe($('np-full'));

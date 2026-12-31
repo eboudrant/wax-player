@@ -14,7 +14,7 @@ Playing:
 - AIFF in this browser: after a stalled line the late sound comes one piece after the other, not all at once, and the clock waits with it.
 - A jump just before the next track is no jump in that one (`server/browser.py`), nor is a finger that lets go of the seek bar after the track changed.
 - A track that breaks off goes on, also when the question whether the server is there is never answered.
-- Two quick taps on Repeat or Shuffle are two steps.
+- Two quick taps on Repeat or Shuffle are two steps, whatever answer comes between them.
 - The Up next list is the chosen device's, also when the answer of the one before comes late.
 - The lock screen has its title again when the music comes back to this browser.
 - Space held down on Now Playing is one press. An idle device leaves no track marked as playing.

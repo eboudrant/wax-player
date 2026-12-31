@@ -281,11 +281,15 @@ const DeviceTest = (() => {
   /** The report with the firmware that is being typed: only its text and the address, so nothing is drawn anew under a press on the button. */
   function firmware() {
     clearTimeout(typing);
+    const wait = on => $('devicetest-send')?.classList.toggle('pointer-events-none', on);
+    wait(true);  // not with the letters of before
     typing = setTimeout(async () => {
       const said = $('devicetest-firmware')?.value;
       if (said === undefined) return;
       const r = await _post('report', { firmware: said }).catch(() => null);
-      if (!r || $('devicetest-firmware')?.value !== said) return;  // typed on, or closed
+      if ($('devicetest-firmware')?.value !== said) return;  // typed on, or closed
+      wait(false);
+      if (!r) return toast('The firmware could not be added to the report', 'error');
       $('devicetest-report').value = r.text;
       $('devicetest-send').href = r.url;
     }, 250);

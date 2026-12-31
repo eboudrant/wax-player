@@ -4043,6 +4043,9 @@ test.describe('Device test', () => {
     await expect(page.locator('#devicetest-send')).toHaveAttribute('href', /fw=1\.4$/);
     await expect(page.locator('#devicetest-send')).toHaveAttribute('rel', 'noopener noreferrer');
     expect(asked).toEqual(['', '1.4']);
+    const copy = page.locator('#devicetest-modal button', { hasText: 'Copy' });
+    await expect(copy).toBeFocused();  // nothing was drawn anew
+    await copy.blur();
     await expect(page.locator('#devicetest-modal .app-modal-content')).toHaveScreenshot('devicetest-report.png');
   });
 

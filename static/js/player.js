@@ -282,21 +282,31 @@ function showPlayModes(s) {
   }
 }
 
+const _modesWished = {};  // repeat and shuffle on their way to the server: { value, zone }
+
+/** Shown at once, and what the next tap goes on from: a state that comes before the answer to `send` is from before. */
+async function _wishMode(name, value, send) {
+  const wish = _modesWished[name] = { value, zone: WaxZone.get() };
+  if (playerState) playerState[name] = value;
+  showPlayModes(playerState);
+  try {
+    await send();
+  } finally {
+    if (_modesWished[name] === wish) delete _modesWished[name];
+  }
+}
+
 function cycleRepeat() {
   const mode = REPEAT_NEXT[playerState?.repeat || 'off'];
-  if (playerState) playerState.repeat = mode;  // at once, also for the next tap; the device's answer confirms it
-  showPlayModes(playerState);
-  playerCommand('repeat', { mode });
+  _wishMode('repeat', mode, () => playerCommand('repeat', { mode }));
 }
 
 function toggleShuffle() {
   const on = !playerState?.shuffle;
-  if (playerState) playerState.shuffle = on;
-  showPlayModes(playerState);
-  _inQueueTurn(async () => {
+  _wishMode('shuffle', on, () => _inQueueTurn(async () => {
     await playerCommand('shuffle', { on }, QUEUE_PATIENCE);
     _queueVersion = -1;  // dealt anew
-  });
+  }));
 }
 
 function togglePlay() {
@@ -698,6 +708,7 @@ function _applyState(s, sent) {
     clearTimeout(_volumeTimer);
     _volumeTouched = 0;
   }
+  for (const [name, wish] of Object.entries(_modesWished)) if (wish.zone === WaxZone.get()) s[name] = wish.value;
   _levelAt = Date.now();
   const heard = s.track && !s.external && s.renderer?.udn === BrowserPlayer.udn ? BrowserPlayer.position() : null;
   if (heard !== null) s.position = heard;  // playing here: the page knows the position better than its last sync
@@ -1023,7 +1034,8 @@ const _queueKey = it => it.entry || it.pos;  // another server's queue may come 
 
 function _queueChange(op, key, by = 0) {
   return _inQueueTurn(async () => {
-    if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return toast(UNREACHABLE, 'error');  // changed elsewhere, or the last answer was lost
+    const zone = WaxZone.get();
+    if (_queueVersion !== playerState?.queue_version && !await _loadQueue(true)) return zone === WaxZone.get() ? toast(UNREACHABLE, 'error') : undefined;  // changed elsewhere, or the last answer was lost
     const { items, index } = _queueShown;
     const it = items.find(i => _queueKey(i) === key);
     if (!it) return;  // gone meanwhile

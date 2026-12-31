@@ -23,7 +23,7 @@ function page() {
     };
   };
   const el = id => (els[id] ||= element(id));
-  const p = { el, sent: [], asked: [], zone: 'A' };
+  const p = { el, sent: [], held: [], asked: [], zone: 'A' };
   const box = {
     document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [], createElement: () => element(''), addEventListener: none, body: el('body'), hidden: false },
     window: {}, requestAnimationFrame: none, setTimeout: () => 0, clearTimeout: none, performance, Date, Math, JSON, AbortController, AbortSignal, encodeURIComponent,
@@ -33,7 +33,7 @@ function page() {
     Sleep: any, Podcasts: any, CoverColors: any, Playlists: any, Waveform: any, NowPlaying: any, Marquee: any, Keys: { keep: (at, draw) => draw() },
     likesSaid: none, drawLinks: none, artistLink: String, heartButton: () => '', isEpisode: () => false, shownTitle: t => t?.title || '', esc: String, rowKey: () => '',
     fmtDuration: String, holdPlace: (at, draw) => { draw(); return true; }, failureText: String, toast: none, DeviceKinds: { icon: () => '', of: () => '' }, _discTitle: () => '',
-    fetch: (url, how) => { p.sent.push([url.replace('/api/player/', ''), JSON.parse(how.body)]); return new Promise(() => {}); },
+    fetch: (url, how) => { p.sent.push([url.replace('/api/player/', ''), JSON.parse(how.body)]); return new Promise(answer => p.held.push(s => answer({ ok: true, json: async () => s }))); },
     apiGet: url => new Promise(answer => p.asked.push({ url, answer })),
   };
   vm.runInNewContext(`${code};Object.assign(globalThis, { api: { _applyState, cycleRepeat, toggleShuffle, initSeekBar, _loadQueue, shown: () => _queueShown } });`, box);
@@ -53,6 +53,28 @@ test('two quick taps on Repeat are two steps', async () => {
   p.cycleRepeat();
   await p.rest();
   assert.deepEqual(p.sent, [['repeat', { mode: 'all' }], ['repeat', { mode: 'one' }]]);
+});
+
+test('an answer from before a tap does not take it back', async () => {
+  const p = page();
+  p._applyState(state());
+  p.cycleRepeat();
+  await p.rest();
+  p._applyState(state());  // a look that was on its way
+  p.cycleRepeat();
+  await p.rest();
+  p.held[0](state({ repeat: 'all' }));  // to the first tap
+  await p.rest();
+  p.cycleRepeat();
+  await p.rest();
+  assert.deepEqual(p.sent.map(([, body]) => body.mode), ['all', 'one', 'off']);
+  p.held[1](state({ repeat: 'one' }));
+  p.held[2](state({ repeat: 'off' }));
+  await p.rest();
+  p._applyState(state({ repeat: 'all' }));  // changed elsewhere, later
+  p.cycleRepeat();
+  await p.rest();
+  assert.equal(p.sent.at(-1)[1].mode, 'one');
 });
 
 for (const next of [true, false]) {

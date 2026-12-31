@@ -163,4 +163,7 @@ test('the line stands still for longer than what is here: silence, and then the 
   assert.ok(late.length > 4 && late.every((at, i) => at >= (i ? late[i - 1] + 0.999 : 7)), `one after the other: ${late}`);
   await p.until(8.08);
   assert.deepEqual([Math.round(p.el.currentTime), p.el.readyState], [3, 4]);
+  p.held.a = new Promise(() => {});
+  p.el.currentTime = 9;
+  assert.equal(p.el.readyState, 1, 'a jump, and nothing is here yet');
 });

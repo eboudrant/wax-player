@@ -186,6 +186,7 @@ class PcmPlayer extends EventTarget {
     const startFrame = Math.min(f.frames, Math.floor(at * f.rate));
     this._startPos = startFrame / f.rate;
     this._pos = this._startPos;
+    this.readyState = 1;  // until its first sound is here
     const abort = new AbortController();
     this._abort = abort;
     let scheduled = 0;  // frames scheduled since startFrame
