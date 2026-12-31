@@ -161,6 +161,8 @@ episode, so nothing that reads files gets one), the place in `_follow_episode` a
 only the outline stays, `podcast_outlines` in library.db under `podcasts.outline_key`; asking for one starts nothing; `track.waveform` says when it is there)
 and `server/episodelevels.py` (the levels for its VU meters, from the same file by a second ffmpeg; `data/episode-meters/`, 50 MB at most, in no backup; `track.meters`, and `track.meters_coming` while they
 are to come; what the page does meanwhile: `NpLayout.episode`), `tests/test_episodewave.py`,
+`server/episodeahead.py` (both for a new episode before anybody plays it: only when a follower listened to the podcast in the last 40 days (`podcasts.LISTENED`, `u.podcast_heard`: a day, in no answer), while nothing plays;
+each one begun is written down first, `podcast_ahead`, and that is what the limits count), `tests/test_episodeahead.py`,
 `static/js/asleep.js` (music is started for a device that sleeps: asked first, nothing is sent before the answer; what starts music goes through `Asleep.asks`; rules of every
 client: `shared/cases/asleep.json`),
 `server/otherserver.py` (music that another wax-player of the house plays on the same device: found by the address the device gives (`follow`), shown by

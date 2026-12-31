@@ -63,6 +63,18 @@ class EpisodeLineTest(test_podcastrelay.Publisher):
         self.assertEqual(self.said(self.line(100, ago=70, played=True)), ["taken"])
         self.assertEqual(self.place(), (0, 1))
 
+    def test_the_day_it_was_listened_to(self):
+        def day():
+            rows = database.query("SELECT day FROM u.podcast_heard /* every profile */")
+            return rows[0]["day"] if rows else None
+
+        self.said(self.line(20, ago=90))
+        self.assertIsNone(day(), "not half a minute")
+        self.said(self.line(400, ago=3 * 86400))
+        self.assertEqual(day(), podcasts.day(time.time() - 3 * 86400), "when it was, not when it is told")
+        self.said(self.line(0, ago=10, played=True))
+        self.assertEqual(day(), podcasts.day(time.time() - 10))
+
     def test_a_clock_ahead_is_never_the_last_word_for_good(self):
         self.assertEqual(self.said(self.line(600, ago=-9e6)), ["taken"])
         podcasts.keep_place(self.number, "main", 1200, LENGTH, time.time())

@@ -31,6 +31,7 @@ from server import (
     covercolors,
     database,
     devicetest,
+    episodeahead,
     episodewave,
     history,
     levelling,
@@ -326,6 +327,7 @@ class Player:
         self._spot: Spot | None = None  # of the episode that plays
         self._spot_kept = 0.0  # when it was last kept, or the episode began; 0: it was moved since
         self._spot_since = 0.0  # what was said by hand after this is the later word (podcasts.keep_place)
+        self._listened: int | None = None  # the entry of the episode that somebody has listened to: written down once
         self._outline_from: tuple[int, float] | None = None  # the entry of the episode that plays, and since when without a pause (server/episodewave.py)
         self._leads_to = 0.0  # where the track just started is to go on: until it is there, how far it got is no news
         self._led, self._led_at = 0, 0.0  # how often it was sent there, and when
@@ -2238,11 +2240,16 @@ class Player:
             return
         if not playing:
             self._outline_from = None
-        elif not self.outside:
-            if not self._outline_from or self._outline_from[0] != entry.entry:
-                self._outline_from = entry.entry, time.monotonic()
-            elif time.monotonic() - self._outline_from[1] >= episodewave.WAITS:
-                with contextlib.suppress(sqlite3.Error):  # the music goes on
+        elif not self._outline_from or self._outline_from[0] != entry.entry:
+            self._outline_from = entry.entry, time.monotonic()
+        elif time.monotonic() - self._outline_from[1] >= episodewave.WAITS:
+            with contextlib.suppress(sqlite3.Error):  # the music goes on
+                if self._listened != entry.entry:
+                    self._listened = entry.entry
+                    podcasts.heard_now(entry.track, who)
+                    if not self.outside:
+                        episodeahead.played(entry.track)
+                if not self.outside:
                     episodewave.want(entry.track, who)
         if playing:
             if not self._seek_hold:  # the device says so itself
@@ -2744,6 +2751,25 @@ def anything_plays() -> bool:
     with _zones_lock:
         players = {*_zones.values(), *([player] if player else [])}
     return any(pl.calibrating or pl._playing_ours() for pl in players)
+
+
+def in_use() -> bool:
+    """Something plays through this server, or a device is being tested."""
+    with _zones_lock:
+        players = {*_zones.values(), *([player] if player else [])}
+    return any(pl.testing or pl.calibrating or pl._playing_ours() for pl in players)
+
+
+def heard_openly(number: int) -> bool:
+    """This episode plays at home, and not in private."""
+    with _zones_lock:
+        players = {*_zones.values(), *([player] if player else [])}
+    for pl in players:
+        with pl.lock:
+            entry = pl.queue[pl.index] if pl._playing_ours() and not pl.outside else None
+        if entry and entry.track == number and not _incognito(profiles.chosen(entry.by)) and pl._quiet_entry != entry.entry:
+            return True
+    return False
 
 
 def existing_zone(udn: str) -> Player | None:

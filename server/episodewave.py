@@ -6,6 +6,8 @@ plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg
 
 - Only the player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
   the outline is seen by the others. A page that asks for the outline is given what is here, and starts nothing.
+- Or server/episodeahead.py, for a new episode that nobody has played yet, by rules of its own (`ahead`): it gives way to any play, and leaves no
+  trace that a play would have to wait for.
 - One at a time. Whoever plays asks again with each look at the device, so the next one starts when there is room, and one that no longer plays is
   not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile. One that an orderly
   stop has cut off, as for an update, waits for SOON only: nothing was wrong with it.
@@ -42,6 +44,8 @@ log = logging.getLogger("wax-player")
 
 WAITS = 30.0  # seconds an episode has played: who looks for one through twenty of them fetches none
 AGAIN = 86_400.0  # seconds before one that failed is tried again
+AHEAD_KINDS = ("audio/mpeg", "audio/aac", "audio/mp4")  # what a file may be that comes without anybody having asked for it
+MEMORY = 100_000_000  # bytes, the largest piece that ffmpeg may ask for at once
 SOON = 600.0  # when it was us who had no room
 DAY = 3_000_000_000  # bytes in 24 hours
 PACE = 500_000  # bytes a second at most: what plays comes over the same line. The largest then takes 20 minutes
@@ -69,8 +73,16 @@ class _Refused(_No):
 
 
 class _Job:
-    def __init__(self, number: int, key: str = ""):
+    def __init__(self, number: int, key: str = "", ahead: bool = False):
         self.number, self.key, self.stopped, self.process = number, key, False, None
+        self.ahead = ahead  # nobody plays it
+        self.ends = False  # its work is done, or went wrong: only words are written now
+        self.over = threading.Event()
+        self.was, self.got = "", 0  # what became of it (episodeahead.py), and the bytes that came
+
+    def wait(self, again: float) -> float:
+        """Seconds until it is worth another try. One that was begun ahead of time: a play need not wait, and nobody else tries by this."""
+        return 0.0 if self.ahead else again
 
 
 _turn = threading.Lock()
@@ -140,7 +152,7 @@ def _size(key: str) -> int:
     return rows[0]["size"] if rows else 0
 
 
-def _all_there(number: int, key: str) -> bool:
+def all_there(number: int, key: str) -> bool:
     """Nothing is left to be made: the outline is here, and the levels too, or there will never be any."""
     points, duration, _, fits = _row(number, key)
     return bool(points and fits) and (duration > episodelevels.LONGEST or episodelevels.known(key, _size(key)) is not None)
@@ -164,7 +176,7 @@ def words(number: int, who: str, duration: float, outside: bool, quiet: bool) ->
         if not (said["meters"] or outside or quiet or asked[-1]) and podcasts.follows(number, who):
             job = _job
             said["meters_coming"] = bool(job and job.number == number and not job.stopped) or not (
-                _done.get(number, 0.0) > now or time.time() < due <= time.time() + AGAIN or _left_today() <= 0 or _all_there(number, key)
+                _done.get(number, 0.0) > now or time.time() < due <= time.time() + AGAIN or _left_today() <= 0 or all_there(number, key)
             )
     _seen[asked] = now + SEEN, said
     return said
@@ -173,11 +185,13 @@ def words(number: int, who: str, duration: float, outside: bool, quiet: bool) ->
 def want(number: int, who: str) -> None:
     """An episode plays at home for this profile, who is not in private. Never waits: the player's lock is held."""
     global _job
+    if _job and _job.ahead and podcasts.follows(number, who) and not take_over(number):
+        give_way()  # for this one, at the next look
     if not config.WAVEFORM or _job or _done.get(number, 0.0) > time.monotonic() or not podcasts.ready() or not podcasts.follows(number, who):
         return
     key = _key(number)
     due = _row(number, key)[2]
-    if _all_there(number, key) or time.time() < due <= time.time() + AGAIN:  # further off: the clock was set back
+    if all_there(number, key) or time.time() < due <= time.time() + AGAIN:  # further off: the clock was set back
         _done[number] = time.monotonic() + SOON
         return
     with _turn:
@@ -190,37 +204,96 @@ def want(number: int, who: str) -> None:
         _job = None
 
 
+def waits(key: str, now: float) -> bool:
+    """It is not to be tried now, by what a play of it wrote down: all is there, or it went wrong a while ago."""
+    rows = database.query("SELECT due FROM podcast_outlines WHERE key = ?", (key,))
+    return bool(rows) and now < rows[0]["due"] <= now + AGAIN
+
+
+def at_work() -> bool:
+    return _job is not None
+
+
+def ahead(number: int, key: str) -> _Job | None:
+    """Make those of an episode that nobody plays. For server/episodeahead.py, which has asked what the file is. None: another one is being made."""
+    global _job
+    with _turn:
+        if _job:
+            return None
+        _job = job = _Job(number, key, ahead=True)
+    try:
+        threading.Thread(target=_make, args=(job, key), name="episode outline", daemon=True).start()
+    except RuntimeError:
+        _job = None
+        return None
+    return job
+
+
+def take_over(number: int) -> bool:
+    """Somebody plays the one that is being made ahead of time: it goes on, for them."""
+    with _turn:
+        if _job and _job.ahead and _job.number == number and not _job.stopped and not _job.ends:
+            _job.ahead, key = False, _job.key
+        else:
+            return False
+    _done[number] = time.monotonic() + AGAIN  # from here on as for any play: written down before anything can go wrong
+    _later(key, AGAIN)
+    return True
+
+
+def give_way() -> None:
+    """One that nobody plays ends at once."""
+    with _turn:
+        if not _job or not _job.ahead:
+            return
+        _job.stopped, p = True, _job.process
+        if p:
+            p.kill()
+
+
+def fits(number: int, key: str) -> bool:
+    """What is kept is of the file that plays."""
+    return _row(number, key)[3]
+
+
 def _make(job: _Job, key: str) -> None:
     global _job
-    again = AGAIN
+    again, began_ahead = AGAIN, job.ahead
     try:
         # Written down before anything is fetched: whatever happens now, also to this server, it is asked for again a day later at the earliest
-        _done[job.number] = time.monotonic() + AGAIN
+        _done[job.number] = time.monotonic() + job.wait(AGAIN)
         with database.lock():  # a stop is before this line, or its `_sooner` after it
             points, _, _, fits = _row(job.number, key)
             if points and fits:  # only the levels are missing: what is here stays, whatever happens
-                _later(key, SOON if job.stopped else AGAIN)
+                _later(key, job.wait(SOON if job.stopped else AGAIN))
             else:
-                _keep(key, 0.0, None, SOON if job.stopped else AGAIN, 0)
+                _keep(key, 0.0, None, job.wait(SOON if job.stopped else AGAIN), 0)
         try:
             plays = podcastrelay.known(job.number)
             if not plays:
                 raise _No("nobody knows its file", SOON)
-            log.info("an episode is fetched for its waveform (%d MB)", round(plays.size / 1e6))
-            _outline(job, plays, key)
-            _done[job.number] = time.monotonic() + SOON
+            log.info("an episode is fetched for its waveform%s (%d MB)", " ahead of time" if job.ahead else "", round(plays.size / 1e6))
+            try:
+                _outline(job, plays, key)
+            finally:
+                with _turn:
+                    job.ends = True
+            _done[job.number] = time.monotonic() + job.wait(SOON)
+            job.was = "ready"
         except _No as e:
             again = e.again
+            job.was = "cut" if job.stopped else "later" if e.again < AGAIN else "failed"  # later: it was us who had no room
             log.info("an episode gets no waveform or meters: %s", e)
-        if again < AGAIN:
-            _later(key, again)
-            _done[job.number] = time.monotonic() + min(again, SOON)
+        if job.was != "ready" and (again < AGAIN or began_ahead):
+            _later(key, job.wait(again))
+            _done[job.number] = time.monotonic() + job.wait(min(again, SOON))
     except Exception as e:  # noqa: BLE001 - never its words: they may hold the address
         log.warning("an episode gets no waveform or meters: %s", e.__class__.__name__)
     finally:
         with _turn:
             _job = None
         _seen.clear()
+        job.over.set()
 
 
 def _later(key: str, again: float) -> None:
@@ -266,7 +339,7 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
         if not (points and fits):
             seconds, points = _measure(job, Path(name), kind)
             with database.lock():  # as in `_make`. The levels are to come: a server that ends now does not fetch it at each start
-                _keep(key, seconds, points, SOON if job.stopped else AGAIN, plays.size)
+                _keep(key, seconds, points, job.wait(SOON if job.stopped else AGAIN), plays.size)
             log.info("an episode has its waveform")
         if seconds > episodelevels.LONGEST:
             return
@@ -301,6 +374,7 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
                 if job.stopped:
                     raise _No("stopped", SOON)
                 got += len(piece)
+                job.got = got
                 if got > size:
                     break
                 if not kind:
@@ -308,6 +382,8 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
                     kind = podcastrelay.kind(head)
                     if not kind and len(head) >= podcastrelay.LEAST:
                         raise _No("it is no sound that is known")
+                    if kind and job.ahead and kind not in AHEAD_KINDS:
+                        raise _No("it is no kind that is fetched ahead of time")
                 if got - looked >= LOOKS:
                     looked = got
                     if shutil.disk_usage(folder()).free + got < SPARE * size:
@@ -343,7 +419,7 @@ def _levels_command(path: Path, kind: str) -> list[str]:
 def _ffmpeg(path: Path, kind: str, most: float, graph: str) -> list[str]:
     form = FORMATS[kind]
     return [
-        *(config.FFMPEG, "-v", "quiet", "-nostats", "-nostdin", "-threads", "1", "-filter_threads", "1"),
+        *(config.FFMPEG, "-v", "quiet", "-nostats", "-nostdin", "-threads", "1", "-filter_threads", "1", "-max_alloc", str(MEMORY)),
         *("-protocol_whitelist", "file", "-format_whitelist", form, "-codec_whitelist", CODECS),
         *(("-enable_drefs", "0") if form == "mov" else ()),  # a part of it in another file
         *("-f", form, "-i", f"file:{path}", "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", str(int(most)), "-af", graph, "-f", "null", "-"),
@@ -461,19 +537,19 @@ def stop() -> None:
     if p:
         p.kill()  # first: a second stop does not wait for the database
     with contextlib.suppress(sqlite3.Error):
-        _sooner(job.key)
+        _sooner(job)
     if p:
         with contextlib.suppress(subprocess.TimeoutExpired):
             p.wait(2)
 
 
-def _sooner(key: str) -> None:
+def _sooner(job: _Job) -> None:
     """The server may be gone before the thread can write it."""
     if not database._lock.acquire(timeout=2):  # a stop does not wait for a scan
         return
     try:
         with database.lock():
-            _later(key, SOON)
+            _later(job.key, job.wait(SOON))
     finally:
         database._lock.release()
 
