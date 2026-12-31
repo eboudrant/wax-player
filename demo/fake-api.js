@@ -705,7 +705,36 @@
     function episodeJson(e) {
       const { places, since } = podcastsOf(), at = places[e.id];
       return { id: e.id, podcast: e.podcast, title: e.title, short_title: e.short_title, published: e.published, duration: e.duration, position: at?.position || 0, played: !!at?.played,
-        new: !at && e.published > (since[e.podcast] ?? 0), gone: false, liked: !!likedOf()[e.id], ...soundOf(e) };
+        new: !at && e.published > (since[e.podcast] ?? 0), gone: false, liked: !!likedOf()[e.id], bookmarks: marksOf().filter(m => m.episode === e.id).length, ...soundOf(e) };
+    }
+    /** The bookmarks of a profile; one that was taken away keeps its id, and nothing else. */
+    const marksOf = (id = who) => (podcastsOf(id).marks ||= []);
+    const markOut = ({ id, episode, position, color, comment }) => ({ id, episode, position, color, comment });
+    const MARK_COLORS = ['', 'yellow', 'green', 'blue', 'pink'];
+
+    function bookmark(body) {
+      const no = { status: 404, body: { error: 'not found' } }, bad = error => ({ status: 400, body: { error } }), marks = marksOf();
+      if (!/^[A-Za-z0-9]{32}$/.test(body.id)) return bad('id has 32 letters and digits');
+      const old = marks.find(m => m.id === body.id);
+      if (body.gone === true) {
+        if (!old) return no;
+        marks.splice(marks.indexOf(old), 1, { id: old.id, episode: 0 });
+        return ok({ id: old.id, gone: true });
+      }
+      if (!s.podcastsOn) return podcastsOff();
+      if (body.color != null && !MARK_COLORS.includes(body.color)) return bad('There is no such color');
+      if (body.comment != null && typeof body.comment !== 'string') return bad('comment is text');
+      const comment = body.comment?.trim();
+      if (comment && [...comment].length > 200) return bad('The text is too long: 200 characters at most');
+      if (old && !old.episode) return ok({ id: old.id, gone: true });
+      const e = episodeOf.get(old ? old.episode : body.episode);
+      if (!e || !podcastsOf().follows.includes(e.podcast) || (!old && !('position' in body))) return no;
+      if (!old && !(Number.isFinite(body.position) && body.position >= 0 && body.position <= 360000)) return bad('position is a number of seconds');
+      if (!old && marks.filter(m => m.episode === e.id).length >= 200) return bad('This episode has 200 bookmarks already');
+      const mark = old || { id: body.id, episode: e.id, position: Math.round(body.position * 10) / 10, color: '', comment: '' };
+      if (!old) marks.push(mark);
+      Object.assign(mark, body.color != null ? { color: body.color } : {}, comment != null ? { comment } : {});
+      return ok(markOut(mark));
     }
     /** The episodes that a profile likes: a number -> when. */
     const likedOf = (id = who) => (podcastsOf(id).likes ||= {});
@@ -748,7 +777,7 @@
       }
       if (m[1]) {
         const e = episodeOf.get(Number(m[2]));
-        return e && follows.includes(e.podcast) ? ok({ ...episodeJson(e), notes: e.notes, links: [{ url: `https://${e.of.host}/`, host: e.of.host }] }) : no;
+        return e && follows.includes(e.podcast) ? ok({ ...episodeJson(e), marks: marksOf().filter(m => m.episode === e.id).sort((a, b) => a.position - b.position).map(markOut), notes: e.notes, links: [{ url: `https://${e.of.host}/`, host: e.of.host }] }) : no;
       }
       const p = PODCASTS.find(x => x.id === Number(m[2]) && follows.includes(x.id));
       if (!p) return no;
@@ -757,6 +786,7 @@
     }
 
     function podcastsPost(path, body) {
+      if (path === '/api/podcasts/bookmark') return bookmark(body);
       if (!s.podcastsOn) return podcastsOff();
       const mineNow = podcastsOf(), follow = id => { if (!mineNow.follows.includes(id)) mineNow.follows.push(id); changed(); };
       const m = path.match(/^\/api\/podcasts\/(?:(look|add|check)|(\d{1,15})\/(remove|restore)|episodes\/(\d{1,15}))$/);
@@ -1035,7 +1065,7 @@
             if (!s.podcastsOn || !e || !podcastsOf().follows.includes(e.podcast)) throw new Error('not found');
             if (s.listen) closeListen('stopped');  // its place, when it is this one
             Object.assign(s, { queue: [{ entry: s.nextEntry++, track: e.id, by: who }], cursor: null, version: s.version + 1 });
-            startAt(0, body.from_start ? 0 : null);
+            startAt(0, Number.isFinite(body.at) ? Math.max(0, Math.min(body.at, e.duration - 1)) : body.from_start ? 0 : null);
             return playerState();
           }
           const list = body.playlist !== undefined ? playlistToPlay(body.playlist, body.item) : null;
@@ -1596,13 +1626,40 @@
         const { id, what, at, profile, on } = line || {};
         if (typeof id !== 'string' || !/^[\w-]{16,64}$/.test(id)) return { id: String(id || ''), is: 'refused', why: 'line' };
         if (told.has(id)) return { id, is: 'known' };
-        if (!['listen', 'like', 'tag', 'episode'].includes(what)) return { id, is: 'refused', why: typeof what === 'string' ? 'unknown' : 'line' };
+        if (!['listen', 'like', 'tag', 'episode', 'bookmark'].includes(what)) return { id, is: 'refused', why: typeof what === 'string' ? 'unknown' : 'line' };
         if (!profiles().some(p => p.id === profile)) return { id, is: 'refused', why: 'profile' };
-        if (what === 'episode' || (what === 'like' && line.kind === 'episode')) {
+        if (what === 'bookmark' && line.gone === true) {  // always works, and one that comes later stays away
+          if (!/^[A-Za-z0-9]{32}$/.test(line.mark)) return { id, is: 'refused', why: 'line' };
+          told.set(id, true);
+          const marks = marksOf(profile), i = marks.findIndex(m => m.id === line.mark);
+          if (i >= 0 && !marks[i].episode) return { id, is: 'older' };
+          marks.splice(i >= 0 ? i : marks.length, 1, { id: line.mark, episode: 0 });
+          return { id, is: 'taken' };
+        }
+        if (['episode', 'bookmark'].includes(what) || (what === 'like' && line.kind === 'episode')) {
           if (!s.podcastsOn) return { id, is: 'refused', why: 'off' };
           const e = episodeOf.get(line.episode), theirs = podcastsOf(profile);
-          if (what === 'like' ? !(at >= 0) || typeof on !== 'boolean' : ![at, line.position].every(x => Number.isFinite(x) && x >= 0) || typeof line.played !== 'boolean') return { id, is: 'refused', why: 'line' };
+          if (what === 'bookmark') {
+            const { mark, position, color, comment } = line, ofText = x => x == null || typeof x === 'string';
+            if (!/^[A-Za-z0-9]{32}$/.test(mark) || !(at >= 0) || !(Number.isFinite(position) && position >= 0 && position <= 360000) || !ofText(color) || !ofText(comment)) return { id, is: 'refused', why: 'line' };
+          } else if (what === 'like' ? !(at >= 0) || typeof on !== 'boolean' : ![at, line.position].every(x => Number.isFinite(x) && x >= 0) || typeof line.played !== 'boolean') return { id, is: 'refused', why: 'line' };
           if (!e || e.podcast !== line.podcast || !theirs.follows.includes(e.podcast) || (e.title !== line.title && (!line.published || e.published !== line.published))) return { id, is: 'refused', why: 'episode' };
+          if (what === 'bookmark') {
+            const marks = marksOf(profile), old = marks.find(m => m.id === line.mark), then = Math.min(at, now);
+            if (!old && marks.filter(m => m.episode === e.id).length >= 200) return { id, is: 'refused', why: 'full' };
+            told.set(id, true);
+            if (old && !old.episode) return { id, is: 'older' };
+            const m = old || { id: line.mark, episode: e.id, position: Math.round(line.position * 10) / 10, color: '', comment: '' };
+            if (!old) marks.push(m);
+            let news = !old;
+            for (const [name, value] of [['color', line.color], ['comment', line.comment]]) {
+              if (value == null || then <= (told.get(`${line.mark} ${name}`) || 0)) continue;
+              told.set(`${line.mark} ${name}`, then);
+              m[name] = name === 'color' ? (MARK_COLORS.includes(value) ? value : '') : [...value.trim()].slice(0, 200).join('');
+              news = true;
+            }
+            return { id, is: news ? 'taken' : 'older' };
+          }
           told.set(id, true);
           if (what === 'like') {
             const name = JSON.stringify(['like of an episode', profile, e.id]), likes = likedOf(profile);

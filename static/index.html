@@ -608,6 +608,28 @@
   </div>
 </div>
 
+<!-- a bookmark in an episode (bookmarks.js) -->
+<div class="app-modal" id="bookmark-edit">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
+      <form class="p-5" data-on-submit="event.preventDefault(); Bookmarks.save()">
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <h3 id="bookmark-title" class="font-headline font-bold text-xl text-on-surface"></h3>
+          <button type="button" data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        </div>
+        <button type="button" class="btn-ghost-new w-full justify-center" data-on-click="Bookmarks.playIt()"><i class="bi bi-play-fill"></i> Play from here</button>
+        <textarea id="bookmark-text" class="mark-field" rows="3" maxlength="200" placeholder="A text, if you like" aria-label="Text"></textarea>
+        <p id="bookmark-who" class="text-xs text-on-surface-v mt-2">Anyone at home who opens your profile can read it.</p>
+        <div id="bookmark-colors" class="mark-colors" role="radiogroup" aria-label="Color"></div>
+        <div class="mark-do">
+          <button type="button" class="btn-ghost-new justify-center mark-remove" data-on-click="Bookmarks.remove()">Remove</button>
+          <button id="bookmark-save" type="submit" class="btn-primary-new justify-center">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <div class="app-modal" id="details-modal">
   <div class="app-modal-dialog app-modal-scrollable">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
@@ -932,6 +954,7 @@
         </div>
       </div>
       <div id="npf-scrub" class="npf-scrub">
+        <div id="npf-marks" class="npf-marks" role="group" aria-label="Bookmarks"></div>
         <div id="npf-seek" class="npf-seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
           <div class="npf-seek-line"><div id="npf-fill" class="npf-fill"></div></div>
           <div id="npf-thumb" class="npf-thumb"></div>
@@ -954,12 +977,15 @@
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
       <div class="npf-transport">
         <button id="npf-shuffle" class="npf-icon npf-mode for-music" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
+        <button id="npf-marks-open" class="npf-marks-open for-episode hidden-place" data-on-click="Bookmarks.toggle()" title="Bookmarks" disabled><i class="bi bi-bookmark-fill" aria-hidden="true"></i><span id="npf-marks-n"></span></button>
         <button class="npf-btn for-episode" data-on-click="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
         <button id="npf-prev" class="npf-btn for-music" data-on-click="playPrevious()" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
         <button id="npf-play" class="npf-btn npf-btn-main" data-on-click="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
         <button class="npf-btn for-episode" data-on-click="Podcasts.jump(30)" title="30 seconds forward" aria-label="30 seconds forward"><span class="jump-30"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">30</b></span></button>
         <button id="npf-next" class="npf-btn for-music" data-on-click="playNext()" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
         <button id="npf-repeat" class="npf-icon npf-mode for-music" data-repeat data-on-click="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
+        <button id="npf-bookmark" class="npf-icon npf-mode for-episode" data-on-click="Bookmarks.add()" title="Bookmark this place" aria-label="Bookmark this place"><i class="bi bi-bookmark"></i></button>
+        <p id="npf-mark-say" class="sr-only" aria-live="polite"></p>
       </div>
       <div id="npf-actions" class="npf-actions">
         <span id="npf-heart" class="npf-heart"></span>
@@ -987,6 +1013,7 @@
 <aside id="queue-drawer" class="queue-drawer" aria-label="Listening timeline" aria-hidden="true">
   <!-- one timeline: History is the past (every listen, newest first), Album what plays now (album.js), Up next the future (history.js, player.js) -->
   <div class="drawer-head px-5 pt-5 pb-3 flex items-center justify-between gap-3 border-b border-outline-v/20">
+    <div class="for-marks min-w-0"><h3 class="font-headline font-bold text-xl text-on-surface" tabindex="-1" id="marks-title">Bookmarks</h3><p id="marks-of" class="text-sm text-on-surface-v truncate"></p></div>
     <nav class="flex items-baseline gap-4 sm:gap-5 min-w-0" role="tablist" aria-label="Timeline">
       <button id="drawer-tab-history" class="drawer-tab" role="tab" data-on-click="setDrawerTab('history')">History</button>
       <button id="drawer-tab-album" class="drawer-tab" role="tab" data-on-click="setDrawerTab('album')">Album</button>
@@ -997,6 +1024,7 @@
   <div id="queue-list" data-rows class="flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
   <div id="history-list" data-rows class="hidden flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
   <div id="album-panel" class="hidden flex-1 px-4 pb-5 overflow-y-auto" role="tabpanel"></div>
+  <div id="marks-list" data-rows class="hidden flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel" aria-labelledby="marks-title"></div>
 </aside>
 
 <datalist id="tag-suggestions"></datalist>
@@ -1016,6 +1044,7 @@
 <script src="/static/js/labels.js"></script>
 <script src="/static/js/playlists.js"></script>
 <script src="/static/js/podcasts.js"></script>
+<script src="/static/js/bookmarks.js"></script>
 <script src="/static/js/longtitles.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/discs.js"></script>

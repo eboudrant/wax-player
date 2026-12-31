@@ -948,6 +948,7 @@ const NowPlaying = (() => {
     _placeMeters();
     FullScreen.sync();
     update(playerState);
+    Bookmarks.read();
     _fit();  // now, not at the next frame: the first frame already laid out
     if (fitFrame) cancelAnimationFrame(fitFrame);
     fitFrame = 0;

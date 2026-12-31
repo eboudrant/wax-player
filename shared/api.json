@@ -222,17 +222,18 @@
     },
     "Episode": {
       "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
-      "liked": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number"
+      "liked": "boolean", "bookmarks": "number", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number"
     },
     "EpisodePage": {
       "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
-      "liked": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number",
-      "notes": "string", "links": ["EpisodeLink"]
+      "liked": "boolean", "bookmarks": "number", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number",
+      "marks": ["Bookmark"], "notes": "string", "links": ["EpisodeLink"]
     },
+    "Bookmark": { "id": "string", "episode": "number", "position": "number", "color": "string", "comment": "string" },
     "EpisodesLiked": { "total": "number", "items": ["EpisodeLiked"], "more": "boolean" },
     "EpisodeLiked": {
       "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
-      "liked": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number", "podcast_title": "string", "art_hash": "string"
+      "liked": "boolean", "bookmarks": "number", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number", "podcast_title": "string", "art_hash": "string"
     },
     "EpisodeLink": { "url": "string", "host": "string" },
     "PlaylistAdded": { "id": "string", "name": "string", "tracks": "number", "duration": "number", "covers": ["string"], "changed": "number", "rev": "number", "added": ["number"], "missing": "number" }

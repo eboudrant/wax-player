@@ -730,6 +730,7 @@ function _applyState(s, sent) {
   if (typeof Waveform !== 'undefined') Waveform.update(visible ? s : null);
   CoverColors.update(t);
   Podcasts.onState(s);
+  Bookmarks.onState(s);
   if (typeof NowPlaying !== 'undefined') NowPlaying.update(s);
   if (!visible) {
     _markCurrentTrack();
@@ -993,7 +994,7 @@ function _setQueueOpen(open) {
   document.getElementById('npf-queue').setAttribute('aria-expanded', String(open));
   if (open) {
     _queueOpener = document.activeElement;
-    requestAnimationFrame(() => Keys.goTo(document.querySelector('.drawer-tab.active'), true));  // once it can be seen
+    requestAnimationFrame(() => Keys.goTo(document.querySelector(drawerTab === 'marks' ? '#marks-title' : '.drawer-tab.active'), true));  // once it can be seen
   } else if (document.getElementById('queue-drawer').contains(document.activeElement)) {
     Keys.goTo(_queueOpener?.isConnected ? _queueOpener : btn, true);
   }
@@ -1006,6 +1007,7 @@ function openQueue() {
 
 function closeQueue() {
   _setQueueOpen(false);
+  if (drawerTab === 'marks') setDrawerTab(localStorage.getItem('wp.drawerTab'));  // it opens as it was before
 }
 
 function toggleQueue() {

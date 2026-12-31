@@ -116,6 +116,9 @@ function fakeApi(HISTORY = []) {
   const api = createFakeApi({ ...D, HISTORY }, null, now);
   api.handle('POST', '/api/settings/podcasts', new URLSearchParams(), { on: true });  // an experiment, off at first: the examples show it
   api.handle('POST', '/api/like', new URLSearchParams(), { kind: 'episode', id: 100000001064, liked: true });
+  const mark = (n, position, more) => api.handle('POST', '/api/podcasts/bookmark', new URLSearchParams(), { id: String(n).repeat(32), episode: 100000001065, position, ...more });
+  mark(1, 1360, {});
+  mark(2, 3485.5, { color: 'yellow', comment: 'The song from the harbour' });
   return withUpdates(withSettings(api), now);
 }
 
