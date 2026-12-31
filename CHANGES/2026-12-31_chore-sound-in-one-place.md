@@ -21,4 +21,4 @@ waveform, meters and loudness.
 ## Files modified
 `server/media.py`, `server/tags.py`, `server/art.py`, `server/covercolors.py`, `server/waveform.py`, `server/meters.py`, `server/loudness.py`,
 `server/scanner.py`, `CLAUDE.md`, `tests/test_media.py`, `tests/test_meters.py`, `tests/test_waveform.py`, `tests/test_levelling.py`,
-`tests/test_podcast_pictures.py`
+`tests/test_podcast_pictures.py`, `tests/test_new_music.py`, `tests/test_spelling.py`
