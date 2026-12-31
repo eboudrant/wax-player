@@ -66,6 +66,7 @@ class AsFfprobe(unittest.TestCase):
                 self.assertAlmostEqual(got.pop("duration"), wanted.pop("duration"), delta=0.06)
                 self.assertEqual(got, wanted)
                 self.assertEqual(picture, self.cover.read_bytes() if name in WITH_PICTURE else b"")
+                self.assertEqual(tagread.read(self.dir / name, picture=False), (said, b""))
 
     def test_broken_ones_end_in_nothing(self):
         """Changed by chance, but the same each time: read, or No, and never long."""
@@ -126,6 +127,39 @@ class AnEnd(unittest.TestCase):
         self.assertLess(max(taken), 1000)
         with mock.patch.object(tagread, "ALL", 1000):
             self.assertEqual(self.no(b"fLaC" + (b"\x04" + _be(600, 3) + bytes(600)) * 3), "too large")
+
+    def test_a_large_picture_is_jumped_over(self):
+        taken = []
+        real = tagread._File.some
+        about = bytes(10) + (44100 << 44 | 1 << 41 | 15 << 36 | 44100).to_bytes(8) + bytes(16)
+        self.file.write_bytes(b"fLaC\0" + _be(len(about), 3) + about + b"\x86" + _be(3_000_000, 3) + bytes(3_000_000))
+        with mock.patch.object(tagread._File, "some", lambda f, n: taken.append(n) or real(f, n)):
+            said, _ = tagread.read(self.file, picture=False)
+        self.assertLess(sum(taken), 1000)
+        self.assertEqual(len(said["streams"]), 2, "and said to be there")
+
+    def test_a_gain_written_to_be_tried_over_and_over(self):
+        def mp3(words):
+            frame = b"TXXX" + _be(len(words) + 1) + bytes(3) + words
+            tag = bytes(len(frame) >> n & 127 for n in (21, 14, 7, 0))
+            return b"ID3\x03\0\0" + tag + frame + (b"\xff\xfb\x90\x00" + bytes(413)) * 5
+
+        self.file.write_bytes(mp3(b"replaygain_album_gain" + b"." * 99_000))
+        began = time.monotonic()
+        self.assertEqual(tagread.read(self.file)[0]["format"]["tags"], {})
+        self.assertLess(time.monotonic() - began, 1)
+        for words in (b"REPLAYGAIN_ALBUM_GAIN\0-6.54 dB", b"replaygain_album_gain\0\0+3 dB"):
+            self.file.write_bytes(mp3(words))
+            self.assertIn("dB", tagread.read(self.file)[0]["format"]["tags"]["replaygain_album_gain"])
+
+    def test_a_length_that_is_nonsense(self):
+        for samples, wanted in ((2**32 - 1, 0), (90, 90)):  # one a second
+            comm = b"\0\2" + _be(samples) + b"\0\x10" + b"\x3f\xff\x80" + bytes(7)
+            self.file.write_bytes(b"FORM" + _be(100) + b"AIFF" + b"COMM" + _be(18) + comm)
+            self.assertEqual(tagread.read(self.file)[0]["format"]["duration"], wanted)
+        with mock.patch.object(tagread, "_mp3", return_value={"sample_rate": 1, "channels": 1, "duration": 1e30}):
+            self.file.write_bytes(bytes(100))
+            self.assertEqual(tagread.read(self.file)[0]["format"]["duration"], 0)
 
     def test_pieces_without_end(self):
         self.assertEqual(self.no(b"fLaC", long=3_000_000), "it does not end")  # each piece is empty

@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import threading
+from array import array
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple, Protocol
@@ -31,6 +32,7 @@ LEVELS_RATE = 44100  # windows of a fixed number of samples (a 96 kHz file is re
 
 PARTS = 1000  # of an outline that a given decoder measures
 KEPT = 4  # tracks whose sound is remembered: outline, levels and loudness are asked for one after the other, and come of one pass
+KEPT_SECONDS = 1800.0  # and so much of them in all, but for the one asked for last
 LARGEST = 40_000_000  # bytes of a picture's file
 MOST_PIXELS = 50_000_000  # of a picture that says no limit of its own
 
@@ -44,7 +46,10 @@ class Sound(NamedTuple):
 
 
 class Decoder(Protocol):
-    """What another program gives. Each may raise what it likes: then there is nothing, and its words are repeated nowhere."""
+    """What another program gives. Each may raise what it likes: then there is nothing, and its words are repeated nowhere.
+
+    `picture` and `pixels` get the bytes of files that strangers made: they look at the first of them, and open a JPEG or a PNG, nothing else that
+    the system could open. `sound` is one pass, one at a time, and who looks at a track waits for the one before: it has to be short."""
 
     kinds: frozenset[str]  # what it plays beside FLAC, MP3, WAV and AIFF, by ffprobe's names: "aac", "alac"
 
@@ -54,8 +59,24 @@ class Decoder(Protocol):
     def pixels(self, data: bytes, side: int) -> bytes: ...  # side x side of them, three bytes each
 
 
+class _Kept:
+    """A Sound in a fifth of the room: each number is 8 bytes. Whatever has another shape raises."""
+
+    def __init__(self, sound: Sound, seconds: float):
+        self.outline = array("d", sound.outline)
+        self._levels = array("d")
+        for rms_left, rms_right, peak_left, peak_right in sound.levels:
+            self._levels.extend((rms_left, rms_right, peak_left, peak_right))
+        self.loudness = None if sound.loudness is None else float(sound.loudness)
+        self.seconds = seconds
+
+    def levels(self) -> Iterator[Frame]:
+        return zip(*[iter(self._levels)] * 4, strict=True)
+
+
 _own: Decoder | None = None
-_sounds: dict[tuple, Sound | None] = {}
+_sounds: dict[tuple, _Kept | None] = {}
+_unplayed: dict[str, str] = {}  # a file -> its kind, that the decoder does not play
 _one = threading.Lock()  # pass at a time
 
 
@@ -75,6 +96,11 @@ def kinds() -> frozenset[str]:
     return _own.kinds if _own else frozenset()
 
 
+def unplayed(path: Path | None) -> str:
+    """The kind of a file that gave no tags only because the decoder does not play it: "ALAC"; "" for any other."""
+    return _unplayed.get(str(path), "")
+
+
 def _asked(what: str, *of):
     """The decoder's answer; None when it has none, whatever went wrong there."""
     try:
@@ -83,26 +109,28 @@ def _asked(what: str, *of):
         return None
 
 
-def _read(path: Path) -> tuple[dict | None, bytes]:
+def _read(path: Path, picture: bool = True) -> tuple[dict | None, bytes]:
     try:
-        return tagread.read(path)
+        return tagread.read(path, picture)
     except tagread.No:
         return None, b""
 
 
 def _about(path: Path) -> dict | None:
-    data, _ = _read(path)
+    data, _ = _read(path, picture=False)
+    _unplayed.pop(str(path), None)
     if not data:
         return None
     codec = data["streams"][0]["codec_name"]
     if codec in ("aac", "alac") and codec not in kinds():
+        _unplayed[str(path)] = codec.upper()
         return None
     if data["format"].pop("guessed", False) and (seconds := _asked("seconds", str(path))):
         data["format"]["duration"] = seconds
     return data
 
 
-def _sound(path: Path) -> Sound | None:
+def _sound(path: Path) -> _Kept | None:
     try:
         st = path.stat()
     except OSError:
@@ -115,8 +143,12 @@ def _sound(path: Path) -> Sound | None:
         data = _about(path)
         seconds = data["format"]["duration"] if data else 0
         got = _asked("sound", str(path), seconds, PARTS) if seconds > 0 else None
+        try:
+            got = got and _Kept(got, seconds)
+        except Exception:  # noqa: BLE001 - another program's: no numbers, or not four of them
+            got = None
         _sounds[key] = got
-        while len(_sounds) > KEPT:
+        while len(_sounds) > KEPT or (len(_sounds) > 1 and sum(s.seconds for s in _sounds.values() if s) > KEPT_SECONDS):
             del _sounds[next(iter(_sounds))]
         return got
 
@@ -259,7 +291,7 @@ def levels_in(lines: Iterable[str]) -> Iterator[Frame]:
 def levels(path: Path) -> Iterable[Frame]:
     """FRAMES of them a second, as `levels_in` says. A mono file has the same on both sides."""
     if _own:
-        return sound.levels if (sound := _sound(path)) else ()
+        return sound.levels() if (sound := _sound(path)) else ()
     out = _run([*_behind(), config.FFMPEG, "-nostdin", "-v", "error", "-i", str(path), "-af", levels_graph(), "-f", "null", "-"], 600)
     return levels_in(out.stdout.decode(errors="replace").splitlines()) if out and out.returncode == 0 else ()
 

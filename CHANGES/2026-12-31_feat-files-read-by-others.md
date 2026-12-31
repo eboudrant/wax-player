@@ -10,7 +10,9 @@ the tags in Python, sound and pictures by a decoder that it gives.
 - `server/tagread.py` reads the tags of FLAC, MP3, M4A, WAV and AIFF, in the shape that ffprobe gives. Such a file may come from anybody: each size that
   it names is looked at before that much is read, and there is an end to the bytes, the pieces and the time of one file. The picture inside is handed on
   as it is. Whatever is wrong with a file ends in "nothing".
-- M4A files are only taken where the decoder says that it plays what is in them. A server with ffmpeg leaves them out, as before.
+- For the words alone a FLAC's picture is jumped over. Of a decoder's answers those of four tracks are kept, half an hour of sound at most.
+- M4A files are only taken where the decoder says that it plays what is in them. A server with ffmpeg leaves them out, as before. A kind
+  that the decoder does not play counts as left out, not as damaged.
 - Episodes get no outline there, as that needs ffmpeg.
 
 ## Changes
@@ -23,5 +25,5 @@ the tags in Python, sound and pictures by a decoder that it gives.
   Python that starts no program.
 
 ## Files modified
-`server/tagread.py`, `server/media.py`, `server/start.py`, `server/episodewave.py`, `server/episodeahead.py`, `server/handler.py`, `CLAUDE.md`,
+`server/tagread.py`, `server/media.py`, `server/start.py`, `server/scanner.py`, `server/episodewave.py`, `server/episodeahead.py`, `server/handler.py`, `CLAUDE.md`,
 `tests/test_tagread.py`, `tests/test_media.py`, `tests/test_start.py`

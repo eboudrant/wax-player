@@ -166,6 +166,25 @@ class ByAnother(unittest.TestCase):
         media.loudness(self.song)
         self.assertEqual(len(self.own.asked), media.KEPT + 2, "few are remembered")
 
+    def test_little_is_kept(self):
+        with mock.patch.object(media, "KEPT_SECONDS", 25.0):
+            for n in range(3):
+                (self.dir / f"{n}.flac").write_bytes(flac())
+                media.loudness(self.dir / f"{n}.flac")
+            self.assertEqual(len(media._sounds), 2)
+        with mock.patch.object(media, "KEPT_SECONDS", 5.0):
+            media.loudness(self.song)
+            media.outline(self.song, 10, 1000)
+            self.assertEqual((len(media._sounds), len(self.own.asked)), (1, 4), "the last one stays, however long")
+        kept = next(iter(media._sounds.values()))
+        self.assertEqual((kept.outline.itemsize * len(kept.outline), kept._levels.itemsize * len(kept._levels)), (8000, 32 * 200))
+
+    def test_an_answer_of_another_shape_is_none(self):
+        for odd in (media.Sound(["x"], [], None), media.Sound([1.0], [(1.0, 2.0)], None), media.Sound([1.0], [], "loud"), ("odd",), 5):
+            media._sounds.clear()
+            with mock.patch.object(self.own, "sound", return_value=odd):
+                self.assertEqual((media.outline(self.song, 10, 1000), list(media.levels(self.song)), media.loudness(self.song)), ([], [], None))
+
     def test_a_length_that_is_a_guess(self):
         piece = b"\xff\xfb\x90\x00" + bytes(413)
         song = self.dir / "a.mp3"
@@ -220,6 +239,7 @@ class ByAnother(unittest.TestCase):
             said = {"format": {"duration": 3, "tags": {}}, "streams": [{"codec_type": "audio", "codec_name": codec}]}
             with mock.patch.object(media.tagread, "read", return_value=(said, b"")):
                 self.assertEqual(media.about(self.song) is not None, wanted, codec)
+                self.assertEqual(media.unplayed(self.song), "" if wanted else "ALAC")
 
 
 if __name__ == "__main__":

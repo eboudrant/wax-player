@@ -15,6 +15,7 @@ INDEX = 40_000_000  # of an M4A: its table of all pieces, and the picture
 ALL = 64_000_000  # of one file, all that is read
 PIECES = 50_000  # looked at in one file
 SECONDS = 5.0  # for one file
+LONGEST = 360_000.0  # seconds of sound that one may say it has
 TEXT = 100_000
 GENRES = dict(
     enumerate(
@@ -47,7 +48,8 @@ ATOMS = {b"\xa9nam": "title", b"\xa9ART": "artist", b"\xa9alb": "album", b"aART"
 INFO = {b"INAM": "title", b"IART": "artist", b"IPRD": "album", b"ICRD": "date", b"IGNR": "genre", b"IPRT": "track", b"ITRK": "track"}
 
 
-OWN = re.compile(rb"(?i)replaygain_album_gain\W*?([+-]?[\d.]+ ?dB)")  # what server/loudness.py asks for, in a frame with a name of its own
+# what server/loudness.py asks for, in a frame with a name of its own. Each part has an end: nothing to be tried over and over
+OWN = re.compile(rb"(?i)replaygain_album_gain[^0-9+.\-]{0,8}([+-]?\d{1,3}(?:\.\d{1,3})? ?dB)")
 
 
 class No(Exception):
@@ -110,7 +112,7 @@ def _id3(f: _File, b: bytes, tags: dict, found: dict) -> None:
     while at + head <= len(b) and b[at] != 0:
         f.piece()
         name = b[at : at + head - (3 if kind == 2 else 6)].decode("latin-1")
-        size = int.from_bytes(b[at + 3 : at + 6]) if kind == 2 else _sync(b[at + 4 :]) if kind == 4 else int.from_bytes(b[at + 4 : at + 8])
+        size = int.from_bytes(b[at + 3 : at + 6]) if kind == 2 else _sync(b[at + 4 : at + 8]) if kind == 4 else int.from_bytes(b[at + 4 : at + 8])
         more = b[at + 9] if kind == 4 else 0
         said, at = b[at + head : at + head + size], at + head + size
         if more & 0x01:
@@ -128,17 +130,21 @@ def _id3(f: _File, b: bytes, tags: dict, found: dict) -> None:
             while end < min(len(said), 2000) and said[end : end + wide] != bytes(wide):
                 end += wide
             found["picture"] = said[end + wide :]
-        elif name in ("TXXX", "TXX") and (own := OWN.search(said[1:TEXT].replace(b"\0", b""))):
+        elif name in ("TXXX", "TXX") and (own := OWN.search(said[1:1000].replace(b"\0", b""))):
             tags.setdefault("replaygain_album_gain", own[1].decode())
     if m := re.match(r"(?:\((\d+)\)(.*)|(\d+)$)", tags.get("genre", "")):
         tags["genre"] = m[2] or GENRES.get(int(m[1] or m[3]), tags["genre"])
 
 
-def _flac(f: _File, tags: dict, found: dict) -> dict:
+def _flac(f: _File, tags: dict, found: dict, picture: bool) -> dict:
     last, about = False, {}
     while not last:
         h = f.take(4)
         last, kind, size = h[0] >> 7, h[0] & 127, int.from_bytes(h[1:])
+        if kind == 6 and not picture:
+            found["picture"] = found.get("picture") or size > 32  # its words alone are as long: there is something in it
+            f.seek(size, 1)
+            continue
         if kind in (0, 4, 6):
             b = f.take(size)
         else:
@@ -180,7 +186,14 @@ KBITS = {True: (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320
 
 def _mp3(f: _File, begin: int, end: int) -> dict:
     f.seek(begin)
-    b = f.some(200_000)
+    b = f.some(8_000)  # mostly it begins at once
+    try:
+        return _first(b, begin, end)
+    except No:
+        return _first(b + f.some(192_000), begin, end)
+
+
+def _first(b: bytes, begin: int, end: int) -> dict:
     for at in range(len(b) - 200):
         if b[at] != 0xFF or b[at + 1] & 0xE6 != 0xE2:  # layer III only
             continue
@@ -308,8 +321,8 @@ def _pieces(f: _File, end: int, big: bool, tags: dict, found: dict) -> dict:
     return about
 
 
-def read(path: Path) -> tuple[dict, bytes]:
-    """(what ffprobe would say, the picture inside or b"")."""
+def read(path: Path, picture: bool = True) -> tuple[dict, bytes]:
+    """(what ffprobe would say, the picture inside or b""). `picture`: False when only the words are wanted: a FLAC's is jumped over then."""
     tags: dict[str, str] = {}
     found: dict[str, bytes] = {}
     try:
@@ -329,7 +342,7 @@ def read(path: Path) -> tuple[dict, bytes]:
                 h = f.some(12)
             if h[:4] == b"fLaC":
                 f.seek(begin + 4)
-                about = _flac(f, tags, found)
+                about = _flac(f, tags, found, picture)
             elif h[:4] == b"RIFF" and h[8:] == b"WAVE":
                 about = _pieces(f, end, False, tags, found)
             elif h[:4] == b"FORM" and h[8:] == b"AIFF":
@@ -358,6 +371,8 @@ def read(path: Path) -> tuple[dict, bytes]:
     streams = [{"codec_type": "audio", **about}]
     if found.get("picture"):
         streams.append({"codec_type": "video", "disposition": {"attached_pic": 1}})
-    return {"format": {"duration": about.get("duration", 0), "tags": {k: v for k, v in tags.items() if v}, "guessed": guessed}, "streams": streams}, found.get(
-        "picture", b""
-    )
+    seconds = about.get("duration", 0)
+    if not 0 <= seconds <= LONGEST:
+        seconds = 0  # as it stands there it is nonsense
+    said = {"format": {"duration": seconds, "tags": {k: v for k, v in tags.items() if v}, "guessed": guessed}, "streams": streams}
+    return said, (found.get("picture") or b"") if picture else b""
