@@ -19,6 +19,7 @@ Nobody has pressed Play here, so there are more rules:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import sqlite3
@@ -38,12 +39,14 @@ DAY = 1_000_000_000
 MONTH = 10_000_000_000
 A_DAY = 3
 TRIES = 3
+LATER = 3600.0  # seconds until an episode is tried again that was cut off or had to wait; after anything else a day
 IN_A_ROW = 3
 UNFIT = 2
 REMEMBERED = 40 * 86_400.0  # seconds that one begun is known: longer than a month's count
 TICK = 5.0
 LOOKS = 60.0
 
+_started = time.time()  # of this server
 _played_at = 0.0  # time.monotonic() of the last time that something played
 
 
@@ -61,10 +64,10 @@ def candidates(now: float) -> list[tuple[int, str, str]]:
         "SELECT e.id, e.key, e.seen, p.feed FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast"
         " WHERE e.gone IS NULL AND e.place < ? AND e.seen > ? AND e.seen <= ? AND (e.published = 0 OR e.published > e.seen - ?)"
         " AND EXISTS (SELECT 1 FROM u.podcast_follows f JOIN u.podcast_heard h ON h.profile = f.profile AND h.podcast = f.podcast /* every profile */"
-        " WHERE f.podcast = e.podcast AND f.ended IS NULL AND e.seen > f.since AND h.day >= ? AND NOT EXISTS"
+        " WHERE f.podcast = e.podcast AND f.ended IS NULL AND e.seen > f.since AND h.day BETWEEN ? AND ? AND NOT EXISTS"
         " (SELECT 1 FROM u.podcast_places s WHERE s.profile = f.profile AND s.episode = e.id AND s.played))"
         " ORDER BY e.seen DESC, e.place LIMIT 200",
-        (NEWEST, now - FRESH, now, FRESH, podcasts.day(now) - LISTENED),
+        (NEWEST, now - FRESH, now, FRESH, podcasts.day(now) - LISTENED, podcasts.day(now)),
     )
     out = []
     for r in rows:
@@ -75,7 +78,7 @@ def candidates(now: float) -> list[tuple[int, str, str]]:
 
 
 def _begun(now: float) -> list[sqlite3.Row]:
-    return database.query("SELECT episode, podcast, begun, size, was FROM podcast_ahead WHERE begun > ? ORDER BY id DESC", (now - REMEMBERED,))
+    return database.query("SELECT episode, podcast, begun, size, was FROM podcast_ahead WHERE begun BETWEEN ? AND ? ORDER BY id DESC", (now - REMEMBERED, now))
 
 
 def _spent(begun: list, now: float) -> tuple[int, int]:
@@ -83,7 +86,8 @@ def _spent(begun: list, now: float) -> tuple[int, int]:
 
 
 def _may(begun: list, episode: str, podcast: str, now: float) -> bool:
-    if sum(r["episode"] == episode for r in begun) >= TRIES:
+    before = [r for r in begun if r["episode"] == episode]
+    if len(before) >= TRIES or any(now - r["begun"] < (LATER if r["was"] in ("cut", "later") else episodewave.AGAIN) for r in before):
         return False
     its = [r for r in begun if r["podcast"] == podcast]
     if sum(r["begun"] > now - 86_400 for r in its) >= A_DAY:
@@ -150,14 +154,14 @@ def step() -> bool:
     if day >= DAY or month >= MONTH:
         return False
     for number, key, podcast in candidates(now):
-        if _may(begun, key, podcast, now) and not episodewave.all_there(number, key):
+        if _may(begun, key, podcast, now) and not episodewave.waits(key, now) and not episodewave.all_there(number, key):
             _begin(number, key, podcast, min(DAY - day, MONTH - month))
             return True
     return False
 
 
 def _begin(number: int, key: str, podcast: str, room: int) -> None:
-    _write("DELETE FROM podcast_ahead WHERE begun < ?", (time.time() - REMEMBERED,))
+    _write("DELETE FROM podcast_ahead WHERE begun NOT BETWEEN ? AND ?", (time.time() - REMEMBERED, time.time()))  # or a clock was wrong
     row = _write("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES (?, ?, ?, 0, '')", (key, podcast, time.time()))
     was, size = "failed", 0
     try:
@@ -196,6 +200,13 @@ def _mind(job, number: int) -> None:
                 episodewave.give_way()
         elif not _on() or not podcasts.anybody_follows(number):
             episodewave.give_way()
+
+
+def stop() -> None:
+    """The server is asked to stop: what is under way did not kill it."""
+    episodewave.give_way()
+    with contextlib.suppress(sqlite3.Error):
+        _write("UPDATE podcast_ahead SET was = 'cut' WHERE was = '' AND begun > ?", (_started,))
 
 
 # ── what a play says ──────────────────────────────────────

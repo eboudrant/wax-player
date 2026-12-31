@@ -718,8 +718,9 @@ def heard(c, who: str, podcast: int, at: float) -> None:
     """This profile listened to it then. Not in private listening."""
     c.execute(
         "INSERT INTO u.podcast_heard (profile, podcast, day) SELECT profile, podcast, ? FROM u.podcast_follows"
-        " WHERE podcast = ? AND profile = ? AND ended IS NULL ON CONFLICT(profile, podcast) DO UPDATE SET day = excluded.day WHERE excluded.day > day",
-        (day(min(at, time.time())), podcast, who),
+        " WHERE podcast = ? AND profile = ? AND ended IS NULL"
+        " ON CONFLICT(profile, podcast) DO UPDATE SET day = excluded.day WHERE excluded.day > day OR day > ?",
+        (day(min(at, time.time())), podcast, who, day(time.time())),  # one in the future: a clock was wrong
     )
 
 

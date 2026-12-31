@@ -203,6 +203,12 @@ def want(number: int, who: str) -> None:
         _job = None
 
 
+def waits(key: str, now: float) -> bool:
+    """It is not to be tried now, by what a play of it wrote down: all is there, or it went wrong a while ago."""
+    rows = database.query("SELECT due FROM podcast_outlines WHERE key = ?", (key,))
+    return bool(rows) and now < rows[0]["due"] <= now + AGAIN
+
+
 def at_work() -> bool:
     return _job is not None
 

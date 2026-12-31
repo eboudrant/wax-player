@@ -176,6 +176,7 @@ def main(argv=None):
         with contextlib.suppress(KeyboardInterrupt):  # asked to stop twice: at once, then
             last_answers(1.0)
             player.keep_places()
+            episodeahead.stop()
         door.stop()
         bonjour.stop()
         print("\n  stopped")

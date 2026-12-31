@@ -9,7 +9,7 @@ import test_episodewave
 import test_podcastrelay
 from test_podcastfeed import feed, item
 
-from server import backup, config, database, episodeahead, episodewave, outward, player, podcastrelay, podcasts, profiles
+from server import backup, config, database, episodeahead, episodewave, outward, player, podcastrelay, podcasts
 
 DAYS = 86_400.0
 
@@ -157,6 +157,45 @@ class Ahead(test_podcastrelay.Publisher):
             episodeahead.played(podcasts.number(1))
         self.assertEqual(len(self.rows()), episodeahead.TRIES)
 
+    def test_a_line_that_is_broken_for_some_minutes(self):
+        """What failed waits a day, else three minutes without the internet end it for the podcast."""
+        with mock.patch.object(outward, "open", side_effect=outward.Refused("nothing")):
+            self.assertEqual([episodeahead.step() for _ in range(4)], [True, False, False, False])
+        self.assertEqual(self.rows(), ["failed"])
+        self.forget_the_times(DAYS - 60)
+        self.assertFalse(episodeahead.step())
+        self.forget_the_times(120)
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows()[-1], "ready")
+
+    def test_a_publisher_that_is_busy_for_some_minutes(self):
+        with mock.patch.object(outward, "open", side_effect=outward.Refused("busy")):
+            self.assertEqual([episodeahead.step() for _ in range(4)], [True, False, False, False])
+        self.assertEqual(self.rows(), ["later"])
+        self.forget_the_times(3700)
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows()[-1], "ready")
+
+    def test_one_that_failed_at_a_play_today_waits_as_the_play_said(self):
+        episodewave._keep(episodewave._key(self.newest), 0.0, None, episodewave.AGAIN, 0)
+        due = database.query("SELECT due FROM podcast_outlines")
+        self.assertFalse(episodeahead.step())
+        self.assertEqual(database.query("SELECT due FROM podcast_outlines"), due)
+        self.sql("UPDATE podcast_outlines SET due = ?", time.time() + 900 * DAYS)  # a clock that was wrong
+        self.assertTrue(episodeahead.step())
+
+    def test_ready_is_ready_also_the_day_after(self):
+        episodeahead.step()
+        self.sql("UPDATE podcast_outlines SET due = 0")
+        self.forget_the_times()
+        self.assertFalse(episodeahead.step())
+
+    def test_a_server_that_is_asked_to_stop(self):
+        self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES ('before', 'p', ?, 9, ''), ('now', 'p', ?, 9, '')",
+                 episodeahead._started - 100, time.time())  # fmt: skip
+        episodeahead.stop()
+        self.assertEqual((self.rows(), self.rows("size")), (["", "cut"], [9, 9]))
+
     def test_a_server_that_dies_in_the_middle(self):
         class Dies(BaseException):
             pass
@@ -168,6 +207,7 @@ class Ahead(test_podcastrelay.Publisher):
                 except Dies:
                     pass
             self.assertEqual(self.rows("size"), [len(self.sound)] * min(n + 1, 3), "with its whole size")
+            self.forget_the_times()
         self.assertEqual(self.rows(), [""] * 3)
 
     def dying(self, how):
@@ -334,6 +374,16 @@ class Ahead(test_podcastrelay.Publisher):
             database.conn().commit()
         self.assertEqual(database.query("SELECT * FROM u.podcast_heard /* every profile */"), [row])
 
+    def test_a_day_in_the_future_is_none(self):
+        """The clock was wrong when it was written: else it would hold for ever."""
+        self.sql("UPDATE u.podcast_heard /* every profile */ SET day = day + 900")
+        self.assertFalse(episodeahead.step())
+        podcasts.heard_now(self.newest, "main")
+        self.assertEqual(database.query("SELECT day FROM u.podcast_heard /* every profile */"), [{"day": podcasts.day(time.time())}])
+        self.sql("INSERT INTO podcast_ahead (episode, podcast, begun, size, was) VALUES ('e', 'p', ?, ?, '')", time.time() + 900 * DAYS, episodeahead.DAY)
+        self.assertTrue(episodeahead.step())
+        self.assertEqual(self.rows(), ["ready"])
+
     def test_it_goes_with_the_follow(self):
         self.sql("UPDATE u.podcast_follows /* every profile */ SET ended = ?", time.time() - 31 * DAYS)
         with database.lock():
@@ -342,16 +392,23 @@ class Ahead(test_podcastrelay.Publisher):
         self.assertEqual(database.query("SELECT * FROM u.podcast_heard /* every profile */"), [])
 
     def test_the_first_start_takes_the_days_from_the_places(self):
-        two = profiles.create("Another")["id"] if hasattr(profiles, "create") else None
         self.sql("DROP TABLE u.podcast_heard")
-        at = time.time() - 5 * DAYS
-        for who, position, played in (("main", 29, 0), ("second", 31, 0), ("third", 0, 1)):
+        now = time.time()
+        for who, position, played, at in (
+            ("main", 29, 0, now),
+            ("second", 31, 0, now - 5 * DAYS),
+            ("third", 0, 1, now - 9 * DAYS),
+            ("fourth", 90, 0, now + DAYS),
+        ):
             self.sql("INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES (?, 1, ?, ?, ?)", who, position, played, at)
-        with database.lock():
-            podcasts.setup(database.conn())
-            podcasts.setup(database.conn())
-        self.assertEqual([(r["profile"], r["day"]) for r in database.query("SELECT * FROM u.podcast_heard ORDER BY profile")],
-                         [("second", podcasts.day(at)), ("third", podcasts.day(at))], two)  # fmt: skip
+        self.sql("INSERT INTO u.podcast_places (profile, episode, position, played, changed) VALUES ('second', 2, 40, 0, ?)", now - 7 * DAYS)
+        for _ in range(2):
+            with database.lock():
+                podcasts.setup(database.conn())
+            days = [(r["profile"], r["day"]) for r in database.query("SELECT * FROM u.podcast_heard /* every profile */ ORDER BY day")]
+            self.assertEqual(days, [("third", podcasts.day(now - 9 * DAYS)), ("second", podcasts.day(now - 5 * DAYS))])
+            podcasts.heard_now(self.newest, "main")  # the second start does not fill it again
+            self.sql("DELETE FROM u.podcast_heard /* every profile */ WHERE profile = 'main'")
 
 
 if __name__ == "__main__":
