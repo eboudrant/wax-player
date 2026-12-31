@@ -3,6 +3,7 @@ duration reset, a renderer found again at a new address, a damaged queue file.""
 
 import http.server
 import json
+import sqlite3
 import tempfile
 import threading
 import time
@@ -464,6 +465,40 @@ class PlayerLogicTest(unittest.TestCase):
             self.pl.queue_file = Path(tmp) / "q.json"
             self.pl.add([1])
             player.keep_places()
+            self.assertEqual(len(player.Player(queue_file=self.pl.queue_file, poll=False).queue), 4)
+            self.pl.queue_file = None
+
+    def test_one_queue_that_cannot_be_saved_keeps_no_other_from_it(self):
+        broken = mock.Mock(lock=threading.RLock())
+        broken._save_queue.side_effect = sqlite3.OperationalError("database is locked")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(player._zones, {"a": broken, self.dev.udn: self.pl}, clear=True):
+            self.pl.queue_file = Path(tmp) / "q.json"
+            self.pl.add([1])
+            player.keep_places()
+            self.assertTrue(broken._save_queue.called)
+            self.assertEqual(len(player.Player(queue_file=self.pl.queue_file, poll=False).queue), 4)
+            self.pl.queue_file = None
+
+    def test_two_that_save_the_queue_at_once_leave_the_newer_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.pl.queue_file = Path(tmp) / "q.json"
+            real, inside, go = database.track_paths, threading.Event(), threading.Event()
+
+            def slowly(ids):
+                paths = real(ids)
+                inside.set()
+                go.wait(5)
+                return paths
+
+            with mock.patch.object(database, "track_paths", side_effect=slowly):
+                older = threading.Thread(target=self.pl._save_queue)
+                self.pl.version += 1
+                older.start()
+                self.assertTrue(inside.wait(5))
+            self.pl.add([1])
+            self.pl._save_queue()
+            go.set()
+            older.join(5)
             self.assertEqual(len(player.Player(queue_file=self.pl.queue_file, poll=False).queue), 4)
             self.pl.queue_file = None
 

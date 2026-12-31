@@ -258,6 +258,7 @@ class Player:
         self.udn = udn  # the device of this zone (None: the saved one; "": no device chosen)
         self.queue_file = queue_file  # where the queue is kept across restarts (None: not kept, e.g. in tests)
         self._saved_version = -1
+        self._writing = threading.Lock()  # the queue's file
         self.device: Device | None = None
         self.queue: list[Entry] = []
         self.version = 0  # bumped on every queue change, so the UI knows when to reload the list
@@ -444,13 +445,16 @@ class Player:
             **modes,
         }
         tmp = self.queue_file.with_suffix(".tmp")
-        try:
-            tmp.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(data))
-            tmp.replace(self.queue_file)
-            self._saved_version = version
-        except OSError as e:
-            self.error = f"could not save the queue: {self._reason(e)}"
+        with self._writing:  # the server's stop saves too, beside the player's own thread; the player's lock is never taken in here
+            if version < self._saved_version:
+                return  # a newer one was written meanwhile
+            try:
+                tmp.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text(json.dumps(data))
+                tmp.replace(self.queue_file)
+                self._saved_version = version
+            except OSError as e:
+                self.error = f"could not save the queue: {self._reason(e)}"
 
     def _reason(self, e: Exception) -> str:
         """Outside: what is wrong with a file, never where it is."""
@@ -2777,6 +2781,8 @@ def keep_places() -> None:
             try:
                 pl._keep_spot()
                 pl._save_queue()  # changed just now
+            except Exception as e:  # noqa: BLE001 - the other players' places are kept all the same, and the server goes on stopping
+                print(f"  the queue of a player was not saved: {type(e).__name__}")
             finally:
                 pl.lock.release()
 
