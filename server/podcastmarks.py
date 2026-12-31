@@ -50,7 +50,7 @@ def clean(text) -> str:
     if not isinstance(text, str):
         raise ValueError("comment is text")
     text = text.encode("utf-8", "ignore").decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")  # no half of a character
-    return "".join(ch for ch in text if ch == "\n" or unicodedata.category(ch) != "Cc").strip()
+    return "".join(ch for ch in text.replace("\t", " ") if ch == "\n" or unicodedata.category(ch) != "Cc").strip()
 
 
 def is_place(position) -> bool:
@@ -166,7 +166,7 @@ def write(c, who: str, mark: str, row: int, position: float, color: str | None, 
 
 def gone(c, who: str, mark: str, at: float) -> bool:
     """Taken away, for good. One that is not here yet too: the line that makes it may come later."""
-    return (
+    taken = (
         c.execute(
             "INSERT INTO u.podcast_marks (profile, id, episode, position, changed) VALUES (?, ?, 0, 0, ?)"
             " ON CONFLICT(profile, id) DO UPDATE SET episode = 0, position = 0, color = '', color_at = 0,"
@@ -176,6 +176,13 @@ def gone(c, who: str, mark: str, at: float) -> bool:
         ).rowcount
         > 0
     )
+    if taken:  # at once: `tidy` comes only now and then, and anybody may send ids that nobody knows
+        c.execute(
+            "DELETE FROM u.podcast_marks WHERE profile = ? AND id IN"
+            " (SELECT id FROM u.podcast_marks WHERE profile = ? AND episode = 0 ORDER BY changed DESC, id LIMIT -1 OFFSET ?)",
+            (who, who, MOST),
+        )
+    return taken
 
 
 def said_later(c, who: str, line: dict, at: float) -> bool:
@@ -207,8 +214,3 @@ def tidy(c) -> None:
         " JOIN u.podcast_follows f ON f.podcast = e.podcast WHERE e.id = podcast_marks.episode AND f.profile = podcast_marks.profile)"
     )
     c.execute("DELETE FROM u.podcast_marks /* every profile */ WHERE episode = 0 AND changed < ?", (time.time() - GONE_DAYS * 86400,))
-    c.execute(
-        "DELETE FROM u.podcast_marks /* every profile */ WHERE (profile, id) IN (SELECT profile, id FROM"
-        " (SELECT profile, id, ROW_NUMBER() OVER (PARTITION BY profile ORDER BY changed DESC, id) AS n FROM u.podcast_marks WHERE episode = 0) WHERE n > ?)",
-        (MOST,),
-    )

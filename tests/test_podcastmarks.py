@@ -2,6 +2,7 @@
 
 import json
 import time
+from unittest import mock
 
 import test_episode_likes
 from test_podcastfeed import item
@@ -56,6 +57,20 @@ class MarksTest(test_episode_likes.LikesBase):
         self.assertEqual(self.post({"id": B, "gone": True}), (200, {"id": B, "gone": True}))
         self.said(self.mark_line(B))
         self.assertEqual(self.marks(), [], "told later: it stays away")
+
+    def test_ids_that_nobody_knows_do_not_fill_the_data(self):
+        kim = self.somebody_else()
+        self.post({"id": A, "gone": True}, kim)
+        self.make()
+        with mock.patch.object(podcastmarks, "MOST", 3):
+            for n in range(6):
+                self.post({"id": f"{n:032d}", "gone": True})
+            self.said(self.mark_line("9" * 32, gone=True, ago=0))
+        self.assertEqual(sorted(r[1][-1] for r in self.rows() if r[0] == "main" and not r[2]), ["4", "5", "9"])
+        self.assertEqual((len(self.marks()), len([r for r in self.rows() if r[0] == kim])), (1, 1))
+
+    def test_a_tab_keeps_two_words_apart(self):
+        self.assertEqual(self.make(comment="one\ttwo\nthree")[1]["comment"], "one two\nthree")
 
     def test_an_absurd_place_stops_no_batch(self):
         self.assertEqual(self.said(self.mark_line(B, position=10**400), self.mark_line()), ["refused:line", "taken"])
