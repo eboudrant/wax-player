@@ -1,11 +1,14 @@
 """The outline of an episode (server/episodewave.py): fetched once whole from a pretend publisher, read by the real ffmpeg, an invented podcast."""
 
 import functools
+import io
 import json
+import logging
 import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -13,6 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import test_old_python
 import test_podcastrelay
 
 from server import config, database, episodewave, outward, player, podcastrelay, podcasts, profiles, renderers
@@ -83,6 +87,10 @@ class Outlines(test_podcastrelay.Publisher):
         with database.lock():
             database.conn().execute("DELETE FROM podcast_outlines")
             database.conn().commit()
+
+    def due(self):
+        """Seconds until it may be tried again."""
+        return database.query("SELECT due FROM podcast_outlines")[0]["due"] - time.time()
 
     def fetched(self):
         return len(self.server.asked)
@@ -357,6 +365,9 @@ class Outlines(test_podcastrelay.Publisher):
         self.assertEqual((self.ran, database.query("SELECT * FROM podcast_outlines WHERE points IS NOT NULL")), ([], []))
         player.switch_podcasts(True)
         self.server.answers["/walk1.mp3"] = self.publisher
+        self.assertIsNone(self.wants(), "not at once")
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
+        self.again()
         self.assertIsNotNone(self.wants(), "and later it is made after all")
 
     def test_turned_off_while_ffmpeg_reads(self):
@@ -373,6 +384,75 @@ class Outlines(test_podcastrelay.Publisher):
             self.over()
         self.assertLess(time.monotonic() - began, 5)
         self.assertIsNone(episodewave.get(self.number, mine=False))
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
+
+    def test_cut_off_by_a_stop_of_the_server(self):
+        """As for an update: the process ends before the thread can write anything."""
+        came, gate = threading.Event(), threading.Event()
+
+        def fetching(*_):
+            came.set()
+            gate.wait(5)
+            raise RuntimeError  # what comes after a stop does not count here
+
+        with mock.patch.object(episodewave, "_outline", side_effect=fetching):
+            self.plays()
+            episodewave.want(self.number, "main")
+            self.assertTrue(came.wait(5))
+            episodewave.stop()
+            gate.set()
+            self.over()
+        episodewave._done.clear()  # the server started anew
+        self.assertIsNone(self.wants(), "not at once")
+        self.assertEqual(self.fetched(), 0)
+        episodewave._done.clear()
+        later = time.time() + episodewave.SOON + 1
+        with mock.patch.object(time, "time", lambda: later):
+            self.assertIsNotNone(self.wants(), "and not a day later")
+
+    def test_a_stop_before_anything_was_written_down(self):
+        self.plays()
+        with database.lock(), mock.patch.object(episodewave, "_outline", side_effect=RuntimeError):
+            episodewave.want(self.number, "main")
+            episodewave.stop()  # the thread waits for the database
+            database._lock.release()
+            try:
+                self.over()
+            finally:
+                database._lock.acquire()
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
+
+    def test_a_stop_ends_ffmpeg_before_it_waits(self):
+        order = []
+        job = episodewave._Job(self.number, "k")
+        job.process = mock.Mock(kill=lambda: order.append("kill"), wait=lambda s: order.append("wait"))
+        with mock.patch.object(episodewave, "_job", job), mock.patch.object(episodewave, "_sooner", lambda key: order.append("database")):
+            episodewave.stop()
+        self.assertEqual(order, ["kill", "database", "wait"])
+
+    def test_a_stop_takes_no_outline_away(self):
+        self.assertIsNotNone(self.wants())
+        key = episodewave._key(self.number)
+        with mock.patch.object(episodewave, "_job", episodewave._Job(self.number, key)):  # kept, and not quite over
+            episodewave.stop()
+        self.assertIsNotNone(episodewave.get(self.number, mine=False))
+
+    def test_the_log_says_what_became_of_it(self):
+        log = logging.getLogger("wax-player")
+        was = log.handlers[:], log.level, log.propagate
+        self.addCleanup(lambda: (setattr(log, "handlers", was[0]), log.setLevel(was[1]), setattr(log, "propagate", was[2])))
+        log.handlers = []
+        said = io.StringIO()
+        with mock.patch.object(sys, "stdout", said):
+            test_old_python.entry_point()._say_in_the_log()
+            self.wants()
+            self.again()
+            self.sound = SVG
+            self.wants()
+        lines = said.getvalue().splitlines()
+        self.assertEqual(lines[1], "  an episode has its waveform")
+        self.assertEqual(lines[3], "  an episode gets no waveform: it is no sound that is known")
+        self.assertNotIn("http", said.getvalue())
 
     # ── what is kept ──
 

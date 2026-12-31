@@ -6,7 +6,8 @@ plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg
 - Only the player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
   the outline is seen by the others. A page that asks for the outline is given what is here, and starts nothing.
 - One at a time. Whoever plays asks again with each look at the device, so the next one starts when there is room, and one that no longer plays is
-  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile.
+  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile. One that an orderly
+  stop has cut off, as for an update, waits for SOON only: nothing was wrong with it.
 - It must be the file that plays, by its place and its size, whole: another one can have other advertising in it, and other lengths.
 - It comes in by the one way out (server/outward.py). ffmpeg never gets an address, only a file that is whole. A stranger made that file: ffmpeg is
   told what it is, by its first bytes, and may open nothing else, read no list of other files, and decode a few kinds of sound only. It has a small
@@ -22,6 +23,7 @@ import logging
 import math
 import os
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -58,8 +60,8 @@ class _Refused(_No):
 
 
 class _Job:
-    def __init__(self, number: int):
-        self.number, self.stopped, self.process = number, False, None
+    def __init__(self, number: int, key: str = ""):
+        self.number, self.key, self.stopped, self.process = number, key, False, None
 
 
 _turn = threading.Lock()
@@ -122,7 +124,7 @@ def want(number: int, who: str) -> None:
     with _turn:
         if _job:
             return
-        _job = job = _Job(number)
+        _job = job = _Job(number, key)
     try:
         threading.Thread(target=_make, args=(job, key), name="episode outline", daemon=True).start()
     except RuntimeError:  # no thread to be had
@@ -135,20 +137,23 @@ def _make(job: _Job, key: str) -> None:
     try:
         # Written down before anything is fetched: whatever happens now, also to this server, it is asked for again a day later at the earliest
         _done[job.number] = time.monotonic() + AGAIN
-        _keep(key, 0.0, None, AGAIN, 0)
+        with database.lock():  # a stop is before this line, or its `_sooner` after it
+            _keep(key, 0.0, None, SOON if job.stopped else AGAIN, 0)
         try:
             plays = podcastrelay.known(job.number)
             if not plays:
                 raise _No("nobody knows its file", SOON)
             size = plays.size
+            log.info("an episode is fetched for its waveform (%d MB)", round(size / 1e6))
             seconds, points = _outline(job, plays)
-            log.info("an episode has its waveform")
         except _No as e:
             again = e.again
             log.info("an episode gets no waveform: %s", e)
         if points or again < AGAIN:
             _keep(key, seconds, points, again, size)
             _done[job.number] = time.monotonic() + min(again, SOON)
+        if points:
+            log.info("an episode has its waveform")
     except Exception as e:  # noqa: BLE001 - never its words: they may hold the address
         log.warning("an episode gets no waveform: %s", e.__class__.__name__)
     finally:
@@ -172,7 +177,7 @@ def _keep(key: str, seconds: float, points: bytes | None, again: float, size: in
 
 def _outline(job: _Job, plays: podcastrelay.File) -> tuple[float, bytes]:
     if not podcasts.ready():
-        raise _No("stopped", 0.0)
+        raise _No("stopped", SOON)
     where = folder()
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=where)  # for the server's user only
@@ -213,7 +218,7 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
             began = time.monotonic()
             while piece := answer.read():
                 if job.stopped:
-                    raise _No("stopped", 0.0)
+                    raise _No("stopped", SOON)
                 got += len(piece)
                 if got > size:
                     break
@@ -256,7 +261,7 @@ def _command(path: Path, kind: str) -> list[str]:
 def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
     with _turn:
         if job.stopped:
-            raise _No("stopped", 0.0)
+            raise _No("stopped", SOON)
         job.process = p = subprocess.Popen(  # nosec B603 - our own words, and a name of ours
             _command(path, kind),
             stdin=subprocess.DEVNULL,
@@ -282,7 +287,7 @@ def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
         p.stdout.close()
         code = p.wait()
     if job.stopped:
-        raise _No("stopped", 0.0)
+        raise _No("stopped", SOON)
     if code != 0 or not levels or max(levels) == -math.inf:
         raise _No("its sound could not be read")
     return len(levels) * SLICE, bytes(waveform.levels(_shared_out(levels)))
@@ -316,9 +321,25 @@ def stop() -> None:
             return
         job.stopped, p = True, job.process
     if p:
-        p.kill()
+        p.kill()  # first: a second stop does not wait for the database
+    with contextlib.suppress(sqlite3.Error):
+        _sooner(job.key)
+    if p:
         with contextlib.suppress(subprocess.TimeoutExpired):
             p.wait(2)
+
+
+def _sooner(key: str) -> None:
+    """The server may be gone before the thread can write it. Not over an outline that was kept this very moment."""
+    if not database._lock.acquire(timeout=2):  # a stop does not wait for a scan
+        return
+    try:
+        with database.lock():
+            c = database.conn()
+            c.execute("UPDATE podcast_outlines SET due = ? WHERE key = ? AND points IS NULL", (time.time() + SOON, key))
+            c.commit()
+    finally:
+        database._lock.release()
 
 
 def clean() -> None:
