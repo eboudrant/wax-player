@@ -34,6 +34,8 @@ docker run -d --name wax-player \
 
 - `--network host`: required, or Wax Player cannot find your players.
 - `PUID` / `PGID`: the user it runs as. Without them, the owner of the data folder.
+- **The data folder**: that user must be able to write in it. If not, Wax Player says so in its log (`docker logs wax-player`), with the user's number, and
+  waits. It starts by itself once it may.
 - `TZ`: your time zone.
 - `wax-player-code:/code`: the updates you install. Keep the name: without it, removing the container brings back the image's version.
 
