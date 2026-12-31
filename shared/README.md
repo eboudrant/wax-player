@@ -35,6 +35,9 @@ false, ask with a field and a button. A new PIN of four same digits or a row is 
 **A device that sleeps** is not woken unasked: a client asks first where to play, "Wake up" or here. When it asks, what "here" plays, and that nothing is sent before
 the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/player`, `power` in `/api/renderers`.
 
+**A client that plays is a device for itself only.** Nobody else is shown it, can choose it or plays on it, also with one queue for every device; who plays on it has a
+queue of their own there. A client goes by the `zone` of the answers, as before: `cases/own-device.json`.
+
 **A jump** (`"jump"` in `can`): `POST /api/player/jump` `{"seconds": 30}` or `-30`, 600 at most each way, counted by the server from where the device is at that moment, not from what
 a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.
 

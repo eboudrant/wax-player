@@ -27,7 +27,7 @@
          "name": "A queue per device"
         },
         {
-         "help": "One queue and one current device for everybody. Choosing another device moves the queue there.",
+         "help": "One queue and one current device at home for everybody. Choosing another one moves the queue there. A phone, tablet or browser is seen only by itself: who plays there has a queue of their own.",
          "ask": "",
          "value": "shared",
          "name": "One queue for every device"

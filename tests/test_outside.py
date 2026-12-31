@@ -312,7 +312,7 @@ class OutsideTest(test_door.Doors):
 
     def test_the_same_client_at_home_and_outside(self):
         """It goes out of the house, and comes back: each place has its own music, and says nothing of the other. So has another person."""
-        for mode in ("device", "shared"):  # "shared": what plays at home is this client, for everybody there
+        for mode in ("device", "shared"):
             renderers.save_settings(queue_mode=mode)
             here = {"client": C1, "tab": "h", "name": "Phone", "report": {}}
             self.assertEqual(self.at_home("/api/browser/select", here, C1)[0], 200)
