@@ -81,6 +81,7 @@ class BehindTest(unittest.TestCase):
 
     def test_one_at_a_time_so_an_outline_finds_a_place(self):
         go, at_work, most = threading.Event(), [], []
+        self.addCleanup(go.set)
 
         def slow(path, duration):
             at_work.append(path)
@@ -105,6 +106,28 @@ class BehindTest(unittest.TestCase):
             for r in readers:
                 r.join(5)
         self.assertEqual(most, [1, 1, 1])
+
+    def test_home_does_not_wait_for_a_reading_from_outside(self):
+        go, begun = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+
+        def compute(path, duration):
+            if path.name == "away.flac":
+                begun.set()
+                go.wait(5)
+            return {"levels": path.name}
+
+        with unittest.mock.patch.object(meters, "compute", compute):
+            away = threading.Thread(target=meters.get, args=(self._song("away.flac"), 4.0, True), daemon=True)
+            away.start()
+            self.assertTrue(begun.wait(5))
+            had = []
+            home = threading.Thread(target=lambda: had.append(meters.get(self._song("home.flac"), 4.0)), daemon=True)
+            home.start()
+            home.join(3)
+            self.assertEqual(had, [{"levels": "home.flac"}])
+            go.set()
+            away.join(5)
 
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")

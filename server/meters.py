@@ -31,7 +31,9 @@ CACHE_MB = int(os.environ.get("METERS_CACHE_MB", 100))
 FORMAT = "1"  # bump when the format changes: cached files are then made again
 
 
-_turn = threading.Semaphore(1)  # one reading at a time: these wait behind everything else, and an outline that somebody looks at finds a place (waveform.py)
+# one reading at a time at home: these are slow behind everything else, and must not take both places from an outline that somebody looks
+# at (waveform.py). Outside has a turn of its own already, so home never waits for it
+_turn = threading.Semaphore(1)
 
 
 def _behind() -> list[str]:
@@ -112,7 +114,7 @@ def compute(path: Path, duration: float) -> dict | None:
 
 def get(path: Path, duration: float, outside: bool = False) -> dict | None:
     """Cached levels of a track, computed on first use (about a second for a 5 minute track)."""
-    return waveform.cached(cache_dir(), waveform.file_key(path, f"meters{FORMAT}"), lambda: compute(path, duration), prune, outside, _turn)
+    return waveform.cached(cache_dir(), waveform.file_key(path, f"meters{FORMAT}"), lambda: compute(path, duration), prune, outside, None if outside else _turn)
 
 
 def prune(limit_mb: int | None = None) -> int:
