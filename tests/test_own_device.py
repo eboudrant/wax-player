@@ -109,6 +109,12 @@ class OwnDeviceTest(test_zones.Zones):
             player.choose(PHONE, phone, self.names["kitchen"])
         self.assertEqual(self._queues(speaker, kitchen, phone), [[], [1, 2], [3]])
 
+    def test_right_after_a_start_the_device_of_all_is_asked_whether_it_plays(self):
+        speaker, kitchen, phone = self._one_for_all_and_one_on_the_phone()
+        speaker.transport, speaker.looked = "NO_MEDIA_PRESENT", False
+        player.choose(PHONE, phone, self.names["kitchen"])
+        self.assertEqual(self._queues(speaker, kitchen, phone), [[], [1, 2], [3]])
+
     def test_a_device_that_does_not_wake_up_costs_nobody_a_queue(self):
         for playing in (True, False):
             with self.subTest(playing=playing):

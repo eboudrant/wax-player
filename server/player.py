@@ -2842,6 +2842,8 @@ def choose(client: str, current: Player, udn: str) -> dict:
     elif own:
         transfer(target, target, everything=False)  # only a look at it: the queue of all stays where it is
     else:  # one queue moves, never two after each other: a device that has just been told to play may not say so yet, and would lose its music
+        if everybodys.device and not everybodys.looked:
+            everybodys.poll_once()  # just after a start: does it play?
         with everybodys.lock:
             sounds = everybodys._playing_ours()
         alone = current.zone_udn().startswith("browser:")  # it played on its own: that music goes along, as in the other modes, but over none that plays
