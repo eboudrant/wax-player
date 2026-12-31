@@ -156,6 +156,7 @@ class TheDoor(Guests):
     def test_the_sign_in_page_says_it_while_the_switch_is_on(self):
         said = "and guests of a jam while it runs"
         self.assertIn(said, self.ask("GET", "/auth/")[1].decode())
+        self.assertNotIn(said, self.ask("GET", "/auth/?why=not_listed")[1].decode(), "that page has its own words")
         with mock.patch.object(jam, "is_on", lambda: False):
             page = self.ask("GET", "/auth/")[1].decode()
         self.assertNotIn("jam", page)

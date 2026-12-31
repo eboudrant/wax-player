@@ -889,7 +889,7 @@
       s.stopped = s.ended = false;
       const t = current();
       const by = chosen(s.queue[index]?.by);  // it counts for who put it in the queue
-      s.listen = t ? { track: t.id, started_at: Math.floor(now()), since: now(), from: pos, by, quiet: mine(by).incognito || !!s.queue[index].guest } : null;
+      s.listen = t ? { track: t.id, started_at: Math.floor(now()), since: now(), from: pos, by, quiet: mine(by).incognito || !!s.queue[index].uncounted } : null;
       changed();
     }
 
@@ -938,7 +938,7 @@
           s.posBase = isEpisode(s.queue[nxt].track) ? beginsAt(s.queue[nxt].track, chosen(s.queue[nxt].by)) : over;
           s.posAt = now();
           const by = chosen(s.queue[nxt].by);
-          s.listen = { track: current().id, started_at: Math.floor(now() - over), since: now(), from: 0, by, quiet: mine(by).incognito || !!s.queue[nxt].guest };
+          s.listen = { track: current().id, started_at: Math.floor(now() - over), since: now(), from: 0, by, quiet: mine(by).incognito || !!s.queue[nxt].uncounted };
         } else {
           const slept = sleepsHere(), then = nextIndex(false);
           s.playing = false;
@@ -1045,7 +1045,7 @@
           if (isEpisode(t.id)) return { pos, entry: e.entry, id: t.id, kind: 'episode', podcast: t.podcast, title: t.title, short_title: t.short_title, artist: t.of.title, duration: t.duration, album_id: 0, album: t.of.title, art_hash: t.of.art_hash, disc_no: null, disc_name: '', ...soundOf(t), by: chosen(e.by), current: pos === s.index,
             ...(chosen(e.by) === who ? { position: podcastsOf().places[t.id]?.position || 0, played: !!podcastsOf().places[t.id]?.played } : {}) };
           const a = albumNow(t.album_id);
-          return { pos, entry: e.entry, id: t.id, title: t.title, artist: t.artist, duration: t.duration, album_id: a.id, album: a.title, art_hash: a.art_hash, ...discOf(t), by: chosen(e.by), current: pos === s.index, ...(jam ? { guest: e.guest || 0 } : {}) };
+          return { pos, entry: e.entry, id: t.id, title: t.title, artist: t.artist, duration: t.duration, album_id: a.id, album: a.title, art_hash: a.art_hash, ...discOf(t), by: chosen(e.by), current: pos === s.index, ...(jam && e.guest ? { guest: e.guest } : {}) };
         }),
       };
     }
@@ -1061,6 +1061,7 @@
     const albumTrackIds = id => setById(id)?.order || (setById(id)?.discs.map(d => d.id) || [id]).flatMap(x => (tracksOf.get(x) || []).map(t => t.id));
 
     function edited() {
+      if (s.jam) inTurns();  // after every change, as server/player.py _edited
       s.version += 1;
       changed();
       return playerState();
@@ -1164,12 +1165,14 @@
           return playerState();
         case 'repeat':
           if (!['off', 'all', 'one'].includes(body.mode)) throw new Conflict('repeat must be one of off, all, one');
+          if (jamNow()) throw new Conflict('everybody takes turns now: repeat is off');
           s.repeat = body.mode;
           changed();
           return playerState();
         case 'shuffle': {  // the tracks after the current one in a random order; off: the order back
           const on = !!body.on;
           if (on === !!s.shuffle) return playerState();
+          if (jamNow()) throw new Conflict('everybody takes turns now: shuffle is off');
           const cur = s.queue[s.index]?.entry;
           if (on) {
             s.original = s.queue.map(q => q.entry);
@@ -1245,7 +1248,6 @@
           const at = body.where === 'next' ? s.index + 1 : s.queue.length;
           if (body.where === 'next') besideCurrent(add, true);
           s.queue.splice(at, 0, ...add);
-          if (jamNow() && body.where !== 'next') inTurns();
           return { ...edited(), ...missing };
         }
         case 'queue/remove': {
@@ -1265,14 +1267,25 @@
             to = Math.max(first, Math.min(last, pos + to - Number(body.pos)));
           }
           if (!(pos >= 0 && pos < n && to >= 0 && to < n)) throw new Conflict('no such queue entry');
+          if (jamNow() && pos > s.index) {  // a song of the house, among the house's own (server/player.py _own_step)
+            const own = s.queue.flatMap((e, i) => (i > s.index && !e.guest ? [i] : [])), k = own.indexOf(pos);
+            if (k < 0) throw new Conflict('a guest added this song: its turn decides the place');
+            const passed = to === pos ? 0 : Math.max(1, own.filter(i => i >= Math.min(pos, to) && i <= Math.max(pos, to)).length - 1);
+            to = own[Math.max(0, Math.min(own.length - 1, k + (to > pos ? passed : -passed)))];
+          }
           const cur = s.queue[s.index]?.entry;
           s.queue.splice(to, 0, s.queue.splice(pos, 1)[0]);
           s.index = s.queue.findIndex(e => e.entry === cur);
           return edited();
         }
         case 'queue/jump': {
-          const pos = placeOf(body);
+          let pos = placeOf(body);
           if (!(pos >= 0 && pos < s.queue.length)) throw new Conflict('no such queue entry');
+          if (jamNow() && pos > s.index) {  // the guests' songs in between wait behind it (server/player.py _past_guests)
+            const between = s.queue.slice(s.index + 1, pos), wait = between.filter(e => e.guest);
+            s.queue.splice(s.index + 1, pos - s.index, ...between.filter(e => !e.guest), s.queue[pos], ...wait);
+            pos -= wait.length;
+          }
           takenOver(pos);
           startAt(pos);
           return edited();
@@ -1628,7 +1641,7 @@
     };
 
     // ── a jam (server/jam.py): two friends who are not there come in, and add a song each now and then ──
-    const JAM = { lasts: 6 * 3600, code: 15 * 60 };
+    const JAM = { lasts: 6 * 3600, code: 15 * 60, quiet: 30 * 60, again: 5 * 60 };
     const FRIENDS = [{ after: 6, name: 'Lea', color: 'straw' }, { after: 14, name: 'Tom', color: 'sky' }];
     const letter = name => (name.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
 
@@ -1637,9 +1650,10 @@
       const j = s.jam;
       if (!j) return null;
       const since = now() - j.began;
-      if (since >= JAM.lasts) { s.jam = null; return null; }
+      if (s.playing) j.heard = now();
+      if (since >= JAM.lasts || now() - j.heard >= JAM.quiet) { endJam(); return null; }
       FRIENDS.forEach((f, i) => {
-        if (since >= f.after && !j.came.includes(i) && since - f.after < JAM.code) {
+        if (since >= f.after && !j.came.includes(i) && j.began + f.after < j.code_ends) {
           j.came.push(i);
           j.guests.push({ number: i + 1, name: f.name, letter: letter(f.name), color: f.color, added: 0, at: f.after });
         }
@@ -1648,9 +1662,10 @@
         const songs = Math.min(3, Math.floor((since - g.at) / 8));  // one each 8 seconds, three in all
         while (g.added < songs) {
           const t = TRACKS[(g.number * 37 + g.added * 53) % TRACKS.length];
-          s.queue.push({ entry: s.nextEntry++, track: t.id, by: j.by, guest: g.number });
+          s.queue.push({ entry: s.nextEntry++, track: t.id, by: j.by, guest: g.number, uncounted: true });
           g.added += 1;
           inTurns();
+          if (s.ended && !s.sleep && now() - j.heard < JAM.again) startAt(nextIndex() ?? s.index);  // the queue came to its end by itself a moment ago
         }
       }
       return s.jam;
@@ -1658,12 +1673,19 @@
 
     /** Everybody's songs one after the other, whoever is at home as one of them (server/turns.py). */
     function inTurns() {
-      const waits = s.queue.splice(s.index + 1), last = s.queue[s.index]?.guest || 0, order = [0, ...s.jam.guests.map(g => g.number)];
+      const waits = s.queue.splice(s.index + 1), last = s.queue[s.index]?.guest || 0, order = [...new Set([0, ...s.jam.guests.map(g => g.number), last, ...waits.map(e => e.guest || 0)])];
       let at = order.indexOf(last);
       while (waits.length) {
         do at = (at + 1) % order.length; while (!waits.some(e => (e.guest || 0) === order[at]));
         s.queue.push(...waits.splice(waits.findIndex(e => (e.guest || 0) === order[at]), 1));
       }
+      s.version += 1;
+    }
+
+    /** What waits is the house's from now on, and still counts for nobody (server/player.py end_turns). */
+    function endJam() {
+      for (const e of s.queue) delete e.guest;
+      Object.assign(s, s.jam.modes, { jam: null });
       s.version += 1;
     }
 
@@ -1685,7 +1707,8 @@
       if (what === 'start') {
         if (j) return no(409, 'runs', 'A jam is on already.');
         if (!s.selected || s.selected.startsWith('browser:')) return no(409, 'browser', 'Choose a player at home first: a jam is not for the music in a browser.');
-        s.jam = { host: body.name || profiles().find(p => p.id === who)?.name || 'Home', by: who, began: now(), may_skip: false, guests: [], came: [], ...code() };
+        if (mine().incognito) return no(409, 'private', 'Incognito is on: turn it off first.');
+        s.jam = { modes: { repeat: s.repeat || 'off', shuffle: !!s.shuffle }, heard: now(), host: body.name || profiles().find(p => p.id === who)?.name || 'Home', by: who, began: now(), may_skip: false, guests: [], came: [], ...code() };
         Object.assign(s, { repeat: 'off', shuffle: false, original: null });  // the turns decide
         return ok(jamState());
       }
@@ -1702,8 +1725,8 @@
         j.guests = j.guests.filter(g => g.number !== body.guest);
         j.code_ends = 0;
         s.queue = s.queue.filter((e, i) => i <= s.index || e.guest !== body.guest);
-        s.version += 1;
-      } else if (what === 'end') s.jam = null;
+        inTurns();
+      } else if (what === 'end') endJam();
       else return no(400, 'asked', 'This cannot be asked of a jam.');
       return ok(jamState());
     }
@@ -1992,7 +2015,7 @@
       if (path === '/api/settings/jam') {
         if (typeof body.on !== 'boolean') return err(400, 'on: true or false');
         s.jamOn = body.on;
-        if (!s.jamOn) s.jam = null;
+        if (!s.jamOn && s.jam) endJam();
         return ok({ on: s.jamOn, off: '', built: true });
       }
       if (path.startsWith('/api/jam/')) return jamPost(path.replace('/api/jam/', ''), body);

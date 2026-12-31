@@ -55,7 +55,7 @@ WORDS = {
     "browser": ("Choose a player at home first: a jam is not for the music in a browser.", 409),
     "busy": ("The device is being tested or timed. Try again when that is over.", 409),
     "moving": ("The music is on its way to another device. Try again.", 409),
-    "private": ("Private listening is on: turn it off first.", 409),
+    "private": ("Incognito is on: turn it off first.", 409),
     "name": ("A name has 1 to 20 letters.", 400),
     "code": ("This code is over. Ask for a new one.", 403),
     "full": ("This jam has as many guests as it can take.", 409),
