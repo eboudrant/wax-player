@@ -4,7 +4,8 @@
 Prompts summary: one release for the dates of episodes and the new look of short messages. It is the first of 2027, so app-2027.1.
 
 ## Design
-A normal release: nothing in the image changes, and no data is moved.
+A normal release: the Base stays base-2026.1, and no data is moved. The start in parts (`2026-12-31_feat-start-in-parts.md`) is in it and not in the
+notes, as nobody notices it. The image's update test, with its way back after a broken version, ran on it.
 
 ## Changes
 - `server/releases/27.1.0.md`, one line for each change.
