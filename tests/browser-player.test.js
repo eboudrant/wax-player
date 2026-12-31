@@ -545,7 +545,7 @@ test('the next track is fetched near the end of this one, not while its length i
   assert.equal(p.fetched(next), true);
 });
 
-// ── from outside, with Settings > Experimental on: lossless tracks come compressed ──
+// ── from outside, with compressed music on: lossless tracks come compressed ──
 
 const SMALL = '/api/files/1.mp3?stream=1';
 const breaks = async (p, src, code, at = 0) => {

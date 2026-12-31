@@ -22,7 +22,7 @@ while it could not reach the server goes on (`_plays_on`).
 One device per browser (an id kept in its localStorage). Among the tabs of that browser, the one that selected it
 plays; another tab takes over only when that one has stopped syncing (closed). Media URLs are relative: the page
 fetches them from the same server it was loaded from, at home or through a tunnel.
-Files are sent as they are (from outside, an experiment sends lossless ones compressed: server/streamed.py). Chrome, Firefox and Edge do not
+Files are sent as they are (from outside, lossless ones may be sent compressed: server/streamed.py). Chrome, Firefox and Edge do not
 play AIFF: the page reads those samples itself (static/js/pcm-player.js, Web Audio). A track the browser still cannot play is skipped, with a message.
 """
 

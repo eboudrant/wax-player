@@ -1,5 +1,5 @@
-"""Music made smaller while it plays (GET /api/files/<id>.mp3?stream=1), for a client away from home. An experiment: off until it is turned on
-in Settings > Experimental.
+"""Music made smaller while it plays (GET /api/files/<id>.mp3?stream=1), for a client away from home. Off until it is turned on in
+Settings > Wax Everywhere.
 
 The first track must not wait until its copy is whole, so it is sent as it is made. The format (server/streamformat.py) has a size known before:
 to the client it is an ordinary file that comes a little late, with a length, a version and ranges. A place that is not made yet is waited for,

@@ -660,8 +660,8 @@
    "groups": []
   },
   {
-   "id": "experimental",
-   "name": "Experimental",
+   "id": "outside",
+   "name": "Wax Everywhere",
    "groups": [
     {
      "name": "",
@@ -689,6 +689,11 @@
      ]
     }
    ]
+  },
+  {
+   "id": "experimental",
+   "name": "Experimental",
+   "groups": []
   },
   {
    "id": "updates",

@@ -5991,6 +5991,17 @@ test.describe('Pages', () => {
 
   test('settings: what is experimental is off until it is turned on', async ({ page }) => {
     await mockApi(page);
+    await page.goto('/#settings/experimental');
+    await expect(page.getByRole('switch', { name: 'Podcasts' })).not.toBeChecked();
+    await expect(page.getByRole('switch', { name: 'Compressed music away from home' })).toBeHidden();  // it moved
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing turned on');
+    await expect(page).toHaveScreenshot('settings-experimental.png');
+    await page.getByRole('switch', { name: 'Podcasts' }).click();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 turned on');
+  });
+
+  test('settings: compressed music away from home, off until it is turned on', async ({ page }) => {
+    await mockApi(page, { outside: { on: false, pin: false, forbidden: false, why: '' } });
     let on = false, up = true;
     const sent = [];
     await page.route('**/api/settings/small_stream', r => {
@@ -5998,14 +6009,13 @@ test.describe('Pages', () => {
       if (r.request().method() === 'POST') sent.push(on = r.request().postDataJSON().on);
       return r.fulfill({ json: { on, off: '' } });
     });
-    await page.goto('/#settings/experimental');
+    await page.goto('/#settings/outside');
     const sw = page.getByRole('switch', { name: 'Compressed music away from home' });
     await expect(sw).not.toBeChecked();
-    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing turned on');
-    await expect(page).toHaveScreenshot('settings-experimental.png');
+    await expect(page.locator('[data-settings-page="outside"]')).toHaveScreenshot('settings-small-stream.png');
     await sw.click();
-    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('1 turned on');
     await expect(sw).toBeChecked();
+    await expect(page.locator('[data-settings-sum="experimental"]')).toHaveText('Nothing turned on');  // it is none of those
     up = false;
     await sw.click();
     await expect(page.locator('body')).toContainText('Could not save the setting');
