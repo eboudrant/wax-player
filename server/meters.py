@@ -16,7 +16,9 @@ import base64
 import math
 import os
 import re
+import shutil
 import subprocess
+import threading
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
@@ -27,6 +29,16 @@ SAMPLE_RATE = 44100  # windows of a fixed number of samples (a 96 kHz file is re
 FLOOR_DB = -60.0
 CACHE_MB = int(os.environ.get("METERS_CACHE_MB", 100))
 FORMAT = "1"  # bump when the format changes: cached files are then made again
+
+
+_turn = threading.Semaphore(1)  # one reading at a time: these wait behind everything else, and an outline that somebody looks at finds a place (waveform.py)
+
+
+def _behind() -> list[str]:
+    """Low priority for the command that follows, all its threads: playing, scans and outlines go first on a busy NAS. (With preexec_fn a
+    child can hang where there are many threads.)"""
+    nice = shutil.which("nice")
+    return [nice, "-n", "10"] if nice else []
 
 
 def cache_dir() -> Path:
@@ -85,7 +97,7 @@ def compute(path: Path, duration: float) -> dict | None:
         return None
     try:
         out = subprocess.run(
-            [config.FFMPEG, "-v", "error", "-i", str(path), "-af", graph(), "-f", "null", "-"],
+            [*_behind(), config.FFMPEG, "-nostdin", "-v", "error", "-i", str(path), "-af", graph(), "-f", "null", "-"],
             capture_output=True,
             timeout=600,
             check=False,
@@ -100,7 +112,7 @@ def compute(path: Path, duration: float) -> dict | None:
 
 def get(path: Path, duration: float, outside: bool = False) -> dict | None:
     """Cached levels of a track, computed on first use (about a second for a 5 minute track)."""
-    return waveform.cached(cache_dir(), waveform.file_key(path, f"meters{FORMAT}"), lambda: compute(path, duration), prune, outside)
+    return waveform.cached(cache_dir(), waveform.file_key(path, f"meters{FORMAT}"), lambda: compute(path, duration), prune, outside, _turn)
 
 
 def prune(limit_mb: int | None = None) -> int:
