@@ -17,7 +17,7 @@ This is the part for the guests. **It is shut**: the constant `jam.BUILT` stays 
 - A guest's song starts no music, but for one case: the jam's own queue came to its end less than 5 minutes ago, and nobody pressed Stop or Pause since.
 - All guests together count as one person at the entrance, so the house always has room. How often one may search and add has a limit, and all of them together have one.
 - What plays is looked at once a second at most, however many guests there are, and nobody waits for a slow device. A Pause or Stop at home is always stronger than a guest's song or skip.
-- Before anything is typed the page shows four songs by chance, the same ones for a minute.
+- Before anything is typed the page shows four songs by chance, the same ones for a minute, none that plays or waits already.
 - The page is small and its own: it loads nothing of the app, only its one script may run there, and names and titles are written as text only.
 - The log says that somebody joined, not who, and nothing that was searched.
 

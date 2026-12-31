@@ -44,20 +44,21 @@ def _line(j: jam.Jam, e: player.Entry, private: bool) -> dict:
     return {**said, "title": t["title"] or "", "artist": t["artist"] or "", "cover": j.words.word("cover", art_hash) if art_hash else ""}
 
 
-def _look(j: jam.Jam, pl: player.Player) -> dict:
-    """(pl.lock held) What plays, and what waits."""
+def _look(j: jam.Jam, pl: player.Player) -> tuple[dict, set[int]]:
+    """(pl.lock held) What plays and what waits, and which songs of the library it names: only those that a guest may know of."""
     if pl.device is None or browser.is_browser(pl.device):
-        return {"now": None, "playing": False, "next": []}
+        return {"now": None, "playing": False, "next": []}, set()
     if pl.external:
-        return {"now": {"item": "", "by": turns.HOUSE, "title": "Something else plays", "artist": "", "cover": ""}, "playing": pl.sounds(), "next": []}
+        return {"now": {"item": "", "by": turns.HOUSE, "title": "Something else plays", "artist": "", "cover": ""}, "playing": pl.sounds(), "next": []}, set()
     private = pl.private_for(j.by)
     here = pl.index if 0 <= pl.index < len(pl.queue) and not pl.ended else None
     waits = pl.queue[pl.index + 1 :][:MOST_NEXT]
+    named = {e.track for e in ([pl.queue[here]] if here is not None else []) + waits if not (private and e.guest == turns.HOUSE)}
     return {
         "now": _line(j, pl.queue[here], private) if here is not None else None,
         "playing": pl.transport in ("PLAYING", "TRANSITIONING") and not pl.ended,
         "next": [_line(j, e, private) for e in waits],
-    }
+    }, named
 
 
 def _view(j: jam.Jam, pl: player.Player | None) -> dict:
@@ -72,11 +73,11 @@ def _view(j: jam.Jam, pl: player.Player | None) -> dict:
         if not pl.lock.acquire(timeout=PATIENCE):
             return last
         try:
-            seen = _look(j, pl)
+            seen, named = _look(j, pl)
         finally:
             pl.lock.release()
         j.words.keep({line[k] for line in (seen["now"], *seen["next"]) if line for k in ("cover", "item") if line[k]})
-        j.view = time.monotonic(), changes, seen
+        j.view = time.monotonic(), changes, seen, named
         return seen
     finally:
         _looking.release()
@@ -113,10 +114,13 @@ def search(j: jam.Jam, text: str) -> dict:
 
 
 def some(j: jam.Jam, g: jam.Guest) -> dict:
-    """A few songs by chance, before anything is typed: others when the page is opened again a while later, so nobody goes through the library with it."""
+    """A few songs by chance, before anything is typed: others when the page is opened again a while later, so nobody goes through the library with it.
+    None that they see already, playing or waiting. One that is only "A song" to them may be among these: that it never is would tell."""
+    _view(j, jam.of(g)[1])
+    named = j.view[3] if j.view else set()
     if g.some is None or time.monotonic() - g.some[0] >= SOME_STAY:
-        g.some = time.monotonic(), database.some_tracks(SOME)
-    return _songs(j, g.some[1])
+        g.some = time.monotonic(), database.some_tracks(SOME, named)
+    return _songs(j, [t for t in g.some[1] if t["id"] not in named])
 
 
 def _songs(j: jam.Jam, tracks: list[dict]) -> dict:

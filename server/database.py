@@ -557,12 +557,12 @@ def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False
     return _liked(rows)
 
 
-def some_tracks(n: int) -> list[dict]:
-    """Tracks by chance."""
+def some_tracks(n: int, but: set[int] = frozenset()) -> list[dict]:
+    """Tracks by chance, none of `but`."""
     return query(
         f"SELECT t.id, t.title, {ARTIST} AS artist, a.art_hash FROM tracks t JOIN albums a ON a.id = t.album_id"  # nosec B608 - constants
-        " WHERE t.id IN (SELECT id FROM tracks WHERE title != '' ORDER BY random() LIMIT ?)",
-        (n,),
+        " WHERE t.id IN (SELECT id FROM tracks WHERE title != '' AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY random() LIMIT ?)",
+        (json.dumps(list(but)), n),
     )
 
 

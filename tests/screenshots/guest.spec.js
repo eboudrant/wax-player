@@ -123,6 +123,17 @@ test('a guest of a jam searches, adds a song and takes it back; names and titles
   await expect(page.locator('#heard')).toHaveText('<b>Hush</b> is added');
 });
 
+test('a guest of a jam with nothing to suggest sees no empty list', async ({ page }) => {
+  const s = await jam(page, { inside: true });
+  s.some = [];
+  await page.goto('/jam');
+  await expect(page.locator('#next .title')).toHaveText(['Static for Two']);
+  await page.waitForTimeout(300);
+  await expect(page.locator('#found')).toBeHidden();
+  await page.locator('#search').fill('hush');
+  await expect(page.locator('#found .title')).toHaveText(['<b>Hush</b>']);
+});
+
 test('a guest of a jam skips only where the host allows it, and the page says why nothing plays', async ({ page }) => {
   const s = await jam(page, { inside: true });
   await page.goto('/jam');

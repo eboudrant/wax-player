@@ -245,6 +245,26 @@ class WhatTheyAreTold(Guests):
             self.found(lea, "x" * 5000)
         self.assertEqual((asked.call_args.args, asked.call_args.kwargs), (("x" * 100, 30), {}))
 
+    def test_the_songs_by_chance_leave_out_what_they_see_already(self):
+        jam.start(self.pl, "Sam")
+        lea = self.lea()
+        with mock.patch.object(guests, "SOME", 1000):
+
+            def offered():
+                self.later(guests.SOME_STAY + 1)
+                return {jam._jam.words.of("song", s["song"]) for s in self.ask("GET", "/jam/some", secret=lea)[1]["songs"]}
+
+            every = {t["id"] for t in database.some_tracks(1000)}
+            queued = {e.track for e in self.pl.queue}
+            self.assertTrue(queued and every - queued)
+            self.assertEqual(offered(), every - queued)
+            self.assertEqual(self.ask("POST", "/jam/add", {"song": self.words()[4]}, lea)[0], 200)
+            self.assertNotIn(self.songs[4], {jam._jam.words.of("song", s["song"]) for s in self.ask("GET", "/jam/some", secret=lea)[1]["songs"]})
+            with mock.patch.object(self.pl, "private_for", return_value=True):
+                self.assertEqual(offered(), every - {self.songs[4]}, "what they are not told is not told by its absence either")
+            with mock.patch.object(database, "some_tracks", return_value=[]):
+                self.assertEqual(offered(), set())
+
     def test_some_songs_by_chance(self):
         jam.start(self.pl, "Sam")
         lea, tom = self.lea(), self.lea("Tom")
