@@ -14,29 +14,27 @@ author it (claude) when we release, I'll validate".
 
 ## The text
 
-One file per release, `server/releases/<version>.md`, with the short number (`26.2.0.md`):
+One file per release, `server/releases/<version>.md`, with the short number (`26.46.0.md`): **one short line for each change**, asked by the owner on 2026-12-31.
 
 ```
-<!-- wax-player 26.2.0 2026-12-20 -->
+<!-- wax-player 26.46.0 2026-12-31 -->
 
-### A title of a few words
-What changes for somebody who listens to music, in one to three sentences.
-<!-- show: Meter sensitivity -->
-<!-- for: streamer -->
+### Episodes in playlists
 
-### Also
-- A smaller thing, in a line.
+### Server log in Settings
+<!-- show: Server log -->
 
-### Getting ready
-What the next releases will bring, when this one prepares it.
+### Bug fixes
 ```
 
-- **Plain words only.** No Markdown, links or long dashes: the app shows the text as it is. An entry has at most 400 characters.
-- **Only what is noticed.** Tests, tools, plans and refactoring stay in `CHANGES/` and in GitHub's list.
+- **A few words for each change**, 60 characters at most, and nothing under it: no explanation, no conditions. The tests refuse more.
+- **Plain words only.** No Markdown, links or long dashes: the app shows the text as it is.
+- **Only what is noticed.** Small corrections together are "Bug fixes". Tests, tools, plans and refactoring stay in `CHANGES/` and in GitHub's list.
 - **`show`** is the Show me button: the name of a setting as "Find a setting" knows it (`INDEX` in `static/js/settings.js`), or a place
   (`#library`, `#stats`, `#settings`, `#now`). It is there once the version is installed.
 - **`for`** says what the entry is about. Where that is not used, the entry moves to "Also": `devices` (more than one), `discogs` (a token),
   `drive` (Google Drive connected), `nas` (the Docker image), `streamer` (a network player). New words go in `USED`, `server/releasenotes.py`.
+- The releases before 26.46 have a text under each title, and lists named "Also" and "Getting ready". They stay as they are.
 
 ## At each release
 

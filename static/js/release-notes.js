@@ -34,7 +34,7 @@ const ReleaseNotes = (() => {
   }
 
   function _html(r) {
-    const item = i => `<div class="notes-item"><h4>${esc(i.title)}</h4><p>${esc(i.text)}</p>
+    const item = i => `<div class="notes-item"><h4>${esc(i.title)}</h4>${i.text ? `<p>${esc(i.text)}</p>` : ''}
       ${i.show && r.installed ? `<button type="button" class="notes-show" data-show="${esc(i.show)}">Show me <i class="bi bi-arrow-right-short"></i></button>` : ''}</div>`;
     return `${r.items.map(item).join('')}
       ${r.also.length ? `<div class="notes-also"><b>Also</b><ul>${r.also.map(a => `<li>${esc(a.text)}</li>`).join('')}</ul></div>` : ''}

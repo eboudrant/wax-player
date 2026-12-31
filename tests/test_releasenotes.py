@@ -87,6 +87,19 @@ class NotesTest(unittest.TestCase):
                        ("Words.", "x" * 500), ("for: drive", "for: nobody")):  # fmt: skip
             self.assertTrue(releasenotes.problems("26.2.0", NOTES.replace(*change)), change)
 
+    def test_one_line_for_each_change(self):
+        def told(entry, version="26.46.0"):
+            return releasenotes.problems(version, f"<!-- wax-player {version} 2026-12-31 -->\n\n### {entry}\n")
+
+        self.assertEqual(told("Episodes in playlists\n<!-- show: Podcasts -->"), [])
+        for entry in ("Episodes in playlists\nThey play among tracks.", "x" * 61, "Also\n- A smaller thing", "New\n\n### Getting ready\nMore."):
+            self.assertIn("one line", " ".join(told(entry)), entry)
+            self.assertIn("one line", " ".join(told(entry, "27.1.0")), entry)
+        self.assertEqual(told("Episodes in playlists\nThey play among tracks.", "26.45.0"), [], "those that are out stay as they are")
+        with mock.patch.object(releasenotes, "USED", {"drive": lambda: False}):
+            r = releasenotes.tailored({"items": [{"title": t, "text": "", "show": "", "for": f} for t, f in (("A", ""), ("B", "drive"))], "also": []})
+        self.assertEqual(([e["title"] for e in r["items"]], [e["text"] for e in r["also"]]), (["A"], ["B"]))
+
 
 class FilesTest(unittest.TestCase):
     def test_every_file_can_go_out(self):
