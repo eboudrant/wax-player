@@ -48,6 +48,7 @@ from server import (
     sleeptimer,
     sonos,
     streammagic,
+    turns,
     userdata,
     waveform,
 )
@@ -66,6 +67,7 @@ ACTIVE_STATES = {"play", "pause", "buffering", "connecting"}  # StreamMagic stat
 REPEAT_MODES = ("off", "all", "one")
 NAMED = 10.0  # seconds after our track paused in which its name in the device's own API says that it is our music
 HALTED = 8.0  # seconds after a stop of ours in which a device that still says "playing" is late, not played again
+NEXT_STAYS = 20.0  # seconds before the end of a song in which nobody's turn changes the next one
 SETTLES = 3.0  # seconds after a Pause or a Play of ours in which the device's two APIs may disagree
 LOOK_AGAIN = (0.0, 0.3, 0.7)  # seconds before each look at a device that refused a command, and no more looks after LOOK_SECONDS
 LOOK_SECONDS = 2.0
@@ -112,6 +114,7 @@ class Entry:
     by: str = profiles.MAIN  # the profile that put it in the queue: its listen and play are theirs (server/profiles.py)
     ear: str = ""  # of an episode: another profile that listens to it, and does not follow its podcast. Nothing of that is kept, for nobody
     kind: str = ""  # of an episode's file, once its publisher was asked (podcastrelay.kind): it is in the address a device was given
+    guest: int = 0  # of somebody who is no profile here (server/turns.py): it plays, and counts in nobody's listening
 
 
 def _whose(e: Entry) -> str:
@@ -382,6 +385,8 @@ class Player:
         self.repeat = "off"
         self.shuffle = False
         self._original: list[int] | None = None
+        self.turns: list[int] | None = None  # who takes turns with their songs, in the order they joined; None: nobody does (server/turns.py)
+        self._modes = ("off", False)  # repeat and shuffle, as they were before that
         self._kept_at = 0.0  # when the queue was last saved before this start
         self._load_queue()
         if poll:  # tests drive _poll() themselves
@@ -436,6 +441,9 @@ class Player:
             e.kind = kinds.get(e.track, "")
             if e.kind and isinstance(ear := ears.get(str(e.entry)), str):
                 e.ear = ear
+        guests = saved.get("guests")
+        for e in self.queue if isinstance(guests, list) else ():
+            e.guest = turns.GONE if e.entry in guests else turns.HOUSE
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
         self.ended = saved.get("ended") is True
         self.repeat = saved.get("repeat") if saved.get("repeat") in REPEAT_MODES else "off"
@@ -454,7 +462,8 @@ class Player:
         with self.lock:
             entries = list(self.queue)
             index, version = self.index, self.version
-            modes = {"repeat": self.repeat, "shuffle": self.shuffle, "original": self._original, "ended": self.ended, "sleep": self.sleep.saved()}
+            repeat, shuffle = (self.repeat, self.shuffle) if self.turns is None else self._modes  # after a start nobody takes turns any more
+            modes = {"repeat": repeat, "shuffle": shuffle, "original": self._original, "ended": self.ended, "sleep": self.sleep.saved()}
         paths = {**moved.going, **database.track_paths([e.track for e in entries])}
         paths.update({e.track: f"{EPISODE}{e.track}{EXTENSIONS[e.kind or UNKNOWN]}" for e in entries if podcasts.is_one(e.track)})
         kept = [e for e in entries if e.track in paths]
@@ -467,6 +476,7 @@ class Player:
             "entries": [e.entry for e in kept],
             "by": [e.by for e in kept],
             **({"ears": ears} if (ears := {str(e.entry): e.ear for e in kept if e.ear}) else {}),
+            **({"guests": guests} if (guests := [e.entry for e in kept if e.guest]) else {}),
             **modes,
         }
         tmp = self.queue_file.with_suffix(".tmp")
@@ -602,7 +612,9 @@ class Player:
             "original": self._original,
             "ended": self.ended,
             "sleep": self.sleep.saved(),
+            "turns": (self.turns, self._modes),
         }
+        self.turns = None
         self._close_listen("stopped")  # Play resumes from it
         self._leads_to, self._asking = 0.0, None
         self.listen_entry = None
@@ -627,6 +639,7 @@ class Player:
         self.queue, self.index, self.history_cursor = moved["queue"], moved["index"], moved["cursor"]
         self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
         self.ended = moved.get("ended", False)
+        self.turns, self._modes = moved.get("turns", (None, ("off", False)))
         if moved.get("sleep"):
             self.sleep.restore(moved["sleep"])
         self._slept = self._ready = None
@@ -846,13 +859,19 @@ class Player:
                 return self.state()  # other music was chosen while the device woke up
             if any(map(podcasts.is_one, track_ids)) and not podcasts.ready():
                 raise UpnpError("podcasts are turned off")  # while the device woke up
-            self.queue = _entries(track_ids)
+            guests = [e for e in self.queue[self.index + 1 :] if e.guest] if self.turns is not None else []  # theirs stay
+            if self.turns is not None and shuffle:  # in any order, but the turns go on
+                start = random.randrange(len(track_ids)) if start is None else max(0, min(start, len(track_ids) - 1))
+                rest = track_ids[:start] + track_ids[start + 1 :]
+                random.shuffle(rest)
+                track_ids, start, shuffle = [track_ids[start], *rest], 0, False
+            self.queue = _entries(track_ids) + guests
             self.version += 1
             self.history_cursor = None
             self.shuffle = self.shuffle or shuffle
             if start is None:
                 start = random.randrange(len(self.queue)) if shuffle else 0
-            start = max(0, min(start, len(self.queue) - 1))
+            start = max(0, min(start, len(track_ids) - 1))
             if self.shuffle:  # the track asked for first, the others after it in a random order
                 self._original = [e.entry for e in self.queue]
                 first = self.queue.pop(start)
@@ -918,6 +937,7 @@ class Player:
         self._leads_to = 0.0
         self._spot_kept = self._spot_since = time.time()
         self._led = 0
+        self._in_turn()
 
     def _begins_at(self, pos: int) -> float:
         """Where an episode begins for whoever it plays for. Music: at its start."""
@@ -945,6 +965,7 @@ class Player:
         self.listen_entry = None
         self._started += 1  # a poll still in flight describes what was before
         self.was_playing, self.error, self.ended = False, "", False
+        self._in_turn()
         self._halt()
         self._wake.set()
 
@@ -1180,6 +1201,8 @@ class Player:
         if mode not in REPEAT_MODES:
             raise ValueError(f"repeat must be one of {', '.join(REPEAT_MODES)}")
         with self.lock:
+            if self.turns is not None:
+                raise UpnpError("everybody takes turns now: repeat is off")
             self.repeat = mode
             return self._edited()  # the next track may change (the first again, the same one)
 
@@ -1189,6 +1212,8 @@ class Player:
         with self.lock:
             if on == self.shuffle:
                 return self.state()
+            if self.turns is not None:
+                raise UpnpError("everybody takes turns now: shuffle is off")
             current = self.queue[self.index].entry if 0 <= self.index < len(self.queue) else None
             if on:
                 self._original = [e.entry for e in self.queue]
@@ -1206,7 +1231,89 @@ class Player:
 
     # ── queue editing ─────────────────────────────────────
 
+    # ── taking turns (server/turns.py) ────────────────────
+
+    def begin_turns(self) -> None:
+        """From now on the songs that wait play in turns. Repeat and shuffle rest meanwhile; the order that is there stays the house's own."""
+        with self.lock:
+            if self.turns is None:
+                self.turns, self._modes = [turns.HOUSE], (self.repeat, self.shuffle)
+                self.repeat, self.shuffle, self._original = "off", False, None
+                self._edited()
+
+    def end_turns(self) -> None:
+        """Nobody takes turns any more. What waits stays as it stands, and nobody knows whose it was."""
+        with self.lock:
+            if self.turns is None:
+                return
+            for e in self.queue:
+                e.guest = turns.GONE if e.guest else turns.HOUSE
+            self.turns, (self.repeat, self.shuffle) = None, self._modes
+            self._edited()
+
+    def joins(self, guest: int) -> None:
+        with self.lock:
+            if self.turns is not None and guest not in self.turns:
+                self.turns.append(guest)
+
+    def leaves(self, guest: int) -> None:
+        """Their songs that wait go. The one that plays plays to its end."""
+        with self.lock:
+            if self.turns is None or guest not in self.turns or guest == turns.HOUSE:
+                return
+            self.turns.remove(guest)
+            here = self.index + 1
+            self.queue[here:] = [e for e in self.queue[here:] if e.guest != guest]
+            for e in self.queue:
+                e.guest = turns.GONE if e.guest == guest else e.guest
+            self._edited()
+
+    def guest_adds(self, track_id: int, guest: int, most: int) -> int | None:
+        """The entry of a song that somebody added, None when `most` of theirs wait already. It starts no music."""
+        with self.lock:
+            if self.turns is None or guest not in self.turns or guest == turns.HOUSE:
+                raise UpnpError("they take no turns here")
+            if sum(e.guest == guest for e in self.queue[self.index + 1 :]) >= most:
+                return None
+            e = Entry(_new_entry_id(), int(track_id), profiles.current(), guest=guest)
+            self.queue.append(e)
+            self._edited()
+            return e.entry
+
+    def guest_takes_back(self, entry: int, guest: int) -> bool:
+        """Only their own song, and only while it waits."""
+        with self.lock:
+            at = next((i for i, e in enumerate(self.queue) if e.entry == entry and e.guest == guest), -1)
+            if self.turns is None or guest <= turns.HOUSE or at <= self.index:
+                return False
+            del self.queue[at]
+            self._edited()
+            return True
+
+    def _in_turn(self) -> None:
+        """(lock held) The songs that wait, put in the order of the turns. Near the end of a song the next one stays: the device has it already."""
+        if self.turns is None:
+            return
+        here = self.index + 1
+        rest, before = self.queue[here:], self.queue[self.index].guest if 0 <= self.index < len(self.queue) else turns.GONE
+        stays = []
+        if self.next_queued is not None and self.duration and self.duration - self.position < NEXT_STAYS:
+            stays = [e for e in rest if e.entry == self.next_queued]
+        if stays:
+            rest, before = [e for e in rest if e is not stays[0]], stays[0].guest
+        self.queue[here:] = stays + turns.order(rest, lambda e: e.guest, self.turns, before)
+
+    def _own_step(self, at: int, to: int) -> int:
+        """(lock held) Where a song of the house goes, moved from `at` to `to` while people take turns: only its place among the house's own counts."""
+        own = [i for i, e in enumerate(self.queue) if i > self.index and not e.guest]
+        if at not in own:
+            raise UpnpError("a guest added this song: its turn decides the place")
+        passed = max(1, sum(min(at, to) <= i <= max(at, to) for i in own) - 1) if to != at else 0
+        k = own.index(at) + (passed if to > at else -passed)
+        return own[max(0, min(len(own) - 1, k))]
+
     def _edited(self) -> dict:
+        self._in_turn()
         self.version += 1
         if self.transport in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING") and not self.external:
             try:
@@ -1278,6 +1385,8 @@ class Player:
                     raise UpnpError("this track is playing")
                 first, last = (self.index + 1, n - 1) if at > self.index else (0, self.index - 1)
                 pos, to = at, max(first, min(last, at + to - pos))
+            if self.turns is not None and self.index < pos < n:
+                to = self._own_step(pos, to)
             if not (0 <= pos < n and 0 <= to < n):
                 raise UpnpError("no such queue entry")
             current = self.queue[self.index].entry if 0 <= self.index < n else None
@@ -1301,6 +1410,10 @@ class Player:
                 at = next((i for i, e in enumerate(self.queue) if e.entry == wanted), None)
                 if at is None:
                     raise UpnpError("this track is no longer in the queue")
+                if self.turns is not None and at > self.index + 1:  # what others added is not passed over: it waits behind this one
+                    over = [e for e in self.queue[self.index + 1 : at] if e.guest and e.guest != self.queue[at].guest]
+                    self.queue[self.index + 1 : at + 1] = [*(e for e in self.queue[self.index + 1 : at] if e not in over), self.queue[at], *over]
+                    at -= len(over)
                 if not held:
                     return self._play_on(at)
                 self._stand_ready(at)
@@ -1322,6 +1435,7 @@ class Player:
             left = self._hand_over(stop=not self._slept)  # a device that sleeps is left alone
             if music:  # it waits where the episode was
                 self.queue, self.repeat, self.shuffle, self._original = music, left["repeat"], left["shuffle"], left["original"]
+                self.turns, self._modes = left["turns"]
                 self._stand_ready(min(before, len(music) - 1), 0.0)
 
     def clear_upcoming(self) -> dict:
@@ -2475,8 +2589,8 @@ class Player:
             return
         by = profiles.chosen(entry.by)  # a profile removed since: the first one
         episode = podcasts.is_one(entry.track)
-        if _incognito(by) or self._quiet_entry == self.listen_entry:
-            # incognito: the track playing then is never recorded, even if incognito is turned off before its end
+        if _incognito(by) or entry.guest or self._quiet_entry == self.listen_entry:
+            # a guest's song is nobody's listening. Incognito: the track playing then is never recorded, even if incognito is turned off before its end
             self._quiet_entry = self.listen_entry
             return
         if episode:
