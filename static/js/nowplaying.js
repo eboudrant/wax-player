@@ -27,7 +27,7 @@ const NowPlaying = (() => {
   let lastFrame = 0;
   let raf = 0;
   let wakeLock = null;
-  let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged
+  let seekDrag = null;         // { pointerId, pos } while the seek bar is dragged; `dot`: pressed, not moved yet, on a bookmark (bookmarks.js)
   let wanted = localStorage.getItem(STAGE_KEY) === 'meters' ? 'meters' : 'cover';
   let stage = wanted;          // what it shows now: an episode without meters, its cover
   let episodeHas = null;       // { id, stage, small, button }: the meters of the episode that plays (np-layout.js); null: not one
@@ -415,7 +415,7 @@ const NowPlaying = (() => {
 
   function _showPosition(pos) {
     const dur = _duration();
-    if (seekDrag) pos = seekDrag.pos;
+    if (seekDrag && !seekDrag.dot) pos = seekDrag.pos;
     const pct = dur ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
     $('npf-fill').style.width = `${pct}%`;
     $('npf-thumb').style.left = `${pct}%`;
@@ -431,6 +431,8 @@ const NowPlaying = (() => {
     if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur, 'full');  // the waveform, when the track has one
   }
 
+  const DRAGS = 6;  // px: a finger that moved less has tapped
+
   function _initSeek() {
     const seek = $('npf-seek');
     attachSeekTip(seek, () => playerState?.track?.duration || 0);
@@ -438,24 +440,31 @@ const NowPlaying = (() => {
       const r = seek.getBoundingClientRect();
       return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (playerState?.track?.duration || 0);
     };
+    const xOf = e => e.clientX - seek.getBoundingClientRect().left;
     seek.addEventListener('pointerdown', e => {
       if (!playerState?.track?.duration || e.button > 0) return;
       e.preventDefault();
       seek.setPointerCapture(e.pointerId);
       seek.classList.add('dragging');
-      seekDrag = { pointerId: e.pointerId, pos: posAt(e), track: playerState.track.id };
-      _showPosition(seekDrag.pos);
+      const dot = Bookmarks.press(xOf(e), seek.clientWidth, e.pointerType);
+      seekDrag = { pointerId: e.pointerId, pos: posAt(e), track: playerState.track.id, from: e.clientX, still: true, dot };
+      if (!dot) _showPosition(seekDrag.pos);
     });
     seek.addEventListener('pointermove', e => {
-      if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
-      seekDrag.pos = posAt(e);
+      if (!seekDrag) return e.pointerType === 'touch' ? undefined : Bookmarks.hover(xOf(e), seek.clientWidth);
+      if (e.pointerId !== seekDrag.pointerId) return;
+      if (seekDrag.still && Math.abs(e.clientX - seekDrag.from) >= DRAGS) seekDrag.still = seekDrag.dot = false;
+      if (seekDrag.dot) return;
+      seekDrag.pos = (seekDrag.still ? null : Bookmarks.drag(xOf(e), seek.clientWidth)) ?? posAt(e);  // a drag snaps to a bookmark
       _showPosition(seekDrag.pos);
     });
+    seek.addEventListener('pointerleave', () => { if (!seekDrag) Bookmarks.hover(null); });
     const end = (e, commit) => {
       if (!seekDrag || e.pointerId !== seekDrag.pointerId) return;
       const { pos, track } = seekDrag;
       seekDrag = null;
       seek.classList.remove('dragging');
+      if (Bookmarks.lift(commit)) commit = false;  // it was for a bookmark: the music stays where it is
       if (commit && playerState?.track?.id === track) _seekCommand(pos);  // not in the next one, which began meanwhile
       _kick();
     };
@@ -463,7 +472,8 @@ const NowPlaying = (() => {
     seek.addEventListener('pointercancel', e => end(e, false));
     seek.addEventListener('keydown', e => {
       const dur = playerState?.track?.duration;
-      const step = { ArrowLeft: -10, ArrowRight: 10 }[e.key];
+      const step = { ArrowLeft: -10, ArrowRight: 10 }[e.key], mark = { PageDown: -1, PageUp: 1 }[e.key];
+      if (dur && mark && Bookmarks.next(mark)) return e.preventDefault();
       if (!dur || !step) return;
       e.preventDefault();
       _seekCommand(Math.min(dur - 1, Math.max(0, _expected() + step)));
