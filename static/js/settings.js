@@ -465,7 +465,7 @@ async function saveMaxVolume(input) {
 
 /** Settings > Experimental: what is tried out, each off until it is turned on here. `path`: GET and POST /api/settings/<path>. */
 const EXPERIMENTS = [
-  { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. Follow a podcast by its link and pick up where you stopped. The server downloads each new episode once before anybody plays it, for its waveform and VU meters. Its publisher counts that as a download.', done: s => Podcasts.chosen(s.on && !s.off) },
+  { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. The server downloads new episodes once before anybody plays them, for their waveform. The publisher counts that as a download.', done: s => Podcasts.chosen(s.on && !s.off) },
   { path: 'small_stream', box: 'settings-small-stream', name: 'Compressed music away from home', says: 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.' },
 ];
 const _experimentsOn = {};
