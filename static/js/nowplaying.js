@@ -519,6 +519,8 @@ const NowPlaying = (() => {
   function _showStage(t) {
     const same = episodeHas && t && episodeHas.id === t.id;
     let has = isEpisode(t) ? { id: t.id, ...NpLayout.episode(t, wanted, same && episodeHas.button !== 'none') } : null;
+    // the notes are open in the cover's place: the big meters come once they are closed, or with the button
+    if (same && has?.stage === 'meters' && stage === 'cover' && side === 'details') has = { ...has, stage: 'cover', small: 'none' };
     waits = !!same && !!(pressed.size || seekDrag) && has.button !== episodeHas.button;
     if (waits) has = episodeHas;
     if (has?.small !== episodeHas?.small || has?.button !== episodeHas?.button) _fitSoon();
@@ -760,6 +762,7 @@ const NowPlaying = (() => {
     _showSide();
     const to = side === 'details' ? $('npf-details') : $('npf-cover');
     if (focus && !to.inert) to.focus({ preventScroll: true });  // Tab goes on from there, Escape comes back
+    if (episodeHas && wanted === 'meters' && side === 'cover') setTimeout(() => update(playerState), FLIP_MS);  // they waited for that
   }
 
   /** The top bar's info button: the details or the cover again; from the big meters, the cover's place with the details. */
@@ -897,7 +900,7 @@ const NowPlaying = (() => {
     if (episodeHas && episodeHas.button !== 'there') return;
     stage = wanted = stage === 'meters' ? 'cover' : 'meters';
     localStorage.setItem(STAGE_KEY, wanted);
-    if (episodeHas) episodeHas = { ...episodeHas, stage };
+    if (episodeHas) episodeHas = { ...episodeHas, stage, small: 'there' };
     _placeMeters();
     _kick();
   }
@@ -940,6 +943,8 @@ const NowPlaying = (() => {
     el.hidden = false;
     el.inert = false;
     document.body.classList.add('np-full-open');
+    episodeHas = null;  // nobody has looked: no place to keep but for what is to come
+    waits = false;
     _placeMeters();
     FullScreen.sync();
     update(playerState);
@@ -1007,13 +1012,13 @@ const NowPlaying = (() => {
 
   function init() {
     _initSeek();
-    document.addEventListener('pointerdown', e => { pressed.add(e.pointerId); }, true);
-    for (const up of ['pointerup', 'pointercancel']) {
-      document.addEventListener(up, e => {
-        pressed.delete(e.pointerId);
-        if (waits) setTimeout(() => update(playerState), 0);  // what it does comes first
-      }, true);
-    }
+    const up = () => { if (waits) setTimeout(() => update(playerState), 0); };  // what it does comes first
+    document.addEventListener('pointerdown', e => {
+      if (e.isPrimary) pressed.clear();  // the first one: what is still in there has let go unseen
+      pressed.add(e.pointerId);
+    }, true);
+    for (const ends of ['pointerup', 'pointercancel']) document.addEventListener(ends, e => { pressed.delete(e.pointerId); up(); }, true);
+    window.addEventListener('blur', () => { pressed.clear(); up(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { _keepAwake(); _kick(); } });
     // Escape: a dialog or the drawer closes first (their own handlers), then this screen
     document.addEventListener('keydown', e => {

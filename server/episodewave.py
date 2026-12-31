@@ -26,6 +26,7 @@ import logging
 import math
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import tempfile
@@ -49,6 +50,7 @@ LOOKS = 16_000_000  # bytes between two looks at the disk
 SLICE = 0.5  # seconds of sound that ffmpeg measures at once
 MOST_SECONDS = 900.0  # for ffmpeg, each time
 LINES = 400  # bytes of ffmpeg's words for a frame of the levels, about twice what they are
+ENDED = (255, -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL)  # how ffmpeg ends when somebody else ends it: the system at a stop, or for want of memory
 SEEN = 5.0  # seconds that a page's look is good for
 FORMATS = {"audio/mpeg": "mp3", "audio/aac": "aac", "audio/mp4": "mov", "audio/flac": "flac", "audio/wav": "wav", "audio/aiff": "aiff"}
 CODECS = "mp3float,mp3,aac,alac,flac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s8,pcm_s16be,pcm_s24be,pcm_s32be"
@@ -263,7 +265,8 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
         points, seconds, _, fits = _row(job.number, key)
         if not (points and fits):
             seconds, points = _measure(job, Path(name), kind)
-            _keep(key, seconds, points, AGAIN, plays.size)  # with the levels to come: a server that ends now does not fetch it at each start
+            with database.lock():  # as in `_make`. The levels are to come: a server that ends now does not fetch it at each start
+                _keep(key, seconds, points, SOON if job.stopped else AGAIN, plays.size)
             log.info("an episode has its waveform")
         if seconds > episodelevels.LONGEST:
             return
@@ -361,7 +364,8 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool]) -> b
         )
     with contextlib.suppress(OSError, AttributeError):
         os.setpriority(os.PRIO_PROCESS, p.pid, 19)
-    late = threading.Timer(MOST_SECONDS, p.kill)
+    long = threading.Event()
+    late = threading.Timer(MOST_SECONDS, lambda: (long.set(), p.kill()))
     late.daemon = True
     late.start()
     well = False
@@ -377,6 +381,8 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool]) -> b
             job.process = None
     if job.stopped:
         raise _No("stopped", SOON)
+    if well and code in ENDED and not long.is_set():  # it says nothing about the file. Only a day later, should a file do it after all
+        raise _No("ffmpeg was told to end")
     return well and code == 0
 
 
@@ -473,13 +479,21 @@ def _sooner(key: str) -> None:
 
 
 def clean() -> None:
-    """At the start: files that a stop has left. And the outlines of a version that knew no levels: these are fetched when they play again."""
-    if not episodelevels.folder().is_dir():
-        with database.lock():
-            c = database.conn()
-            c.execute("UPDATE podcast_outlines SET due = 0 WHERE points IS NOT NULL")
-            c.commit()
-    episodelevels.clean()
+    """At the start: files that a stop has left. And the outlines of a version that knew no levels: these are fetched when they play again.
+    Whatever goes wrong, the server starts: a full disk must not stop the music for this."""
+    try:
+        if not episodelevels.folder().is_dir():
+            with database.lock():
+                c = database.conn()
+                try:
+                    c.execute("UPDATE podcast_outlines SET due = 0 WHERE points IS NOT NULL")
+                    c.commit()
+                except sqlite3.Error:
+                    c.rollback()
+                    raise
+        episodelevels.clean()  # makes the folder last: until it is there, the next start does this again
+    except (OSError, sqlite3.Error) as e:
+        log.warning("the levels of episodes could not be looked after: %s", e.__class__.__name__)
     for f in folder().glob("*") if folder().is_dir() else ():
         with contextlib.suppress(OSError):
             f.unlink()

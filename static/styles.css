@@ -1610,7 +1610,8 @@ body.np-full-open #now-playing { visibility: hidden; }
   font-size: calc(clamp(1.5rem, 3.4cqw, 3.2rem) * var(--wx-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* the big meters view has no cover to turn over: the title there takes two lines, as long as the column holds them */
-.np-full.stage-meters .npf-title, body.plays-episode .npf-title:not(.one-line, .sliding) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+body:not(.plays-episode) .np-full.stage-meters .npf-title, body.plays-episode .npf-title:not(.one-line, .sliding) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sliding) { -webkit-line-clamp: 3; }  /* the narrow column beside the big meters */
 .npf-artist { color: rgb(var(--wx-on-surface-v)); font-size: calc(clamp(1.05rem, 1.8cqw, 1.5rem) * var(--wx-scale)); margin-top: 0.3em; --wx-link-above: 8px; --wx-link-below: 8px; }
 .npf-album {
   display: block; max-width: 100%; margin-top: 0.6em; text-align: left; color: rgb(var(--wx-npf-album)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

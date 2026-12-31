@@ -681,6 +681,48 @@ class Outlines(test_podcastrelay.Publisher):
             c.commit()
         self.assertEqual(database.query("SELECT * FROM podcast_outlines"), [])
 
+    def test_the_server_starts_whatever_goes_wrong(self):
+        self.wants()
+        shutil.rmtree(episodelevels.folder())
+        with mock.patch.object(Path, "mkdir", side_effect=OSError(28, "no space")), self.assertLogs("wax-player", "WARNING"):
+            episodewave.clean()
+        episodelevels.folder().write_bytes(b"a file in its place")
+        with self.assertLogs("wax-player", "WARNING"):
+            episodewave.clean()
+        episodelevels.folder().unlink()
+        with mock.patch.object(database, "conn", side_effect=sqlite3.OperationalError("full")), self.assertLogs("wax-player", "WARNING"):
+            episodewave.clean()
+        self.assertFalse(episodelevels.folder().exists(), "the next start looks at the outlines again")
+        episodewave.clean()
+        self.assertTrue(episodelevels.folder().is_dir())
+        self.assertLess(self.due(), 0)
+
+    def test_ffmpeg_ended_by_the_system_says_nothing_of_the_file(self):
+        for ends, says in (("exit 255", None), ("kill -TERM $$", None), ("kill -KILL $$", None), ("exit 1", False), ("kill -SEGV $$", False)):
+            with self.subTest(ends), mock.patch.object(episodewave, "_levels_command", return_value=["/bin/sh", "-c", ends]):
+                self.again()
+                self.assertIsNotNone(self.wants(), "the outline stays")
+                known = episodelevels.known(episodewave._key(self.number), len(self.sound))
+                self.assertIs(known, says, "kept as one that has none only when the file is to blame")
+                self.assertAlmostEqual(self.due(), episodewave.AGAIN, delta=60)
+
+    def test_a_stop_just_before_the_outline_is_written(self):
+        real = episodewave._measure
+        seen = []
+
+        def measure(*a):
+            got = real(*a)
+            episodewave.stop()
+            return got
+
+        def levels(job, *_):  # the server is gone before it gets here
+            seen.append(self.due())
+            raise episodewave._No("stopped", episodewave.SOON)
+
+        with mock.patch.object(episodewave, "_measure", measure), mock.patch.object(episodewave, "_levels", levels):
+            self.assertIsNotNone(self.wants())
+        self.assertAlmostEqual(seen[0], episodewave.SOON, delta=60)
+
     def test_what_a_stop_has_left(self):
         episodewave.clean()
         episodewave.folder().mkdir()

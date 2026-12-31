@@ -5,7 +5,8 @@ Prompts summary: "no vu meter on podcast?". Now Playing showed the cover only wh
 
 ## Design
 - The levels come from the file that the server fetches for the waveform anyway: no other download. The waveform is kept first, then ffmpeg reads the file once more, 20 levels a second for each channel.
-- Until they are there their place is kept free, and nothing moves when they come. Big meters, if chosen, then take the cover's place. Never while a finger or the mouse is down.
+- Until they are there their place is kept free, and nothing moves when they come. Big meters, if chosen, then take the cover's place. Never while a finger or the mouse is down, nor while the episode's notes are open in its place.
+- Beside the big meters the title of an episode has three lines, as its end tells one from another; a longer one has one line and slides.
 - An episode that has a waveform but no levels is fetched once more at its next play at home, under the same rules.
 - No levels for an episode of more than six hours. What the file itself is to blame for is not tried again.
 - From outside only for who follows the podcast, as the waveform.

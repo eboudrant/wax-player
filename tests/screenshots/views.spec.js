@@ -7782,6 +7782,8 @@ test.describe('podcasts', () => {
       page.on('request', r => { if (/\/1\d{11}\/meters$/.test(r.url())) asked.push(r.url()); });  // an episode's number
       const news = () => page.evaluate(() => playerCommand('jump', { seconds: 30 }));
       await openOne(page);
+      const { metersJson } = require('../../demo/fake-data.js');
+      await page.route(/\/1\d{11}\/meters$/, r => r.fulfill({ json: metersJson(9060, 3) }));  // as long as the episode
       await page.locator('.pod-line').nth(1).click();
       await expect(page.locator('body')).toHaveClass(/plays-episode/);
       await page.evaluate(() => openNowPlaying());
@@ -7813,6 +7815,12 @@ test.describe('podcasts', () => {
       }
       await expect(page.locator('#np-full')).toHaveClass(/stage-meters/);
       await expect(page.locator('#npf-cover')).toBeHidden();
+      await expect.poll(() => page.evaluate(() => Number(document.querySelector('#np-full .npf-meter').dataset.travel))).toBeGreaterThan(0.2);  // the needles are up
+      const title = page.locator('#npf-title');  // three lines beside the big meters, the whole of it; a longer one has one line, and slides
+      const lines = () => title.evaluate(e => Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight)));
+      await expect(title).not.toHaveClass(/one-line/);
+      expect(await lines()).toBe(3);
+      expect(await title.evaluate(e => e.scrollHeight <= e.clientHeight + 4)).toBe(true);
       expect(asked.length).toBe(1);
 
       await page.evaluate(() => { window.levels = 'never'; });  // the next one has none
@@ -7829,6 +7837,63 @@ test.describe('podcasts', () => {
       expect((await places()).at(-1)[3]).toBe(0);
     });
   }
+
+  test('the meters of an episode wait while its notes are read, and for no finger that is gone', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await page.addInitScript(() => {
+      localStorage.setItem('wp.npStage', 'meters');
+      window.levels = 'coming';
+      const json = Response.prototype.json;
+      Response.prototype.json = async function () {
+        const o = await json.call(this);
+        if (o?.track?.kind === 'episode') Object.assign(o.track, { meters: window.levels === 'there', meters_coming: window.levels === 'coming' });
+        return o;
+      };
+    });
+    const says = async levels => {
+      await page.evaluate(l => { window.levels = l; }, levels);
+      await page.evaluate(() => playerCommand('jump', { seconds: 30 }));
+    };
+    const full = page.locator('#np-full');
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => openNowPlaying());
+    await expect(full).toHaveClass(/meters-kept/);
+    await page.locator('#npf-cover').click();
+    await expect(page.locator('#npf-art')).toHaveClass(/show-details/);
+    await says('there');
+    await expect(page.locator('#npf-stage-btn')).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(page.locator('#npf-details')).toBeVisible();  // still being read
+    await expect(full).not.toHaveClass(/stage-meters/);
+    await page.keyboard.press('Escape');
+    await expect(full).toHaveClass(/stage-meters/);
+    expect(await page.evaluate(() => localStorage.getItem('wp.npStage'))).toBe('meters');
+
+    // a finger whose end nobody saw, then another one
+    await says('coming');
+    await expect(full).toHaveClass(/meters-kept/);
+    await page.evaluate(() => {
+      const touch = (type, pointerId) => document.body.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', isPrimary: true, bubbles: true }));
+      touch('pointerdown', 77);
+      touch('pointerdown', 78);
+      touch('pointerup', 78);
+    });
+    await says('there');
+    await expect(full).toHaveClass(/stage-meters/);
+
+    // they do not come after all: the place stays while it is looked at, and is gone when the screen opens again
+    await says('coming');
+    await expect(full).toHaveClass(/meters-kept/);
+    await says('never');
+    await page.waitForTimeout(300);
+    await expect(full).toHaveClass(/meters-kept/);
+    await page.evaluate(() => closeNowPlaying());
+    await expect(full).toBeHidden();
+    await page.evaluate(() => openNowPlaying());
+    await expect(full).toHaveClass(/meters-none/);
+  });
 
   test('titles without what they all begin with, the whole one on its details', async ({ page }) => {
     await openOne(page, 3);
