@@ -4,16 +4,19 @@ import base64
 import http.server
 import json
 import math
+import os
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from server import config, database, meters, renderers, scanner
+from server import config, database, meters, renderers, scanner, waveform
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -43,6 +46,88 @@ class ParseTest(unittest.TestCase):
         )
         self.assertEqual(list(meters.parse(text)), [160, 0, 236, 0, 200, 200, 228, 228], "one channel only: both sides")
         self.assertEqual(meters.parse(""), b"")
+
+
+class BehindTest(unittest.TestCase):
+    """The levels are read behind everything else: they are asked for with each track that plays."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        patch = unittest.mock.patch.object(config, "DATA_DIR", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _song(self, name: str) -> Path:
+        song = self.root / name
+        song.write_bytes(name.encode())
+        return song
+
+    @unittest.skipUnless(shutil.which("nice") and shutil.which("ps"), "a system without nice, or without ps to look")
+    def test_ffmpeg_has_a_low_priority(self):
+        said = self.root / "said"
+        ffmpeg = self.root / "ffmpeg"
+        ffmpeg.write_text(f'#!/bin/sh\nps -o nice= -p $$ > "{said}"\necho "frame:0"\necho "lavfi.astats.1.RMS_level=-12.0"\n')
+        ffmpeg.chmod(0o755)
+        with unittest.mock.patch.object(config, "FFMPEG", str(ffmpeg)):
+            data = meters.compute(self._song("a.flac"), 4.0)
+        self.assertIsNotNone(data)
+        self.assertEqual(int(said.read_text()), min(19, os.nice(0) + 10))
+
+    def test_without_nice_they_are_read_all_the_same(self):
+        with unittest.mock.patch("shutil.which", return_value=None):
+            self.assertEqual(meters._behind(), [])
+
+    def test_one_at_a_time_so_an_outline_finds_a_place(self):
+        go, at_work, most = threading.Event(), [], []
+        self.addCleanup(go.set)
+
+        def slow(path, duration):
+            at_work.append(path)
+            most.append(len(at_work))
+            go.wait(5)
+            at_work.remove(path)
+            return {"levels": ""}
+
+        with unittest.mock.patch.object(meters, "compute", slow), unittest.mock.patch.object(waveform, "compute", lambda path, duration: {"points": [1]}):
+            readers = [threading.Thread(target=meters.get, args=(self._song(f"{n}.flac"), 4.0), daemon=True) for n in range(3)]
+            for r in readers:
+                r.start()
+            until = time.monotonic() + 5
+            while not at_work and time.monotonic() < until:
+                time.sleep(0.01)
+            outline = []
+            looking = threading.Thread(target=lambda: outline.append(waveform.get(self._song("seen.flac"), 4.0)), daemon=True)
+            looking.start()
+            looking.join(3)
+            self.assertEqual(outline, [{"points": [1]}], "it does not wait for the levels")
+            go.set()
+            for r in readers:
+                r.join(5)
+        self.assertEqual(most, [1, 1, 1])
+
+    def test_home_does_not_wait_for_a_reading_from_outside(self):
+        go, begun = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+
+        def compute(path, duration):
+            if path.name == "away.flac":
+                begun.set()
+                go.wait(5)
+            return {"levels": path.name}
+
+        with unittest.mock.patch.object(meters, "compute", compute):
+            away = threading.Thread(target=meters.get, args=(self._song("away.flac"), 4.0, True), daemon=True)
+            away.start()
+            self.assertTrue(begun.wait(5))
+            had = []
+            home = threading.Thread(target=lambda: had.append(meters.get(self._song("home.flac"), 4.0)), daemon=True)
+            home.start()
+            home.join(3)
+            self.assertEqual(had, [{"levels": "home.flac"}])
+            go.set()
+            away.join(5)
 
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
