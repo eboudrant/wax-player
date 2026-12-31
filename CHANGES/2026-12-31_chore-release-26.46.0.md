@@ -7,7 +7,7 @@ Bookmarks as dots, 10 seconds that add up, the way from a track to its album, co
 ## Design
 - 26.46.0: something new is in it, so the second number goes up. Released in the new year (UTC) it is 27.1.0.
 - Kind: normal, additions only.
-- **Stored data:** no new table, no new column and no new setting. Going back to 26.45.0 needs nothing. Compressed music stays on where it is on, and off elsewhere.
+- **Stored data:** no new table and no new column. New is the folder `data/log` (7 days, in no backup): it stays behind when somebody goes back, harmless. Going back to 26.45.0 needs nothing. Compressed music stays on where it is on, and off elsewhere.
 - The jam is there with its switch off, on a new server, an updated one and after an older backup.
 - The release notes have one line of 60 characters at most for each change, from this version on. An entry is a title without a text: the versions that are out show it as well.
 - The Base stays base-2026.1: nothing of the image or the launcher changed.
