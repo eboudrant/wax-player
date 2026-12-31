@@ -8,14 +8,15 @@ Prompts summary: episodes of podcasts are to go into the queue and into playlist
 
 ## Design
 - Music stays as it is. A queue without an episode takes the same way through the code as before.
-- An episode's publisher is asked only when the episode's turn has come, in a thread, with no lock held. What is pressed meanwhile is the later word.
+- An episode's publisher is asked only when the episode's turn has come, in a thread, with no lock held. The episode is the current one from the moment it was chosen, as a track is that the device still loads, and what played before it stops: so Pause, Stop, Next, a seek, sleep and another device are about it, also before the publisher has answered.
 - An episode that cannot be had is passed over, and that is said. After five in a row only music is looked for.
 - An episode begins where its listener left it. Repeat begins again only when there is music in the queue, and one episode is never repeated by itself.
 - Whoever presses Play and does not follow the podcast hears the episode, and nothing is kept of that, for nobody. The entry says so (`ear`), and it is saved with the queue.
 - How far somebody is in an episode is shown in the queue only to them.
 
 ## Changes
-- `Player._start_at`, `_ask`, `_not_had`, `_to_be_had`, `_after`; `_over_again` and `_first_there` know a mixed queue.
+- `Player._play_at` asks first (`_ask_first`, `_ask`, `_answered`, `_not_had`, `_unasked`); `_to_be_had`, `_after`; `_over_again` and `_first_there` know a mixed queue.
+- Somebody who follows the podcast and takes an episode over from somebody who does not goes on at their own place.
 - `podcasts.as_tracks`, `there`, `followed`, `places`: many episodes at once, not one question each.
 
 ## Verification

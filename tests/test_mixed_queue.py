@@ -217,7 +217,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.poll("PLAYING", 20, 200)
         self.pl.next()
         self.until(lambda: slow.asked)
-        self.assertEqual(self.now(), 1, "the music plays on meanwhile")
+        self.assertEqual((self.now(), self.pl.state()["playing"]), ("E", True), "what was chosen is what is shown")
         self.pl.next()
         slow.go.set()
         time.sleep(0.2)
@@ -264,3 +264,229 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.pl.state()
         self.assertEqual(self.pl.queue_view()["items"][0]["id"], 1)
         self.assertLess(len(statements), 300, "read in parts, not one by one")
+
+    # ── chosen, and its publisher has not answered yet ──
+
+    def chosen(self, *tracks, pos=1, at=60):
+        """An episode is tapped while the first track plays. The publisher takes its time."""
+        slow = self.slow()
+        self.queue(*(tracks or (1, "E", 2)))
+        self.poll("PLAYING", at, 200)
+        self.pl.jump(pos)
+        self.until(lambda: slow.asked)
+        return slow
+
+    def answers(self, slow):
+        slow.go.set()
+        self.until(lambda: self.pl._asking is None)
+
+    def starts(self):
+        return self.dev.uri if self.pl.transport == "TRANSITIONING" else ""
+
+    def test_tapped_twice_it_plays(self):
+        slow = self.chosen()
+        self.pl.jump(1)
+        self.answers(slow)
+        self.assertIn(f"/media/{self.number}", self.starts())
+        self.assertTrue(self.pl.state()["playing"])
+
+    def test_play_is_nothing_new_meanwhile(self):
+        slow = self.chosen()
+        self.pl.resume()
+        self.assertEqual(self.now(), "E")
+        self.answers(slow)
+        self.assertIn(f"/media/{self.number}", self.starts())
+
+    def test_tapped_while_another_source_plays(self):
+        slow = self.slow()
+        self.queue(1, "E")
+        self.pl.external, self.pl.transport = True, "PLAYING"
+        self.pl.jump(1)
+        self.assertFalse(self.pl.state()["external"])
+        self.answers(slow)
+        self.assertIn(f"/media/{self.number}", self.starts())
+
+    def test_a_look_at_the_device_changes_nothing_meanwhile(self):
+        slow = self.chosen()
+        for state, rel in (("PLAYING", 61), ("STOPPED", 0), ("STOPPED", 0)):
+            self.poll(state, rel, 200)
+            s = self.pl.state()
+            self.assertEqual((self.now(), s["playing"], s["error"]), ("E", True, ""))
+        self.answers(slow)
+        self.assertIn(f"/media/{self.number}", self.starts())
+
+    def test_paused_and_played_again_it_is_the_same_one_at_its_place(self):
+        for press in (lambda: self.pl.pause(), lambda: self.pl.stop(), lambda: self.pl.go_to_sleep()):
+            self.put(AT)
+            slow = self.chosen(1, "E")
+            press()
+            s = self.pl.state()
+            self.assertEqual((self.now(), s["playing"], s["position"]), ("E", False, BEGINS))
+            slow.go.set()
+            time.sleep(0.1)
+            self.assertNotIn(f"/media/{self.number}", self.dev.uri)
+            self.pl.resume()
+            self.until(lambda: self.pl._asking is None)
+            self.assertIn(f"/media/{self.number}", self.starts())
+            self.assertEqual(self.pl._goes_on[1], BEGINS)
+
+    def test_a_seek_meanwhile_is_where_it_begins(self):
+        self.put(AT)
+        slow = self.chosen()
+        self.pl.seek(600)
+        self.pl.jump_by(30)
+        self.answers(slow)
+        self.assertEqual(self.pl._goes_on[1], 630)
+
+    def test_it_goes_along_to_another_device(self):
+        self.put(AT)
+        slow = self.chosen()
+        with self.pl.lock:
+            moved = self.pl._hand_over()
+        slow.go.set()
+        time.sleep(0.1)
+        self.assertEqual((moved["mode"], moved["index"], moved["at"]), ("play", 1, BEGINS))
+        self.assertNotIn(f"/media/{self.number}", self.dev.uri)
+        with self.pl.lock:
+            self.pl._take_over(moved)
+        self.until(lambda: self.pl._asking is None)
+        self.assertIn(f"/media/{self.number}", self.starts())
+        self.assertEqual(self.pl._goes_on[1], BEGINS)
+
+    def test_another_queue_comes_meanwhile(self):
+        slow = self.chosen()
+        moved = {"queue": player._entries([1, 2]), "index": 0, "cursor": None, "at": 0, "mode": "pause"}
+        with self.pl.lock:
+            self.pl._take_over(moved)
+        slow.go.set()
+        time.sleep(0.1)
+        self.assertEqual((self.now(), self.pl.state()["playing"]), (1, False))
+        self.assertIn("/media/1.", self.dev.uri)
+
+    def test_podcasts_are_turned_off_meanwhile(self):
+        slow = self.chosen()
+        self.switch(False)
+        slow.go.set()
+        time.sleep(0.1)
+        self.assertEqual(([e.track for e in self.pl.queue], self.now(), self.pl.state()["playing"]), ([1, 2], 2, False))
+
+    def test_it_is_what_plays_for_the_rest_of_the_server(self):
+        slow = self.chosen()
+        with mock.patch.object(player, "_zones", {"x": self.pl}):
+            self.assertTrue(player.anything_plays())
+        self.answers(slow)
+
+    def test_the_device_refuses_it_then(self):
+        slow = self.chosen()
+        real = self.dev.call
+
+        def call(service, action, **args):
+            if action == "SetAVTransportURI":
+                raise player.UpnpError("no answer")
+            return real(service, action, **args)
+
+        self.dev.call = call
+        self.answers(slow)
+        s = self.pl.state()
+        self.assertEqual((self.now(), s["playing"], s["error"]), ("E", False, "no answer"))
+        self.dev.call = real
+        self.pl.resume()
+        self.assertIn(f"/media/{self.number}", self.starts())
+
+    def test_a_device_that_does_not_answer_keeps_its_music(self):
+        self.slow()
+        other = profiles.add("Bo", None)
+        self.queue(1, "E", 2)
+        self.poll("PLAYING", 60, 200)
+        with mock.patch.object(self.dev, "call", side_effect=player.UpnpError("no answer")), profiles.use(other):
+            self.assertRaises(player.UpnpError, self.pl.jump, 1)
+        self.assertEqual((self.now(), {e.by for e in self.pl.queue}, self.pl._asking), (1, {"main"}, None))
+
+    # ── said, and counted ──
+
+    def test_a_list_says_what_it_began_without(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404)
+        self.queue("E", 1)
+        self.assertIn("could not be had", self.pl.state()["error"])
+
+    def test_the_last_one_is_gone_and_that_stays_said(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404)
+        self.queue(1, "E")
+        self.poll("PLAYING", 60, 200)
+        self.pl.next()
+        self.until(lambda: self.pl._asking is None)
+        self.poll("STOPPED", 0, 200)
+        s = self.pl.state()
+        self.assertEqual((s["playing"], self.pl.ended), (False, True))
+        self.assertIn("could not be had", s["error"])
+
+    def test_next_after_five_asks_again(self):
+        self.server.answers["/walk1.mp3"] = lambda h: h.say(404)
+        with mock.patch.object(podcastrelay, "AGAIN", 0):
+            self.queue(1, *["E"] * 9)
+            self.ends()
+            self.until(lambda: self.pl.ended)
+            at = self.pl.index
+            self.server.answers["/walk1.mp3"] = self.publisher
+            self.pl.next()
+            self.until(lambda: self.pl._asking is None)
+        self.assertEqual((self.pl.index, self.pl.state()["playing"]), (at + 1, True))
+
+    def test_a_track_that_cannot_be_played_before_a_slow_one(self):
+        slow = self.slow()
+        self.queue(1, "E")
+        self.poll("STOPPED", 0, 200)
+        with self.pl.lock:
+            self.pl._silent_start -= player.NOT_PLAYED_SECONDS + 1
+        for _ in range(4):
+            self.poll("STOPPED", 0, 200)
+        self.assertEqual((self.now(), self.pl.state()["playing"], self.pl.user_stopped), ("E", True, False))
+        self.answers(slow)
+        self.assertIn(f"/media/{self.number}", self.starts())
+
+    # ── whose place ──
+
+    def bo_listens(self, *tracks, name="Bo", **modes):
+        other = profiles.add(name, None)
+        self.put(AT)
+        self.queue(*tracks, **modes)
+        self.pl.transport = "STOPPED"
+        with profiles.use(other):
+            self.pl.resume()
+        self.until(lambda: self.pl._asking is None)
+        return other
+
+    def test_who_follows_it_picks_another_one_while_somebody_else_listens(self):
+        self.bo_listens("E", "E", repeat="all")
+        self.poll("PLAYING", 300)
+        slow = self.slow()
+        self.pl.jump(1)
+        for _ in range(3):
+            self.later()
+            self.poll("PLAYING", 900)
+        self.pl.pause()
+        self.assertEqual(self.place(), (AT, 0), "nobody else's place")
+        slow.go.set()
+        time.sleep(0.1)
+
+    def test_who_follows_it_goes_on_at_their_own_place(self):
+        for how in ("paused", "slept", "stopped"):
+            with self.subTest(how):
+                self.bo_listens("E", name=how)
+                self.poll("PLAYING", 1800)
+                self.poll("PLAYING", 300)
+                if how == "stopped":
+                    self.poll("STOPPED", 0)
+                else:
+                    self.poll("PAUSED_PLAYBACK", 300)
+                    self.pl._paused_at = time.time() - player.PAUSE_ENDS_LISTEN - 1
+                    if how == "slept":
+                        self.pl._slept = (self.pl.queue[0].entry, 300.0)
+                self.pl.resume()
+                self.assertEqual((self.pl._goes_on[1], self.pl.queue[0].ear, self.place()), (BEGINS, "", (AT, 0)))
+
+    def test_nothing_is_promised_to_who_leaves_no_trace(self):
+        self.bo_listens("E")
+        self.poll("PLAYING", 1800)
+        self.assertFalse(self.pl.state()["track"].get("meters_coming"))
+        self.assertEqual(self.pl._leads_to, 0, "moved back on the device itself, it stays there")

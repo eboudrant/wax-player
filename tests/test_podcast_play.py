@@ -601,6 +601,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
             self.pl.queue = player._entries([self.number])
             self.pl._stand_ready(0, at)
             self.pl.resume()
+            self.until(lambda: self.pl._asking is None)
             self.assertEqual(self.pl._goes_on and self.pl._goes_on[1], first)
             self.pl._goes_on = None
 
@@ -619,6 +620,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.pl.queue, self.pl.index, self.pl.transport = player._entries([self.number]), 0, "STOPPED"
         with profiles.use(other):
             self.pl.resume()
+        self.until(lambda: self.pl._asking is None)
         here = self.pl.queue[0]
         self.assertEqual((self.pl._goes_on[1], here.by, here.ear), (1795, "main", other), "who does not follow it leaves nothing")
         self.pl.transport = "STOPPED"
@@ -810,6 +812,7 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.pl.play_tracks([1, 2])
         self.pl.queue[1:1] = player._entries([self.number])
         self.pl._play_at(1)
+        self.until(lambda: self.pl._asking is None)
         self.poll("PLAYING", 30)
         self.dev.calls.clear()
         self.switch(False)
