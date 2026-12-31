@@ -54,7 +54,7 @@ flowchart LR
 ## Choosing another device while music plays
 
 The music goes along: the first device goes quiet, and the new one plays on at the same place. The queue takes the place of the one that device had. Music that is paused stays where it is. If the new device plays already, it keeps its own music and nothing is moved:
-your page then shows that device.
+your page then shows that device. The one before plays on too. To pause it, choose it again.
 
 ```mermaid
 flowchart TD
@@ -69,7 +69,7 @@ With **One queue for every device** there are two differences:
 
 - Between devices at home the whole queue always moves, playing or paused. What the new device plays is replaced.
 - When you choose your own phone, tablet or browser, nothing goes along: the queue of the home stays where it is, for the others. When you go back to a device at home, music that plays
-  on your phone goes along and becomes the queue of the home. If the queue of the home plays, or that device plays already, your phone's music stays behind, and the queue of the home goes to
+  on your phone goes along and becomes the queue of the home. If the queue of the home plays, or that device plays already, your phone pauses and keeps its queue, and the queue of the home goes to
   the device you choose.
 
 ## Where a track lands
