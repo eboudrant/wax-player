@@ -926,7 +926,12 @@ def shown(asked: list[int]) -> set[int]:
 def to_queue(asked: list, index: int = 0) -> tuple[list[int], int, int | None]:
     """The numbers of tracks and episodes of a request: those to queue, where the one at `index` stands among them (or the next that is there), and
     how many episodes were left out; None: no episode was among them, all is as it was asked."""
-    numbers = [int(n) for n in asked]
+    try:
+        numbers = [int(n) for n in asked]
+    except OverflowError:
+        raise ValueError("track_ids") from None
+    if any(not 0 <= n < 2**63 for n in numbers):
+        raise ValueError("track_ids")
     episodes = [n for n in numbers if is_one(n)]
     if not episodes:
         return numbers, index, None

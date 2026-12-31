@@ -723,6 +723,14 @@ class MixedTest(test_podcast_play.EpisodeTest):
                     self.assertEqual(self.says(what, track_ids=ids)[0], 400)
         self.assertEqual(self.tracks(), [1])
 
+    def test_only_numbers_that_can_be_one(self):
+        self.queue(1)
+        for n in (-1, 2**63, float("inf"), "x"):
+            for what in ("play", "queue/add"):
+                with self.subTest(what, n=n):
+                    self.assertEqual(self.says(what, track_ids=[2, n])[0], 400)
+        self.assertEqual(self.tracks(), [1])
+
     def test_the_request_to_add(self):
         with mock.patch.object(podcastrelay, "file", side_effect=AssertionError("no publisher is asked")):
             self.queue(1, 2)
