@@ -215,6 +215,30 @@ class EpisodeLikesTest(LikesBase):
 
     # ── while it plays ──
 
+    def test_taken_back_always_works(self):
+        self.like()
+        self.publishes(item(2))
+        self.assertEqual([self.like(on)[0] for on in (False, False, True, False)], [200] * 4, "it left its feed: twice, and given again")
+        self.publishes(item(2), item(1))
+        self.like()
+        self.change("UPDATE u.podcast_episodes SET title = ?, published = ? WHERE id = 1", TITLE, WHEN)
+        podcasts.remove(1)
+        self.assertEqual(self.said(self.line(True, ago=-1)), ["refused:episode"])
+        self.assertEqual([self.like(on)[0] for on in (False, True)], [200, 404])
+        podcasts.restore(1)
+        self.assertEqual(self.liked(), [])
+        self.like()
+        podcasts.remove(1)
+        self.assertEqual(self.said(self.line(False, ago=0)), ["taken"])
+        podcasts.restore(1)
+        self.assertEqual(self.liked(), [])
+
+    def test_by_hand_after_the_clock_was_set_back(self):
+        self.like()
+        self.change("UPDATE u.podcast_likes SET changed = ? WHERE profile = 'main'", time.time() + 3600)
+        self.like(False)
+        self.assertEqual(self.liked(), [])
+
     def test_the_player_says_it_for_who_asks(self):
         kim = self.somebody_else()
         self.like(who=kim)

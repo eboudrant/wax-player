@@ -7777,6 +7777,41 @@ test.describe('podcasts', () => {
     await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
   });
 
+  test('likes of episodes on a slow line: asked once, and no late answer takes a heart away', async ({ page }) => {
+    await openTab(page);
+    await page.evaluate(() => apiPost('/api/like', { kind: 'episode', id: 100000001062, liked: true }));
+    const asked = [];
+    await page.route('**/api/podcasts/liked*', async r => { asked.push(r.request().url()); await new Promise(done => setTimeout(done, 2200)); await r.fallback(); });
+    const chip = page.locator('#browse-body .filter-chip');
+    await chip.click();
+    await expect(page.locator('#browse-body .pod-line')).toHaveCount(1);
+    await page.waitForTimeout(1500);
+    expect(asked).toHaveLength(1);
+    await page.unroute('**/api/podcasts/liked*');
+    await page.goto('/#podcast/1');
+    const row = n => page.locator('#podcast-body .pod-line').nth(n), like = async n => {
+      await row(n).locator('.pod-more').click();
+      await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    };
+    await row(3).locator('.heart-btn').click();
+    await expect(row(3).locator('.heart-btn')).not.toHaveClass(/liked/);
+    await page.locator('#podcast-body .filter-chip').last().click();
+    await page.locator('#podcast-body .filter-chip').first().click();
+    await expect(row(3).locator('.heart-btn')).toHaveCount(0);
+    await like(3);
+    await expect(row(3).locator('.heart-btn')).toHaveClass(/liked/);
+    let late = 0;
+    await page.route('**/api/podcasts/1?*', async r => { const old = await page.evaluate(u => fetch(u).then(x => x.text()), '/api/podcasts/1?start=0&old').catch(() => ''); late++; await new Promise(done => setTimeout(done, 900)); return old ? r.fulfill({ contentType: 'application/json', body: old }) : r.fallback(); }, { times: 1 });
+    await row(4).locator('.pod-more').click();
+    await page.getByRole('menuitem', { name: 'Mark as' }).click();
+    await like(5);
+    await expect.poll(() => late).toBe(1);
+    await page.waitForTimeout(1200);
+    await expect(row(5).locator('.heart-btn')).toHaveClass(/liked/);
+    await page.evaluate(() => history.back());
+    await expect(page.locator('#browse-body .pod-line')).toHaveCount(2);
+  });
+
   test('an episode gets its waveform while it plays', async ({ page }) => {
     await page.addInitScript(() => {  // the server has none yet
       window.noOutline = true;

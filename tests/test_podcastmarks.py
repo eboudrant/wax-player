@@ -25,11 +25,14 @@ class MarksTest(test_episode_likes.LikesBase):
             return [(m["id"], m["position"], m["color"], m["comment"]) for m in podcasts.episode(number or self.number)["marks"]]
 
     def mark_line(self, mark=A, ago=60.0, **more):
-        line = self.line(ago=ago, what="bookmark", mark=mark, **({} if "gone" in more else {"position": 61.26}), **more)
+        line = self.line(ago=ago, what="bookmark", mark=mark, **({} if "gone" in more else {"position": 61.26}) | more)
         return {k: v for k, v in line.items() if k not in ("kind", "on")}
 
     def rows(self):
-        return [tuple(r) for r in database.query("SELECT profile, id, episode, comment FROM u.podcast_marks /* every profile */ ORDER BY profile, id")]
+        return [
+            tuple(dict(r).values())
+            for r in database.query("SELECT profile, id, episode, comment FROM u.podcast_marks /* every profile */ ORDER BY profile, id")
+        ]
 
     # ── by hand ──
 
