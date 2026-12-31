@@ -652,6 +652,15 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.poll("PLAYING", 1, 200)
         self.assertEqual((self.now(), self.pl.state()["playing"]), (1, True), "its own remote")
 
+    def test_the_device_was_away_after_a_pause_and_is_played_there_later(self):
+        slow = self.chosen()
+        self.pl.pause()
+        slow.go.set()
+        self.pl._unasked_at -= 7200
+        self.dev.calls.clear()
+        self.poll("PLAYING", 1, 200)
+        self.assertEqual((self.now(), self.pl.state()["playing"], self.dev.calls.count("Pause")), (1, True, 0))
+
     def test_a_list_is_paused_while_it_waits_for_a_place(self):
         self.queue(1)
         with mock.patch.object(podcastrelay, "file", side_effect=podcastrelay.Failed(503)):
