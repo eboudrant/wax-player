@@ -3,7 +3,7 @@
 #
 # Change the lines marked <-- to your NAS: your time zone (a name from the tz database), your music share (read-only), and
 # the folder for wax-player's data. wax-player runs as the user who made that folder, so that user must be able to read
-# the music share.
+# the music share and to write on the share with that folder, by a permission of its own (the group's does not count).
 #
 # Host networking is required: device discovery (SSDP) and device events do not cross Docker's bridge network.
 services:
