@@ -80,6 +80,8 @@ With **One queue for every device** there are two differences:
 | **Play next** | It comes right after the track that plays now |
 | **Add to queue** | It comes at the end |
 
+During [a jam](jam.md) everybody's songs take turns, and yours keep their order among themselves.
+
 ```mermaid
 flowchart TD
   Before["<b>Before</b><br>1. Track 1, plays now<br>2. Track 2"]

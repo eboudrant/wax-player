@@ -15,7 +15,7 @@ Wax Player has two doors:
 | | For whom | Sign-in |
 |---|---|---|
 | Port **8780** | home, as you use it today | none. It must never be reachable from the internet |
-| Port **8782** | outside | with Google, and only people on your list |
+| Port **8782** | outside | with Google, and only people on your list, and guests of [a jam](jam.md) while one runs |
 
 A **reverse proxy** stands between the internet and the second door: it has the certificate that makes `https` work, and passes on what comes for
 your name. Your NAS has one built in.
@@ -43,7 +43,7 @@ account gets in here too. If only you listen away from home, Tailscale does it w
    does). If the router itself says that its internet address is another one, your provider shares one number among several homes: then no port can be
    opened, and only a tunnel works. Cloudflare's needs a domain that is at Cloudflare, and a tunnel you have made there.
 
-The name is no secret. Certificates are listed in public, so strangers will find it. The list of people is what keeps them out.
+The name is no secret. Certificates are listed in public, so strangers will find it. The list of people is what keeps them out, and for [a jam](jam.md) its code.
 
 ## 1. Give Wax Player the address
 
@@ -240,6 +240,7 @@ name leads to an IPv6 address too, one with colons, the name has to be looked at
 - **Taking somebody off the list** signs them out of every browser at once. What else is listed under *Signed in now* has its own **Remove**.
 - **Not used for 30 days:** above the list the page then offers to remove those, and shows which ones first. Use at home is not counted. An invited device needs a new invitation after that.
 - **Remove all**, under *Signed in now*, signs out everybody at once. Whoever is on your list can sign in again.
+- **Friends for an evening** need no place on the list: [a jam](jam.md) lets them search your music and add songs to what plays at home. They cannot listen.
 - A browser stays signed in until nobody has used it for 90 days.
 - **Little mobile data, or a slow line:** turn on **Compressed music away from home**, under *Mobile data*. Lossless music then comes as MP3 at 256 kbit/s, for everybody who listens
   away from home. The NAS makes it while it plays. At home nothing changes.

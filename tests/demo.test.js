@@ -957,3 +957,124 @@ test('podcasts are off until they are turned on, and off again ends the one that
   post('/api/settings/podcasts', { on: true });
   assert.equal(Math.round(get(`/api/podcasts/episodes/${e.id}`).position), 100);
 });
+
+test('a jam: friends come in, add songs in turn, and are gone with it', () => {
+  const { api, clock, get, post } = setup();
+  assert.equal(get('/api/status').jam, '');
+  assert.equal(api.handle('GET', '/api/jam', new URLSearchParams()).status, 404);
+  assert.deepEqual(post('/api/settings/jam', { on: true }).body, { on: true, off: '', built: true });
+  post('/api/player/play', { album_id: 2, index: 0 });
+  assert.equal(get('/api/status').jam, 'can');
+  const begun = post('/api/jam/start').body;
+  assert.equal(begun.running, true);
+  assert.match(begun.address, /^https:\/\/music\.example\.com\/jam#[a-z2-9]{43}$/);
+  assert.equal(post('/api/jam/start').status, 409);
+  clock.advance(30);
+  const s = get('/api/jam');
+  assert.deepEqual(s.guests.map(g => [g.name, g.added, g.waiting]), [['Lea', 3, 3], ['Tom', 2, 2]]);
+  const waits = () => get('/api/player/queue').items.slice(1).map(it => it.guest || 0);
+  assert.deepEqual(waits(), [1, 2, 0, 1, 2, 0, 1, 0, 0, 0]);
+  post('/api/player/play', { album_id: 1, index: 0 });
+  assert.equal(waits().filter(Boolean).length, 5, 'the guests\' songs stay when other music is played');
+  assert.equal(post('/api/jam/name', { name: ' ' }).status, 400);
+  assert.equal(post('/api/jam/name', { name: 'Kim' }).body.name, 'Kim');
+  const less = post('/api/jam/away', { guest: 1 }).body;
+  assert.deepEqual([less.guests.length, less.address, waits().includes(1)], [1, '', false]);
+  assert.notEqual(post('/api/jam/code').body.address, begun.address);
+  assert.equal(post('/api/jam/end').body.running, false);
+  assert.equal(get('/api/status').jam, 'can');
+  assert.equal('guest' in get('/api/player/queue').items[0], false);
+});
+
+test('a jam follows the rules of the queue on the server', () => {
+  const { clock, get, post } = setup();
+  post('/api/settings/jam', { on: true });
+  post('/api/player/play', { album_id: 2, index: 0 });
+  post('/api/player/repeat', { mode: 'all' });
+  post('/api/player/incognito', { on: true });
+  assert.equal(post('/api/jam/start').body.why, 'private');
+  post('/api/player/incognito', { on: false });
+  post('/api/jam/start');
+  assert.equal(get('/api/player').repeat, 'off');
+  assert.equal(post('/api/player/repeat', { mode: 'one' }).status, 409);
+  assert.equal(post('/api/player/shuffle', { on: true }).status, 409);
+  clock.advance(30);
+  const items = () => get('/api/player/queue').items, guests = () => items().slice(get('/api/player').index + 1).map(it => it.guest || 0);
+  const now = guests();
+  assert.deepEqual(now.slice(0, 5), [1, 2, 0, 1, 2]);
+
+  const house = () => items().filter(it => it.pos > 0 && !it.guest).map(it => it.entry), [a, b] = house();
+  const at = entry => items().find(it => it.entry === entry).pos;
+  post('/api/player/queue/move', { entry: b, pos: at(b), to: at(b) - 1 });
+  assert.deepEqual([house().slice(0, 2), guests()], [[b, a], now], 'among the own songs, and the turns stay');
+  const theirs = items().find(it => it.guest);
+  assert.equal(post('/api/player/queue/move', { entry: theirs.entry, pos: theirs.pos, to: theirs.pos + 1 }).status, 409);
+  post('/api/player/queue/add', { track_ids: [301], where: 'next' });
+  assert.deepEqual(guests().slice(0, 5), [1, 2, 0, 1, 2]);
+  assert.equal(items().find(it => it.pos > 0 && !it.guest).id, 301, 'the first of the house, in its turn');
+  const waiting = guests().filter(Boolean).length, second = house()[1];
+  post('/api/player/queue/jump', { entry: second, pos: at(second) });
+  assert.equal(guests().filter(Boolean).length, waiting, 'nobody of the guests is passed over');
+
+  post('/api/jam/end');
+  assert.equal(get('/api/player').repeat, 'all', 'as it was before');
+  post('/api/jam/start');
+  assert.deepEqual([...new Set(guests())], [0], 'what waits is the house\'s');
+  post('/api/player/queue/add', { track_ids: [302] });
+  clock.advance(7);
+  assert.deepEqual(get('/api/jam').guests.map(g => [g.name, g.added, g.waiting]), [['Lea', 0, 0]]);
+  post('/api/jam/away', { guest: 1 });
+  clock.advance(30);
+  assert.deepEqual(get('/api/jam').guests, [], 'the code is over with it');
+  post('/api/player/pause');
+  clock.advance(31 * 60);
+  assert.equal(get('/api/jam').running, false, 'half an hour without music');
+});
+
+test('a jam: a guest who is gone and whose song waits again stops nothing', () => {
+  const { clock, get, post } = setup();
+  post('/api/settings/jam', { on: true });
+  post('/api/player/play', { album_id: 2, index: 0 });
+  post('/api/jam/start');
+  clock.advance(30);
+  get('/api/jam');
+  post('/api/player/next');
+  assert.equal(get('/api/player/queue').items[1].guest, 1);
+  post('/api/jam/away', { guest: 1 });
+  post('/api/player/previous');
+  post('/api/player/queue/add', { track_ids: [303] });
+  assert.equal(get('/api/player/queue').items.length > 3, true);
+});
+
+test('a jam: what a guest added counts for nobody, also after the jam', () => {
+  const { clock, get, post } = setup();
+  post('/api/settings/jam', { on: true });
+  post('/api/player/play', { album_id: 2, index: 0 });
+  post('/api/jam/start');
+  clock.advance(8);
+  clock.advance(8);
+  get('/api/jam');
+  post('/api/jam/end');
+  const next = get('/api/player/queue').items[1], heard = () => get('/api/history', 'limit=50').items.filter(h => h.track_id === next.id).length;
+  const before = heard();
+  post('/api/player/next');
+  clock.advance(60);
+  post('/api/player/next');
+  assert.equal(heard(), before);
+});
+
+test('a jam: a song that a guest adds soon after the end of the music starts it again', () => {
+  const { clock, get, post } = setup();
+  post('/api/settings/jam', { on: true });
+  post('/api/player/play', { track_ids: [201] });
+  post('/api/player/seek', { position: 1e6 });  // its last second
+  post('/api/jam/start');
+  clock.advance(3);
+  assert.equal(get('/api/player').playing, false);
+  clock.advance(12);  // Lea is there, and adds one
+  const p = get('/api/player');
+  assert.deepEqual([p.playing, p.index], [true, 1]);
+  post('/api/player/pause');
+  clock.advance(20);
+  assert.equal(get('/api/player').playing, false, 'after Pause only somebody at home');
+});

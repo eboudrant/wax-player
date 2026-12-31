@@ -9,6 +9,7 @@
 - [How the queues work](queues.md): who hears what, with drawings
 - [Updates and backups](updates-and-backups.md), and [backups to Google Drive](google-drive.md)
 - [Wax Everywhere: listen away from home](listen-from-outside.md)
+- [A jam: friends add songs to what plays at home](jam.md)
 
 ## For the curious
 

@@ -3,7 +3,7 @@ wax-player: a jam: friends add songs to what plays at home, from their own brows
 Whoever is at home starts it, for the device that plays. It has a code to scan, and each guest a name of their choice; their songs take turns
 (server/turns.py). One jam at a time.
 
-- `BUILT` is False until all of it is there: then no request and no saved setting can turn it on (`ready`, the one question).
+- While `BUILT` is False no request and no saved setting can turn it on (`ready`, the one question).
 - It is there only while the port for outside may be open (server/signin.py), as guests come in that way.
 - It is in memory only and ends with the server. It also ends by `end`, after LASTS, when nothing has played for QUIET, when its queue goes to a
   browser, when its player is gone for LOST, and with whatever `ready` asks for, also when that is back a moment later. Names, code and passes are gone
@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 
 from server import browser, player, profiles, renderers, signin, turns
 
-BUILT = False  # the way in for guests, and the pages, are still to come
+BUILT = True  # all of it is there. False: nothing turns it on
 SETTING = "jam"
 GOOD = 15 * 60  # seconds for a code
 LASTS = 6 * 3600
@@ -55,7 +55,7 @@ WORDS = {
     "browser": ("Choose a player at home first: a jam is not for the music in a browser.", 409),
     "busy": ("The device is being tested or timed. Try again when that is over.", 409),
     "moving": ("The music is on its way to another device. Try again.", 409),
-    "private": ("Private listening is on: turn it off first.", 409),
+    "private": ("Incognito is on: turn it off first.", 409),
     "name": ("A name has 1 to 20 letters.", 400),
     "code": ("This code is over. Ask for a new one.", 403),
     "full": ("This jam has as many guests as it can take.", 409),
@@ -134,7 +134,6 @@ class Guest:
     color: str = COLORS[0]
     added: int = 0
     searches: Rate = field(default_factory=lambda: Rate(MOST_OF_ONE))
-    some: tuple[float, list] | None = None  # songs by chance, and when they were drawn (guests.py)
     once: str = ""  # the hash of the word that their page made up to join
     adds: Rate = field(default_factory=lambda: Rate(MOST_ADDS))
 
@@ -153,7 +152,7 @@ class Jam:
     may_skip: bool = False
     sent_away: set[str] = field(default_factory=set)  # hashes of their passes, to tell them so and nobody else
     words: Words = field(default_factory=lambda: Words())  # what guests are told in place of our own numbers
-    view: tuple[float, int, dict, set[int]] | None = None  # when it was made, after how many `changes`, what plays and waits, which songs (guests.py)
+    view: tuple[float, int, dict] | None = None  # when it was made, after how many `changes`, what plays and waits (guests.py)
     changes: int = 0  # by guests: the view from before one is old, and shown only while there is no other
     skipped: float = -math.inf  # when a guest last skipped
     searches: Rate = field(default_factory=lambda: Rate(MOST_SEARCHES))  # of all of them together
