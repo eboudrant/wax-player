@@ -64,6 +64,12 @@ that file. Keep a copy of a file before you change it.
 **Another music folder.** From the source: Settings > Folders and scans, the folder's path, **Add**. In Docker, the container has to see it first: add a line under `volumes`, such as
 `- /volume1/more-music:/more-music:ro`, make the container again as in step 1 (a plain restart does not see a new folder), then add `/more-music` in Settings.
 
+**It does not start, or the container starts again and again.** Read the log (`docker logs wax-player`; on a Synology Container Manager > Container >
+wax-player > Log). `may not write in its data folder` or a `Permission denied` on `/data`: the user that Wax Player runs as has no right of its own there. The log
+says the user's number. On a Synology, the user ticks Read/Write for themself on the shared folder with the data (Control Panel > Shared Folder > Edit > Permissions), also when their
+group has it. Elsewhere, the owner of the data folder and `PUID` / `PGID` have to be the same user: `ls -ln` and `id <name>` say the numbers. Then it starts by itself within a minute, or start it
+once more. Show the user what is to be changed and let them do it. Never delete the data folder or make a new one in its place: the likes and the history are in it.
+
 **No albums, or some are missing.** Settings > Folders and scans says how many files were left out, and so does
 `scan.changes.left_out` in `/api/status`. Only FLAC, MP3, WAV and AIFF are read. The log
 says `cannot read the music folder` in Docker when the user that Wax Player runs as has no permission. From the source it says `music folder not found`, or

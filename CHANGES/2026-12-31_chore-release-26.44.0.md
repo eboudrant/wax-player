@@ -11,6 +11,7 @@ Episodes of podcasts in the queue and in playlists. **Prompts summary:** "and ad
 - The Base stays base-2026.1: nothing of the image or the launcher changed.
 
 ## Changes
+- What a data folder needs, also in the guide for other machines, the compose file's comment and the skill for a server that is installed.
 - The release notes and the plugin's version. The list of certified devices was looked at again: nothing new.
 
 ## Verification
@@ -21,3 +22,4 @@ Episodes of podcasts in the queue and in playlists. **Prompts summary:** "and ad
 
 ## Files modified
 - `server/releases/26.44.0.md`, `.claude-plugin/plugin.json`
+- `docs/install.md`, `docker-compose.synology.yml`, `skills/set-up-wax-player/SKILL.md`
