@@ -7,11 +7,10 @@ from collections import deque
 from collections.abc import Callable
 
 HOUSE = 0  # whoever is at home: they are one person, and the first
-GONE = -1  # somebody of a round that is over: nobody knows who it was
 
 
-def order(waiting: list, whose: Callable, people: list[int], after: int) -> list:
-    """The songs that wait, in the order in which they will play. `people`: in the order they joined. `after`: whose song comes before them."""
+def order(waiting: list, whose: Callable, people: list[int], after: int | None) -> list:
+    """The songs that wait, in the order in which they will play. `people`: in the order they joined. `after`: whose song comes before them, or None."""
     songs: dict[int, deque] = {}
     for song in waiting:
         songs.setdefault(whose(song), deque()).append(song)
