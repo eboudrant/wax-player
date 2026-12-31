@@ -1,6 +1,8 @@
 """The port for outside (server/door.py): nothing answers before a sign-in, whatever is asked and however."""
 
+import contextlib
 import http.client
+import io
 import json
 import os
 import re
@@ -271,15 +273,46 @@ class HomeTest(Doors):
         with mock.patch.object(Handler, "read_json", late), mock.patch.object(player.Player, "pause", side_effect=AssertionError("done")):
             self.assertEqual(self.ask(self.home, "POST", "/api/player/pause", "{}", Content_Type="application/json", **self.OUT)[0], 403)
 
+    def _error(self, error: Exception) -> str:
+        """What the log says when the server for outside fails on a connection."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                raise error
+            except Exception:  # noqa: BLE001
+                door.DoorServer.__new__(door.DoorServer).handle_error(None, ("203.0.113.9", 50123))
+        return out.getvalue()
+
     def test_who_leaves_early_is_no_line_in_the_log(self):
-        httpd = door.DoorServer.__new__(door.DoorServer)
-        for error, lines in ((ConnectionResetError("gone"), 0), (ValueError("ours"), 1)):
-            with mock.patch("socketserver.BaseServer.handle_error") as said:
-                try:
-                    raise error
-                except Exception:  # noqa: BLE001
-                    httpd.handle_error(None, None)
-            self.assertEqual(said.call_count, lines, error)
+        with mock.patch.object(door, "_strangers", door._Lines()):
+            self.assertEqual(self._error(ConnectionResetError("gone")), "")
+
+    def test_an_error_says_its_kind_and_place_and_nothing_of_who_asked(self):
+        with mock.patch.object(door, "_strangers", door._Lines()):
+            said = self._error(ValueError("203.0.113.9 sent key=hush"))
+        self.assertRegex(said, r"\A  outside: an error, ValueError at test_door\.py:\d+ _error\n\Z")
+
+    def test_so_too_when_a_real_request_fails(self):
+        out = io.StringIO()
+
+        def fails(h):
+            raise ValueError(f"{h.client_address} {h.raw_requestline} {h.rfile.readline()}")
+
+        with mock.patch.object(door, "_strangers", door._Lines()), mock.patch.object(door.DoorHandler, "parse_request", fails):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                with socket.create_connection(self.door, timeout=5) as s:
+                    s.sendall(b"GET /auth/?key=hush HTTP/1.1\r\nX-Said: whisper\r\n\r\n")
+                    with contextlib.suppress(ConnectionResetError):
+                        self.assertEqual(s.recv(100), b"")
+        said = out.getvalue()
+        self.assertIn("outside: an error, ValueError at test_door.py", said)
+        for theirs in ("127.0.0.1", "hush", "whisper", "/auth"):
+            self.assertNotIn(theirs, said)
+
+    def test_errors_do_not_fill_the_log(self):
+        with mock.patch.object(door, "_strangers", door._Lines()), mock.patch.object(door.time, "monotonic", return_value=600.0):
+            said = "".join(self._error(ValueError("again")) for _ in range(door.MOST_LINES + 20))
+        self.assertEqual(said.count("an error"), door.MOST_LINES)
 
     def test_who_listened_at_home_from_outside_is_told_no_more(self):
         said = []

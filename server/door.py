@@ -29,7 +29,9 @@ import socket
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
+from pathlib import Path
 
 from server import (
     access,
@@ -237,6 +239,7 @@ class Each:
 
 
 _answers, _files, _listening, _heavy, _drawing = (Each(n) for n in (MOST_EACH, MOST_FILES, MOST_LISTENING, MOST_HEAVY, MOST_DRAWN))
+DEPTH = 8  # places in the code that a line about an error names, the last ones
 _reading = threading.Semaphore(1)  # one heavy answer at a time for all of outside: they and home read the library through one door
 
 
@@ -282,8 +285,12 @@ class DoorServer(Server):
         super().shutdown_request(request)
 
     def handle_error(self, request, client_address):
-        if not isinstance(sys.exception(), OSError):  # somebody who left is no line in the log
-            super().handle_error(request, client_address)
+        """What nobody foresaw: its kind and where it happened. Not who asked, nor the error's own words, which may repeat what was sent."""
+        error = sys.exception()
+        if isinstance(error, OSError) or not _strangers.one_more():  # somebody who left is no line in the log
+            return
+        where = " < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(traceback.extract_tb(error.__traceback__, limit=-DEPTH)))
+        print(f"  outside: an error, {type(error).__name__} at {where}")
 
     def service_actions(self):
         """Twice a second (serve_forever)."""
