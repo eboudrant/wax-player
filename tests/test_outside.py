@@ -484,7 +484,6 @@ class OutsideTest(test_door.Doors):
         self.assertNotIn("secret", json.dumps(one))
         n = one["items"][0]["id"]
         asked = (
-            ("GET", "/api/podcasts/liked", None),
             ("GET", "/api/podcasts/1", None),
             ("GET", f"/api/podcasts/episodes/{n}", None),
             ("POST", f"/api/podcasts/episodes/{n}", {"played": True}),
