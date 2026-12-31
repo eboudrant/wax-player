@@ -314,9 +314,11 @@ const Playlists = (() => {
           <p class="text-xs text-on-surface-v truncate">${sub}</p>
           ${goesOn ? Podcasts.bar(i) : ''}
         </div>
-        ${gone ? '<span></span><span></span>' : `<span data-on-click="event.stopPropagation()">${heartButton(episode ? 'episode' : 'track', i.id, i.liked)}</span>
-        <span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
-        <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(title)}"><i class="bi bi-x-lg"></i></button>
+        <span class="track-end">
+          ${gone ? '' : `<span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
+          <span class="track-buttons">${gone ? '' : heartButton(episode ? 'episode' : 'track', i.id, i.liked)}
+            <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(title)}"><i class="bi bi-x-lg"></i></button></span>
+        </span>
       </div>`;
   }
 

@@ -1843,7 +1843,7 @@ test.describe('Album', () => {
   });
 
   for (const theme of ['wax', 'black-hifi', 'silver-hifi', 'graphite', 'pixel', 'blue-glow']) {
-    test(`the playing track has a filled row and a speaker: ${theme}`, async ({ page }) => {
+    test(`the playing track has a bold title and a speaker, and no ground: ${theme}`, async ({ page }) => {
       await openLibrary(page, { status: { theme } });
       await page.goto('/#album/1');
       const now = page.locator('#detail-body .track-current');
@@ -1857,17 +1857,11 @@ test.describe('Album', () => {
       await list.scrollIntoViewIfNeeded();
       await page.addStyleTag({ content: '#now-playing, #bottom-nav { display: none !important; }' });
       await page.mouse.move(0, 0);
-      // the fill is too near the list's colour for a picture alone to tell
       const looks = await now.evaluate(row => {
-        const probe = row.appendChild(document.createElement('i'));
-        probe.style.cssText = 'background: rgb(var(--wx-surface-high)); border-radius: var(--wx-radius-md)';
-        const [its, wanted, above] = [row, probe, row.previousElementSibling].map(e => getComputedStyle(e));
-        const looks = { fill: its.backgroundColor === wanted.backgroundColor, corners: its.borderTopLeftRadius === wanted.borderTopLeftRadius,
-          lines: [its.borderBottomColor, above.borderBottomColor], other: above.backgroundColor !== its.backgroundColor };
-        probe.remove();
-        return looks;
+        const [its, other] = [row, row.previousElementSibling].map(e => getComputedStyle(e));
+        return { ground: its.backgroundColor, lines: [its.borderBottomWidth, other.borderBottomWidth], weight: getComputedStyle(row.querySelector('.track-name')).fontWeight };
       });
-      expect(looks).toEqual({ fill: true, corners: true, lines: ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'], other: true });
+      expect(looks).toEqual({ ground: 'rgba(0, 0, 0, 0)', lines: ['0px', '0px'], weight: '600' });
       await expect(list).toHaveScreenshot(`album-playing-${theme}.png`);
       if (isDesktop(page)) {  // under the mouse: play again from here
         await now.hover();
@@ -1933,9 +1927,20 @@ test.describe('Album', () => {
     page.on('request', r => { if (r.method() === 'POST') plays.push(r.url()); });
     await row(0).locator('.track-dots').click();
     const menu = page.locator('.pop-menu');
-    await expect(menu.locator('.pop-head p').first()).toHaveText(LONG_TITLES[0]);
+    await expect(menu.locator('.pop-head-name')).toHaveText(LONG_TITLES[0].split(' / ').join(' '));
     await expect(menu.getByRole('menuitem').first()).toBeFocused();
     await expect(page).toHaveScreenshot('album-track-menu.png');
+    await expect(menu).toHaveAccessibleName(new RegExp(`^${LONG_TITLES[0].slice(0, 12).replace(/[^\w ]/g, '.')}`));
+    await page.keyboard.press('Escape');
+    // a title as long as a whole list of songs, in a low window: all the choices are there
+    await page.setViewportSize({ width: 390, height: 420 });
+    await row(0).locator('.track-name').evaluate(p => { p.textContent = 'Every song of the evening / One after the other / '.repeat(30); });
+    await row(0).locator('.track-dots').click();
+    const head = await menu.locator('.pop-head-name').evaluate(p => [p.clientHeight / parseFloat(getComputedStyle(p).lineHeight), p.scrollHeight > p.clientHeight * 5]);
+    expect(head[0]).toBeLessThanOrEqual(5.6);
+    expect(head[1], 'a line for each piece').toBe(true);
+    const last = await menu.getByRole('menuitem').last().boundingBox();
+    expect(last.y + last.height).toBeLessThanOrEqual(420);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     expect(plays, 'the menu plays nothing').toEqual([]);
@@ -1964,7 +1969,7 @@ test.describe('Album', () => {
     ['the music is paused', page => page.evaluate(() => { playerState.playing = false; const f = _applyState; window._applyState = (s, z) => f({ ...s, playing: false }, z); PlayingIcon.look(); })],
     ['the line is not on the screen', page => page.evaluate(() => { document.querySelector('#detail-body .tracklist').style.marginTop = '4000px'; })],
     ['the page is not looked at', page => page.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true }); })],
-    ['the Now Playing screen lies over it', page => page.evaluate(() => document.body.classList.add('np-full-open'))],
+    ['something lies over it: Now Playing, a window, a phone\'s drawer', page => page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;z-index:9999"></div>'); })],
   ]) {
     test(`the playing line stays still, and asks for no levels: ${why}`, async ({ page }) => {
       let asked = 0;
@@ -5309,7 +5314,7 @@ test.describe('Pages', () => {
     const id = Number(new URL(page.url()).hash.split('/')[1]);
     await page.locator('#detail-body .track-row [data-act]').first().focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.locator('#detail-body .track-row').nth(1).locator('.track-actions')).toBeVisible();
+    await expect(page.locator('#detail-body .track-row').nth(1).locator('.track-dots')).toHaveCSS('opacity', '1');
     sent.length = 0;
     await page.keyboard.press('Space');
     await expect.poll(() => sent.map(s => s[1])).toContainEqual(expect.objectContaining({ album_id: id, index: 1 }));
@@ -8808,7 +8813,7 @@ test.describe('playlists', () => {
     await row.hover();
     if (isDesktop(page)) await row.locator('[title="Add to a playlist"]').click();
     else {  // little room: one button with the three
-      await row.locator('.track-menu').click();
+      await row.locator('.track-dots').click();
       await expect(page.locator('.pop-menu [role^="menuitem"]')).toHaveText(['Play next', 'Add to queue', 'Add to a playlist']);
       await page.locator('.pop-menu [role^="menuitem"]').last().click();
     }

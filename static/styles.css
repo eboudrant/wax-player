@@ -662,6 +662,7 @@ body.selecting .album-play { display: none; }
 .pop-says { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb(var(--wx-outline)); font-size: var(--wx-text-xs); }
 .pop-menu button .pop-more { color: rgb(var(--wx-outline)); font-size: var(--wx-text-xs); }
 .pop-head { max-width: 20rem; padding: 0.6rem 0.75rem 0.5rem; margin-bottom: 4px; border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.6); color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.pop-head-name { max-height: min(30vh, calc(5.5 * var(--wx-leading-sm))); overflow-y: auto; white-space: pre-line; line-height: var(--wx-leading-sm); }  /* half a line: there is more */
 .pop-head-says { margin-top: 2px; color: rgb(var(--wx-on-surface-v)); font-size: var(--wx-text-xs); font-weight: 400; }
 .pop-no-icon { width: 1em; }
 .pop-line { height: 1px; margin: 4px 8px; background: rgb(var(--wx-outline-v) / 0.6); }
@@ -684,9 +685,7 @@ body.selecting .album-play { display: none; }
   column-gap: 1rem;
   height: max(56px, calc(2 * var(--wx-leading-sm) + 16px));
   padding-left: 0.75rem;
-  border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.15);
 }
-.track-row:last-child { border-bottom: none; }
 @media (hover: hover) { .track-row:hover { background: rgb(var(--wx-surface-high) / 0.5); } }  /* a finger leaves no ground behind */
 .tracklist { container-type: inline-size; }
 .tracklist .disc-heading { padding-inline: 0.75rem; }
@@ -702,7 +701,10 @@ body.selecting .album-play { display: none; }
 .track-buttons :is(.heart-btn, .track-dots) { display: flex; align-items: center; width: 40px; height: 100%; padding: 0; font-size: 16px; }
 .track-buttons .heart-btn { justify-content: flex-end; margin-left: -8px; }  /* 24 px over the 16 beside it: the heart is 16 wide */
 .track-buttons .track-dots { padding-left: 9.5px; margin-right: -1px; border-radius: 0; justify-content: flex-start; }  /* the dots are 3 px wide, in the middle of 16 */
-.track-buttons .track-dots:hover { background: none; }
+.track-buttons :is(.track-dots, .pl-out):hover { background: none; }
+.track-buttons .pl-out { display: inline-flex; width: 52px; height: 100%; padding-left: 16px; border-radius: 0; justify-content: flex-start; font-size: 16px; }
+.track-buttons button:focus-visible { outline: none; }  /* the ring goes round what is seen: round the tap areas it would lie over the neighbour */
+.track-buttons button:focus-visible .bi { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; border-radius: var(--wx-radius-sm); }
 @media (hover: hover) { @container (min-width: 480.02px) { .track-buttons .track-dots { display: none; } } }  /* a mouse: the three buttons themselves */
 @media (hover: none) { .track-buttons .track-wide { display: none; } }
 @container (max-width: 480px) {
@@ -1086,25 +1088,24 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pl-line {
   position: relative;
   display: grid;
-  grid-template-columns: 28px 40px minmax(0, 1fr) auto auto 28px;
+  grid-template-columns: 28px 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem;
   padding: 0.5rem 0;
-  border-bottom: 1px solid rgb(var(--wx-outline-v) / 0.15);
   cursor: pointer;
 }
-.pl-line:last-child { border-bottom: none; }
+.pl-line .track-end { align-self: stretch; height: auto; margin: -0.5rem 0 -0.5rem 0.25rem; }  /* the whole line's height, 16 from the title */
 @media (hover: hover) { .pl-line:hover { background: rgb(var(--wx-surface-high) / 0.5); } }
 .pl-text { position: relative; }
 .pl-text .pod-bar { position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; margin: 0; }  /* not taller for it: a dragged line counts on equal ones */
 .pl-line.gone { cursor: default; }
-.pl-line.gone > :not(.pl-out, .pl-handle, .pl-text), .pl-line.gone .pl-title { opacity: 0.45; }  /* not the words that say why */
+.pl-line.gone > :not(.track-end, .pl-handle, .pl-text), .pl-line.gone .pl-title { opacity: 0.45; }  /* not the words that say why */
 .pl-handle { height: 40px; color: rgb(var(--wx-outline)); cursor: grab; touch-action: none; }  /* a finger on it moves the line, not the page */
 .pl-handle:hover { color: rgb(var(--wx-on-surface)); }
 .pl-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .pl-dragging .pl-line { transition: transform 0.15s; }
 .pl-dragging .pl-line.dragged { z-index: 2; transition: none; background: rgb(var(--wx-surface-top)); border-radius: var(--wx-radius-lg); box-shadow: var(--wx-elevation-5); }
-@media (max-width: 639px) { .pl-line { gap: 0.5rem; grid-template-columns: 22px 40px minmax(0, 1fr) auto auto 28px; } }
+@media (max-width: 639px) { .pl-line { gap: 0.5rem; grid-template-columns: 22px 40px minmax(0, 1fr) auto; } .pl-line .track-end { margin-left: 0.5rem; } }
 @media (prefers-reduced-motion: reduce) { .pl-dragging .pl-line { transition: none; } }
 
 /* ── podcasts (podcasts.js) ─────────────────────────────── */

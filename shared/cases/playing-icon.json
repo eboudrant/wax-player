@@ -1,36 +1,40 @@
 {
- "about": "The speaker of the playing line: how full its three waves are, from the levels of /api/tracks/<id>/meters. tracks: the first two bytes of each frame (RMS left and right, a quarter of a dB each above -60 dBFS, 0 is silence) and how full it is, 0 to 1. waves: the strength of the inner, middle and outer wave. follow: from one fullness towards another. Rounded to three places. Made with static/js/sound-levels.js, whose rules tests/sound-levels.test.js says.",
+ "about": "The speaker of the playing line: how full its three waves are, from the levels of /api/tracks/<id>/meters. tracks: `rate` frames a second (the server sends 20 a second; 2 here, to keep it short), the first two bytes of each frame (RMS left and right, a quarter of a dB each above -60 dBFS, 0 is silence) and how full it is, 0 to 1. waves: the strength of the inner, middle and outer wave. follow: from one fullness towards another. Rounded to three places. Made with static/js/sound-levels.js, whose rules tests/sound-levels.test.js says.",
  "rules": [
   "Both sides together: the average of the two powers, db = 10 * log10((10^(l/40) + 10^(r/40)) / 2), a byte of 0 as no power. From the bytes as they are, not averaged over time.",
-  "The marks: all frames that are not silent, sorted; loud is the one at floor(n * 0.95), quiet the one at floor(n * 0.15), never past the last.",
+  "The marks are made for each second of the track: from its own frames, those of the 5 seconds before it and of the 5 after it, as far as there are any; a second is round(rate) frames, the first one begins with frame 0.",
+  "Of those, the ones that are not silent, sorted: loud is the one at floor(n * 0.9), quiet the one at floor(n * 0.3).",
   "range = loud - quiet, 6 dB at least and 24 at most; the loud mark stays.",
   "full = (db - loud + range) / range, between 0 and 1. Silence is 0. The frame is floor(position * rate).",
-  "Wave i, 0 the inner one: 0.16 + 0.84 * (full * 3 - i, between 0 and 1).",
-  "What is shown follows: now + (full - now) * (1 - e^(-dt / T)), T 0.05 s up and 0.25 s down."
+  "Wave i, 0 the inner one: 0.16 + 0.84 * ((full - 0.1 - 0.26 * i) / 0.16, between 0 and 1).",
+  "What is shown follows: now + (full - now) * (1 - e^(-dt / T)), T 0.04 s up and 0.15 s down."
  ],
  "tracks": [
-  {"what":"a loud record: a beat over a floor 10 dB below","frames":[[208,208],[190,186],[168,168],[168,168],[168,168],[208,208],[190,186],[168,168],[168,168],[168,168],[208,208],[190,186],[168,168],[168,168],[168,168],[208,208],[190,186],[168,168],[168,168],[168,168]],"full":[1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0]},
-  {"what":"the same, 24 dB quieter: the same waves","frames":[[112,112],[94,90],[72,72],[72,72],[72,72],[112,112],[94,90],[72,72],[72,72],[72,72],[112,112],[94,90],[72,72],[72,72],[72,72],[112,112],[94,90],[72,72],[72,72],[72,72]],"full":[1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0]},
-  {"what":"hardly any change: 6 dB at least between the marks","frames":[[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196]],"full":[1,0.833,0.833,0.833,1,0.833,0.833,0.833,1,0.833,0.833,0.833,1,0.833,0.833,0.833,1,0.833,0.833,0.833]},
-  {"what":"very wide: 24 dB at most between the marks","frames":[[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[160,150],[160,150],[160,150],[160,150],[160,150],[210,210],[210,210],[210,210],[210,210],[210,210]],"full":[0,0,0,0,0,0,0,0,0,0,0.434,0.434,0.434,0.434,0.434,1,1,1,1,1]},
-  {"what":"one side only, and silence, which counts for no mark","frames":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0]],"full":[0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1]},
-  {"what":"one single loud frame sets no scale","frames":[[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[250,250],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180]],"full":[1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,1,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1]},
-  {"what":"silence","frames":[[0,0],[0,0],[0,0],[0,0]],"full":[0,0,0,0]},
-  {"what":"nothing","frames":[],"full":[]}
+  {"what":"a beat over a floor 10 dB below","rate":2,"frames":[[208,208],[190,186],[168,168],[168,168],[168,168],[208,208],[190,186],[168,168],[168,168],[168,168],[208,208],[190,186],[168,168],[168,168],[168,168],[208,208],[190,186],[168,168],[168,168],[168,168]],"full":[1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0]},
+  {"what":"the same, 24 dB quieter: the same waves","rate":2,"frames":[[112,112],[94,90],[72,72],[72,72],[72,72],[112,112],[94,90],[72,72],[72,72],[72,72],[112,112],[94,90],[72,72],[72,72],[72,72],[112,112],[94,90],[72,72],[72,72],[72,72]],"full":[1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0,1,0.503,0,0,0]},
+  {"what":"loud, then 24 dB quieter: the quiet part has its own marks, five seconds from the change on","rate":2,"frames":[[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[160,160],[200,200],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104],[64,64],[104,104]],"full":[0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0.583,1,0.583,1,0,0,0,0,0,0,0,0.417,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1]},
+  {"what":"hardly any change: 6 dB at least between the marks","rate":2,"frames":[[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196],[200,200],[196,196],[196,196],[196,196]],"full":[1,0.833,0.833,0.833,1,0.833,0.833,0.833,1,0.833,0.833,0.833,1,0.833,0.833,0.833,1,0.833,0.833,0.833]},
+  {"what":"very wide: 24 dB at most between the marks","rate":2,"frames":[[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[30,30],[160,150],[160,150],[160,150],[160,150],[160,150],[210,210],[210,210],[210,210],[210,210],[210,210]],"full":[0,0,0,0,0,0,0,0,0,0,0.434,0.434,0.434,0.434,0.434,1,1,1,1,1]},
+  {"what":"one side only, and silence, which counts for no mark","rate":2,"frames":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0],[160,0],[200,0]],"full":[0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,1,0,1,0,1]},
+  {"what":"one single loud frame sets no scale","rate":2,"frames":[[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[250,250],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150],[150,150],[180,180],[150,150]],"full":[1,0,0,1,0,0,1,0,0,1,1,0,1,0,0,1,0,0,1,0]},
+  {"what":"silence","rate":2,"frames":[[0,0],[0,0],[0,0],[0,0]],"full":[0,0,0,0]},
+  {"what":"nothing","rate":2,"frames":[],"full":[]}
  ],
  "waves": [
   {"full":0,"are":[0.16,0.16,0.16]},
-  {"full":0.1,"are":[0.412,0.16,0.16]},
-  {"full":0.333,"are":[0.999,0.16,0.16]},
-  {"full":0.5,"are":[1,0.58,0.16]},
-  {"full":0.8,"are":[1,1,0.496]},
+  {"full":0.1,"are":[0.16,0.16,0.16]},
+  {"full":0.18,"are":[0.58,0.16,0.16]},
+  {"full":0.3,"are":[1,0.16,0.16]},
+  {"full":0.44,"are":[1,0.58,0.16]},
+  {"full":0.7,"are":[1,1,0.58]},
+  {"full":0.8,"are":[1,1,1]},
   {"full":1,"are":[1,1,1]}
  ],
  "follow": [
-  {"from":0,"to":1,"ms":50,"is":0.632},
-  {"from":0,"to":1,"ms":16,"is":0.274},
-  {"from":1,"to":0,"ms":50,"is":0.819},
-  {"from":1,"to":0,"ms":250,"is":0.368},
+  {"from":0,"to":1,"ms":50,"is":0.713},
+  {"from":0,"to":1,"ms":16,"is":0.33},
+  {"from":1,"to":0,"ms":50,"is":0.717},
+  {"from":1,"to":0,"ms":250,"is":0.189},
   {"from":0.4,"to":0.4,"ms":30,"is":0.4},
   {"from":0.2,"to":0.7,"ms":0,"is":0.2}
  ]

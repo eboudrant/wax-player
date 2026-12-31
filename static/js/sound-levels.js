@@ -9,25 +9,32 @@
 
 const LevelSums = (() => {
   const FAINT = 0.16;      // a wave that is out
-  const LOUD = 0.95, QUIET = 0.15;  // the track's own loud passages light all waves, its quiet ones none
+  const FIRST = 0.1, NEXT = 0.26, FADE = 0.16;  // where the inner wave begins, how much further each next one, and how far until it is full
+  const AROUND = 5;        // s before and after a second of the track that say what is loud there: its beat is seen in a quiet part too
+  const LOUD = 0.9, QUIET = 0.3;    // what is loud there lights all waves, what is quiet none
   const LEAST = 6, MOST = 24;       // dB between the two
-  const UP = 0.05, DOWN = 0.25;     // s: up fast, down slowly, as a needle
+  const UP = 0.04, DOWN = 0.15;     // s: up fast, down slowly
 
   /** The server's bytes (RMS left, RMS right, two peaks; a quarter of a dB each from -60 dBFS) -> how full the waves are, 0..1, at each frame. */
-  function fullness(bytes) {
+  function fullness(bytes, rate = 20) {
     const n = Math.floor(bytes.length / 4), db = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const [l, r] = [bytes[i * 4], bytes[i * 4 + 1]];
       db[i] = l || r ? 10 * Math.log10(((l ? 10 ** (l / 40) : 0) + (r ? 10 ** (r / 40) : 0)) / 2) : 0;  // both sides together, dB above the floor
     }
-    const sorted = Float32Array.from(db).filter(v => v > 0).sort(), at = q => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-    if (!sorted.length) return db;
-    const top = at(LOUD), range = Math.min(MOST, Math.max(LEAST, top - at(QUIET)));
-    return db.map(v => (v > 0 ? Math.max(0, Math.min(1, (v - top + range) / range)) : 0));
+    const full = new Float32Array(n), second = Math.max(1, Math.round(rate));
+    for (let from = 0; from < n; from += second) {
+      const sorted = db.slice(Math.max(0, from - AROUND * second), from + (AROUND + 1) * second).filter(v => v > 0).sort();
+      if (!sorted.length) continue;
+      const at = q => sorted[Math.floor(q * sorted.length)];
+      const top = at(LOUD), range = Math.min(MOST, Math.max(LEAST, top - at(QUIET)));
+      for (let i = from; i < Math.min(n, from + second); i++) full[i] = db[i] > 0 ? Math.max(0, Math.min(1, (db[i] - top + range) / range)) : 0;
+    }
+    return full;
   }
 
   /** The strength of the three waves, the inner one first. */
-  const waves = full => [0, 1, 2].map(i => FAINT + (1 - FAINT) * Math.max(0, Math.min(1, full * 3 - i)));
+  const waves = full => [0, 1, 2].map(i => FAINT + (1 - FAINT) * Math.max(0, Math.min(1, (full - FIRST - i * NEXT) / FADE)));
 
   const follow = (now, target, dt) => now + (target - now) * (1 - Math.exp(-dt / (target > now ? UP : DOWN)));
 
@@ -58,7 +65,7 @@ const SoundLevels = (() => {
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const rate = data.rate || 20;
-    levels = { trackId, rate, bytes, db: [0, 1].map(ch => MeterScale.levels(bytes, ch, rate)), full: LevelSums.fullness(bytes) };
+    levels = { trackId, rate, bytes, db: [0, 1].map(ch => MeterScale.levels(bytes, ch, rate)), full: LevelSums.fullness(bytes, rate) };
   }
 
   /** dBFS of channel `ch` at `pos` seconds (RMS, averaged: meter-scale.js), and the peak there as the server's byte. */
@@ -86,7 +93,7 @@ const SoundLevels = (() => {
     return (typeof _expected === 'function' ? _expected() : s?.position || 0) - delay;  // not precise yet (the first seconds of a track): the bar's position
   }
 
-  return { want, at, full, position, forget: () => { levels = null; } };
+  return { want, at, full, position, forget: () => { levels = loading = null; } };
 })();
 
 const PlayingIcon = (() => {
@@ -101,11 +108,16 @@ const PlayingIcon = (() => {
 
   const _show = (el, waves) => el.querySelectorAll('.wave').forEach((w, i) => { w.style.opacity = waves ? waves[i].toFixed(2) : ''; });
 
-  /** Those that somebody can see: the Now Playing screen lies over the page, but not over the drawer. */
+  /** Is it on top there? Not under the Now Playing screen, a window, or the drawer, which is as wide as a phone. */
+  function _uncovered(el) {
+    const b = el.getBoundingClientRect(), top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return !!top && el.closest('.track-row, .pl-line, .queue-row').contains(top);
+  }
+
+  /** Those that somebody can see. */
   function _inSight() {
     for (const el of seen) if (!el.isConnected) seen.delete(el);
-    const covered = document.body.classList.contains('np-full-open');
-    return document.hidden ? [] : [...seen].filter(el => el.matches(LINES) && (!covered || el.closest('.queue-drawer')));
+    return document.hidden ? [] : [...seen].filter(el => el.matches(LINES) && _uncovered(el));
   }
 
   function _track() {
