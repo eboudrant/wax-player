@@ -20,7 +20,6 @@ import contextlib
 import dataclasses
 import hashlib
 import re
-import sqlite3
 import threading
 import time
 
@@ -61,7 +60,7 @@ class File:
     mark: str  # the publisher's own version, for the publisher only; "" when it gives none that can be relied on
     kind: str
     version: str  # ours
-    sound: tuple[str, int, int] = episodeformat.NOTHING  # its codec, sample rate and bits, as far as its first bytes say
+    sound: episodeformat.Sound = episodeformat.Sound()  # as far as its first bytes say
 
 
 _lock = threading.Lock()
@@ -171,10 +170,6 @@ def file(number: int, address: str, anew: bool = False, gently: bool = False) ->
         _known[number] = f, now
         while len(_known) > KNOWN:
             del _known[min(_known, key=lambda n: _known[n][1])]
-    from server import podcasts  # it is asked there what a number is
-
-    with contextlib.suppress(sqlite3.Error):
-        podcasts.saw_file(number, f.size, *f.sound)
     return f
 
 

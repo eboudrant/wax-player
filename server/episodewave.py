@@ -251,6 +251,20 @@ def give_way() -> None:
             p.kill()
 
 
+def _saw(number: int, size: int, sound: episodeformat.Sound, seconds: float = 0.0) -> None:
+    """The whole file was here."""
+    with contextlib.suppress(sqlite3.Error):
+        if (plays := podcastrelay.known(number)) is None or plays.size == size:  # else another one plays by now
+            podcasts.saw_file(number, size, sound, seconds)
+
+
+def saw(number: int) -> None:
+    """Somebody listened to it, not in private: what its file is may be remembered (episodeformat.py)."""
+    if plays := podcastrelay.known(number):
+        _, seconds, _, fits = _row(number, _key(number))
+        podcasts.saw_file(number, plays.size, plays.sound, seconds if fits else 0.0)
+
+
 def fits(number: int, key: str) -> bool:
     """What is kept is of the file that plays."""
     return _row(number, key)[3]
@@ -337,14 +351,14 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
                 kind = _fetch(job, plays.address, plays.size, out)  # that place held for a while only
         with Path(name).open("rb") as f:
             sound = episodeformat.of_file(f, kind)
+        _saw(job.number, plays.size, sound)
         points, seconds, _, fits = _row(job.number, key)
         if not (points and fits):
             seconds, points = _measure(job, Path(name), kind)
             with database.lock():  # as in `_make`. The levels are to come: a server that ends now does not fetch it at each start
                 _keep(key, seconds, points, job.wait(SOON if job.stopped else AGAIN), plays.size)
             log.info("an episode has its waveform")
-        with contextlib.suppress(sqlite3.Error):
-            podcasts.saw_file(job.number, plays.size, *sound, seconds)
+        _saw(job.number, plays.size, sound, seconds)
         if seconds > episodelevels.LONGEST:
             return
         episodelevels.keep(key, plays.size, _levels(job, Path(name), kind))

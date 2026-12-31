@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS u.podcast_episodes (
     codec     TEXT NOT NULL DEFAULT '',
     sample_rate INTEGER NOT NULL DEFAULT 0,
     bits      INTEGER NOT NULL DEFAULT 0,
-    bitrate   INTEGER NOT NULL DEFAULT 0,
+    lead      INTEGER NOT NULL DEFAULT 0,     -- bytes in front of its sound
+    length    REAL NOT NULL DEFAULT 0,        -- seconds, once they were measured
     UNIQUE (podcast, key)
 );
 CREATE TABLE IF NOT EXISTS u.podcast_follows (
@@ -89,7 +90,8 @@ FILE_COLUMNS = (  # not in the first version
     ("codec", "TEXT NOT NULL DEFAULT ''"),
     ("sample_rate", "INTEGER NOT NULL DEFAULT 0"),
     ("bits", "INTEGER NOT NULL DEFAULT 0"),
-    ("bitrate", "INTEGER NOT NULL DEFAULT 0"),
+    ("lead", "INTEGER NOT NULL DEFAULT 0"),
+    ("length", "REAL NOT NULL DEFAULT 0"),
 )
 HEARD_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened to it, and nothing more: for server/episodeahead.py only, in no answer
@@ -583,26 +585,35 @@ def _episode(row) -> dict:
 
 
 def _quality(row) -> dict:
-    return {"codec": row["codec"], "bitrate": row["bitrate"], "sample_rate": row["sample_rate"], "bits": row["bits"]}
+    return quality(row["size"], episodeformat.Sound(row["codec"], row["sample_rate"], row["bits"], row["lead"]), row["length"] or row["duration"])
 
 
-def saw_file(asked: int, size: int, codec: str, sample_rate: int, bits: int, seconds: float = 0.0) -> None:
-    """The file of an episode was looked at: remembered, until one of another size comes. `seconds`: how long it really is, when that is known."""
+def quality(size: int, sound: episodeformat.Sound, seconds: float) -> dict:
+    """What is told of a file."""
+    kbps = episodeformat.bitrate(sound.codec, size - sound.lead, seconds)
+    return {"codec": sound.codec, "bitrate": kbps, "sample_rate": sound.sample_rate, "bits": sound.bits}
+
+
+def saw_file(asked: int, size: int, sound: episodeformat.Sound, length: float = 0.0) -> None:
+    """The file of an episode was looked at: remembered, until one of another size comes. For all who follow its podcast, so never for a play in
+    private. `length`: seconds, when they were measured."""
     with database.lock():
         c = database.conn()
         try:
-            row = c.execute("SELECT size, codec, sample_rate, bits, bitrate, duration FROM u.podcast_episodes WHERE id = ?", (asked - NUMBERS,)).fetchone()
+            row = c.execute("SELECT size, codec, sample_rate, bits, lead, length FROM u.podcast_episodes WHERE id = ?", (asked - NUMBERS,)).fetchone()
             if row:
-                same = row["size"] == size and row["codec"] == codec
-                now = (
-                    size,
-                    codec,
-                    sample_rate or (row["sample_rate"] if same else 0),
-                    bits or (row["bits"] if same else 0),
-                    row["bitrate"] if same and row["bitrate"] and not seconds else episodeformat.bitrate(codec, size, seconds or row["duration"]),
-                )
-                if now != tuple(row)[:5]:
-                    c.execute("UPDATE u.podcast_episodes SET size = ?, codec = ?, sample_rate = ?, bits = ?, bitrate = ? WHERE id = ?", (*now, asked - NUMBERS))
+                before = tuple(row)
+                now = (size, *sound, length)
+                if before[0] == size:  # the first bytes say less than the whole file did; "mp3" without a rate is only a guess, by a tag
+                    if before[1] and sound.codec == "mp3" and not sound.sample_rate:
+                        now = (size, before[1], *now[2:])
+                    if not before[1] or now[1] in ("", before[1]):
+                        now = tuple(n or b for n, b in zip(now, before, strict=True))
+                if now != before:
+                    c.execute(
+                        "UPDATE u.podcast_episodes SET size = ?, codec = ?, sample_rate = ?, bits = ?, lead = ?, length = ? WHERE id = ?",
+                        (*now, asked - NUMBERS),
+                    )
             c.commit()
         except Exception:
             c.rollback()
@@ -677,7 +688,7 @@ def as_track(asked: int) -> dict | None:
     """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
     track's number asks here (database.get_track knows no episode), so no program ever gets one."""
     rows = database.query(
-        "SELECT e.title, e.duration, e.podcast, e.codec, e.bitrate, e.sample_rate, e.bits, p.title AS name, p.picture"
+        "SELECT e.title, e.duration, e.podcast, e.codec, e.sample_rate, e.bits, e.size, e.lead, e.length, p.title AS name, p.picture"
         " FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
         (asked - NUMBERS,),
     )

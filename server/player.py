@@ -169,7 +169,11 @@ def _track(number: int) -> dict | None:
     if not podcasts.is_one(number):
         return database.get_track(number)
     episode = podcasts.as_track(number)
-    return episode and episode | {"waveform": episodewave.there(number)}  # it can come while the episode plays
+    if not episode:
+        return None
+    if not episode["codec"] and (plays := podcastrelay.known(number)):  # told to who plays it, remembered later
+        episode |= podcasts.quality(plays.size, plays.sound, episode["duration"])
+    return episode | {"waveform": episodewave.there(number)}  # it can come while the episode plays
 
 
 def _resume_point(number: int, who: str) -> float:
@@ -2247,6 +2251,7 @@ class Player:
                 if self._listened != entry.entry:
                     self._listened = entry.entry
                     podcasts.heard_now(entry.track, who)
+                    episodewave.saw(entry.track)
                     if not self.outside:
                         episodeahead.played(entry.track)
                 if not self.outside:

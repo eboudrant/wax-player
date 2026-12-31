@@ -52,8 +52,8 @@ outside `"meters_coming"` is always false. The server keeps the place, not in pr
 `cases/podcasts.json`. 404: not one of this profile's.
 
 **What an episode's file is**: `codec` (`"mp3"`, `"aac"`, `"flac"`, as a track's), `bitrate` (the average in kbit/s, so "MP3 128 kbit/s"), `sample_rate` and `bits`, in every answer about an
-episode, in `/api/player` and in the queue. `""` and 0: not known. The server learns it when an episode is first played, or when its waveform is made; nobody is asked for it, so most
-episodes in a list have none. It can change when the publisher sends another file.
+episode, in `/api/player` and in the queue. `""` and 0: not known. The server learns it once somebody has listened to an episode (not in private listening), or when its waveform is made; the
+publisher is never asked for it, so many episodes in a list have none. It can change when the publisher sends another file.
 
 **The volume with a finger**: right and up are louder, by the distance and the speed. Up or down gives 5 at most in any 250 ms (with a limit under 50 a tenth of the
 limit, one at least), a slanted swipe too, and a quick flick exactly that: `cases/volume-swipe.json` has the rules, the finger's places and the volume at each. What is given on the way is sent, so nothing louder may be in it.
