@@ -110,7 +110,9 @@ button that changes the library, a device or a setting gets it; the owner's guid
 how the list looks afterwards; `_mine` is the one way to a list; `shared/cases/playlists.json` runs on the server and on `demo/fake-api.js`; a track's buttons in every list are `Playlists.trackButtons`), `tests/test_playlists.py`,
 `static/js/podcasts.js` (the Podcasts tab, `#podcast/<id>`, adding from a link (home only), and what an episode is while it plays: `isEpisode(t)`, `body.plays-episode`, where
 `.for-music` gives its place to `.for-episode`, 30 seconds back and forward; an episode has no album or heart, and its waveform and levels come later: look at `isEpisode` before using a track's number;
-likes of episodes: `u.podcast_likes`, by the episode's number, each profile's own, `GET /api/podcasts/liked`, `tests/test_episode_likes.py`; `fmtSound` says what an episode's file is;
+likes of episodes: `u.podcast_likes`, by the episode's number, each profile's own, `GET /api/podcasts/liked`, `tests/test_episode_likes.py`; bookmarks in an episode: `server/podcastmarks.py` (`u.podcast_marks`; an id is made by the client and stays with its episode and place,
+one that was taken away never comes back, taking away always works, the text is in no log and no list) and `static/js/bookmarks.js` (the button, the flags above the waveform, the list in the drawer in place of its tabs: `drawerTab` "marks"),
+`tests/test_podcastmarks.py`; `fmtSound` says what an episode's file is;
 invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
 `static/js/acts.js` (what a button does: `data-on-click="queueJump(3)"`, never `onclick="..."`: the page comes with a header, `pagefiles.may`, that lets the browser run our files and no
 other script. The words are read without eval: calls with plain values, `this.value`, `this.dataset.x`, `event`; more than that is a function of its own. What may be called is named one by one

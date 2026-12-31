@@ -61,7 +61,7 @@
   --wx-mark-yellow: var(--wx-yellow-400);     /* bookmarks.js: the colours of a bookmark, and a dark edge around them on a light theme */
   --wx-mark-green: var(--wx-mint-400);
   --wx-mark-blue: var(--wx-azure-400);
-  --wx-mark-pink: var(--wx-rose-300);
+  --wx-mark-pink: var(--wx-orchid-300);
   --wx-mark-edge: 0px;
   --wx-cast: 1;                               /* how much covers and meters throw a shadow */
   --wx-icon-size: 1em;                        /* icons keep their size in a theme with smaller text */
