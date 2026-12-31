@@ -130,6 +130,13 @@ class Entry:
     uncounted: bool = False  # a guest added it, now or once: it plays, and is nobody's listening
 
 
+def _is_called(other: dict, track: dict | None) -> bool:
+    """The device's own API names this very track."""
+    if not track or not other["title"]:
+        return False
+    return all(str(other[k]).casefold() == str(track.get(k) or "").casefold() for k in ("title", "artist") if other[k] and (k == "title" or track.get(k)))
+
+
 def _whose(e: Entry) -> str:
     return profiles.chosen(e.ear or e.by)
 
@@ -1158,8 +1165,8 @@ class Player:
         self.transport, self._unasked_at = "STOPPED", time.time()
         return True
 
-    def _silent_after_a_seek(self, transport: str, qpos: int | None, other: dict | None) -> bool:
-        """(lock held) The device was just told to seek, and now says that it stopped, or that it has nothing: it opens the file anew (an episode:
+    def _silent_after_a_seek(self, transport: str, uri: str, other: dict | None) -> bool:
+        """(lock held) The device played, was just told to seek, and now says that it stopped, or that it has nothing: it opens the file anew (an episode:
         at its publisher), which takes a moment. No news: it is on its way, and the next jump counts from where this one leads. At the end of
         the track, or after a while, it is believed."""
         s = self._sought
@@ -1172,22 +1179,28 @@ class Player:
             or self.external
             or self.user_stopped
             or not 0 <= self.index < len(self.queue)
-            or 0 < self.duration <= s.target + now - s.at + END_MARGIN
+            or self.transport not in ("PLAYING", "TRANSITIONING")  # paused: Play is to start it anew where the device has nothing
         ):
             self._sought = None
             return False
-        if transport not in ("STOPPED", "NO_MEDIA_PRESENT", "TRANSITIONING") or qpos not in (None, self.index):
+        if transport not in ("STOPPED", "NO_MEDIA_PRESENT", "TRANSITIONING") or (uri and self._queue_pos(uri) != self.index):
             return False
-        if transport == "TRANSITIONING" and qpos is not None:
+        if transport == "TRANSITIONING" and uri:
             return False  # it says so itself
-        if other and other["state"] == "play" and not self._names(other, _track(self.queue[self.index].track)):
+        track = _track(self.queue[self.index].track)
+        if other and other["state"] == "play" and not _is_called(other, track):
             return False  # another source is on
-        if self.transport == "PLAYING":
-            self.transport = "TRANSITIONING"
+        length = self.duration or (track and track["duration"]) or 0
+        if 0 < length <= s.target + now - s.at + END_MARGIN:
+            return False  # the track is over
         if self._seek_hold:
             self._seek_hold.at = self._seek_hold.seen = now
-        else:  # it had reported its new place already
-            self._hold_seek(s.target, self.index, now)
+        else:  # it had reported its new place already, and played on from there
+            at = self.clock.position(now) if self.transport == "PLAYING" else None
+            self._hold_seek(self.position if at is None else at, self.index, now)
+        self.transport = "TRANSITIONING"
+        self.last_playing_position = self.position  # not the place before a jump back from the end
+        self._last_poll = now  # nobody hears it meanwhile
         return True
 
     def _still_the_one_before(self, transport: str, qpos: int | None) -> bool:
@@ -1642,8 +1655,7 @@ class Player:
         for longer than NAMED: a stream can play the same song."""
         if not track or self._still_since is None or time.time() - self._still_since > NAMED:
             return False
-        same = [str(other[k]).casefold() == str(track.get(k) or "").casefold() for k in ("title", "artist") if other[k] and (k == "title" or track.get(k))]
-        return bool(other["title"]) and all(same)
+        return _is_called(other, track)
 
     def _file_teller(self, number: int):
         """What says a pause or a play (`_command`) to the file that is on."""
@@ -2424,7 +2436,7 @@ class Player:
                 return
             if not standby and self._still_the_one_before(info.get("CurrentTransportState", ""), self._queue_pos(uri)):
                 return
-            if not standby and self._silent_after_a_seek(info.get("CurrentTransportState", ""), self._queue_pos(uri), other):
+            if not standby and self._silent_after_a_seek(info.get("CurrentTransportState", ""), uri, other):
                 return
             self.transport = info.get("CurrentTransportState", "")
             if standby:
