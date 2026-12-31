@@ -51,6 +51,12 @@ be, as long as it plays: a place for them can be kept free. Both false, or missi
 outside `"meters_coming"` is always false. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
 `cases/podcasts.json`. 404: not one of this profile's.
 
+**An episode can stand in a playlist and in the queue** (`"episodes_in_lists"` in `can`; without it send no episode's number there): its number may be among `track_ids`
+wherever tracks are put in. One that this profile does not follow, or that is gone, is left out and counted in `missing`; nothing left: 404. Its line in a playlist has
+`"kind": "episode"`, and `can_play`; when that is false, `why` says `"gone"` (its podcast no longer has it) or `"left"` (no longer followed, or podcasts are turned off), its `id` may be
+null or not, and it is passed over. It is no track whose file is gone: whoever follows the podcast again has it again. `episodes` of a playlist: how many of its `tracks` are episodes.
+In the queue `position` and `played` are there for whoever it plays for only. Each goes on at its listener's place. The title beside the podcast's name: `cases/podcasts.json`, `beside`.
+
 **An episode can be liked** (`"episode_likes"` in `can`): `POST /api/like` `{"kind": "episode", "id": <its number>, "liked": true}`, by who follows its podcast; taking a like back
 always works. `liked` is in every answer about an episode and in `/api/player`, and `likes` there tells of it with the kind `episode`. `GET /api/podcasts/liked?start=0`: those of all
 podcasts, the last liked first, 50 at a time; a like that changes between two pages moves the rest by one, so pass over a number that is there already, and read again when `likes` tells of a change. Told later: the line `like` with `"kind": "episode"` and the names that the line `episode` has. A like goes with the podcast, 30 days after

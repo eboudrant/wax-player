@@ -30,7 +30,7 @@ const Asleep = (() => {
     }
     const now = items.findIndex(t => t.pos === index);  // -1: nothing was played yet, or it is no longer in the library
     const after = items.findIndex(t => t.pos > index);
-    if (start === 'next') return after >= 0 ? at(after) : repeat === 'off' ? null : at(0);
+    if (start === 'next') return after >= 0 ? at(after) : repeat === 'off' || items.every(t => t.kind === 'episode') ? null : at(0);
     if (start === 'previous') return at(position > 3 && now >= 0 ? now : Math.max(0, items.filter(t => t.pos < index).length - 1));
     if (now < 0) return at(Math.max(0, after));
     return position < 1 && after < 0 ? at(0) : items[now].kind === 'episode' ? at(now)  // it goes on at its listener's own place

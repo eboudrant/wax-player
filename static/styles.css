@@ -995,6 +995,7 @@ body.has-now-playing.np-tall-seek .queue-drawer [role="tabpanel"] { padding-bott
 .history-resume { font-size: var(--wx-text-2xs); color: rgb(var(--wx-primary)); border: 1px solid rgb(var(--wx-primary) / .35); border-radius: var(--wx-radius-full); padding: 2px 8px; white-space: nowrap; }
 .history-resume:hover { background: rgb(var(--wx-primary) / .1); }
 .queue-row.current { background: rgb(var(--wx-primary) / 0.08); }
+@media (max-width: 767px) { .queue-row .queue-episode { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; } }  /* its end tells one from another */
 .queue-row.current .queue-title { color: rgb(var(--wx-primary)); }
 .queue-section {
   padding: 1rem 0.5rem 0.25rem;

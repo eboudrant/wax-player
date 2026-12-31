@@ -918,15 +918,16 @@ function _queueRowHtml(it, total, current = -1) {
       <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
       <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
       <button class="track-action" data-on-click="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
+  const title = episode ? titleBeside(it) : it.title;
   return `
     <div class="queue-row ${cls}" data-entry="${it.entry ?? ''}" data-on-click="queueJump(${key})" title="Play this ${episode ? 'episode' : 'track'}">
       ${art}
       <div class="min-w-0">
-        <p ${rowKey([shownTitle(it), it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate">${esc(shownTitle(it))}</p>
+        <p ${rowKey([title, it.artist].filter(Boolean).join(', '))} data-slide class="queue-title text-sm text-on-surface truncate${episode ? ' queue-episode' : ''}">${esc(title)}</p>
         <p class="text-xs text-on-surface-v truncate">${episode ? esc([it.album, goesOn && Podcasts.leftText(it)].filter(Boolean).join(' · ')) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
         ${goesOn ? Podcasts.bar(it) : ''}
       </div>
-      <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${episode ? fmtHours(it.duration) : fmtDuration(it.duration)}</span>${buttons}</div>
+      <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${episode ? (it.duration ? fmtHours(it.duration) : '') : fmtDuration(it.duration)}</span>${buttons}</div>
     </div>`;
 }
 
@@ -969,6 +970,11 @@ async function _loadQueue(force = false, opened = false) {
   const held = holdPlace(list, () => Keys.keep(list, () => { list.innerHTML = html; }));
   if (opened || !held) list.querySelector('.queue-row.current')?.scrollIntoView({ block: 'nearest' });
   return true;
+}
+
+/** How far somebody got in an episode has changed (podcasts.js): that is no change of the queue, which does not tell of it. */
+function queuePlacesChanged() {
+  if (queueIsOpen() && drawerTab === 'queue' && _queueShown?.items.some(isEpisode)) _loadQueue(true);
 }
 
 let _queueTracks = [];  // what plays and what comes next, as the list shows it

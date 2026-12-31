@@ -281,12 +281,12 @@
       const p = playlistHere(id);
       if (!p) return { status: 404, error: 'not found' };
       const lines = p.lines.filter(l => l.removed_at === null), here = lines.filter(l => canQueue(l.track));
-      if (!here.length) return { status: 409, error: lines.length ? 'the files of this playlist are gone' : 'this playlist is empty' };
+      if (!here.length) return { status: 409, error: lines.some(l => isEpisode(l.track)) ? 'nothing in this playlist can be played now' : lines.length ? 'the files of this playlist are gone' : 'this playlist is empty' };
       if ((item ?? null) !== null && !Number.isInteger(item)) return { status: 409, error: 'item must be a number' };
       const at = (item ?? null) === null ? 0 : lines.findIndex(l => l.item === item);
       if (at < 0) return { status: 409, error: 'this track is not in the playlist any more' };
       const start = lines.slice(0, at).filter(l => canQueue(l.track)).length;
-      if (start === here.length) return { status: 409, error: 'the file of this track is gone, and nothing comes after it' };
+      if (start === here.length) return { status: 409, error: isEpisode(lines[at].track) ? 'this episode cannot be played, and nothing comes after it' : 'the file of this track is gone, and nothing comes after it' };
       return { ids: here.map(l => l.track), start };
     }
 
@@ -1050,8 +1050,8 @@
 
     const entries = ids => ids.filter(canQueue).map(id => ({ entry: s.nextEntry++, track: id, by: who }));
     /** With episodes among them it is said how many of what was asked for are not there; none at all: 404. */
-    function missingOf(ids) {
-      if (!ids.some(isEpisode)) return {};
+    function missingOf(ids, asked) {
+      if (asked.playlist !== undefined || !ids.some(isEpisode)) return {};
       if (!ids.some(canQueue)) throw new Gone('not found');
       return { missing: ids.filter(id => !canQueue(id)).length };
     }
@@ -1090,7 +1090,7 @@
           }
           const list = body.playlist !== undefined ? playlistToPlay(body.playlist, body.item) : null;
           const ids = list ? list.ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
-          const missing = missingOf(ids);
+          const missing = missingOf(ids, body);
           s.queue = entries(ids);
           s.cursor = null;
           let index = list ? list.start : Number(body.index || 0);
@@ -1229,7 +1229,7 @@
         }
         case 'queue/add': {
           const ids = body.playlist !== undefined ? playlistToPlay(body.playlist).ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
-          const add = entries(ids), missing = missingOf(ids);
+          const add = entries(ids), missing = missingOf(ids, body);
           if (s.original && (body.where !== 'next' || !s.queue.length)) s.original.push(...add.map(q => q.entry));
           if (!s.queue.length) {
             s.queue = add;

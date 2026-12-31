@@ -335,6 +335,12 @@ test('the discs of a set as one disc: the cases, on the page\'s own code', () =>
   for (const c of numbered) assert.deepEqual(names(OneDisc.numbered(c.tracks.map(ref => ({ ref })), c.track, c.typed)), c.out, c.name);
 });
 
+test('an episode\'s title beside the name of its podcast: the cases, on the page\'s own code', () => {
+  const src = fs.readFileSync(path.join(SHARED, '../static/js/podcasts.js'), 'utf8').split('const Podcasts = ')[0];
+  const titleBeside = vm.runInContext(`${src};titleBeside`, vm.createContext({}));
+  for (const { name, podcast, title, short_title, shown } of json('cases/podcasts.json').beside) assert.equal(titleBeside({ title, short_title, artist: podcast }), shown, name);
+});
+
 test('music for a device that sleeps: the cases, on the page\'s own code', () => {
   const Asleep = vm.runInContext(`${fs.readFileSync(path.join(SHARED, '../static/js/asleep.js'), 'utf8')};Asleep`, vm.createContext({ Acts }));
   const { asks, here, list } = json('cases/asleep.json');

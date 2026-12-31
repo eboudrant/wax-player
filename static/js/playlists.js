@@ -300,10 +300,10 @@ const Playlists = (() => {
   }
 
   function _lineHtml(i) {
-    const gone = !canPlay(i), episode = isEpisode(i), title = shownTitle(i), goesOn = episode && !gone && Podcasts.begun(i);
+    const gone = !canPlay(i), episode = isEpisode(i), title = episode ? titleBeside(i) : i.title, goesOn = episode && !gone && Podcasts.begun(i);
     const art = i.art_hash ? `<img src="/art/${esc(i.art_hash)}-300.jpg" alt="" loading="lazy" class="w-10 h-10 rounded object-cover">`
       : `<span class="w-10 h-10 rounded bg-surface flex items-center justify-center"><i class="bi ${episode ? 'bi-mic' : 'bi-vinyl'} text-outline-v"></i></span>`;
-    const sub = episode ? (gone ? (i.why === 'gone' ? 'Its podcast no longer has it' : 'You no longer follow its podcast') : [Podcasts.link(i), goesOn && esc(Podcasts.leftText(i))].filter(Boolean).join(' · '))
+    const sub = episode ? (gone ? (i.why === 'gone' ? 'Its podcast no longer has it' : Podcasts.off() ? 'Podcasts are turned off' : 'You no longer follow its podcast') : [Podcasts.link(i, true), goesOn && esc(Podcasts.leftText(i))].filter(Boolean).join(' · '))
       : gone ? 'Its file is gone' : [i.artist && artistLink(i.artist), esc(i.album)].filter(Boolean).join(' · ');
     return `
       <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="Play from here"`}>
@@ -315,7 +315,7 @@ const Playlists = (() => {
           ${goesOn ? Podcasts.bar(i) : ''}
         </div>
         ${gone ? '<span></span><span></span>' : `<span data-on-click="event.stopPropagation()">${heartButton(episode ? 'episode' : 'track', i.id, i.liked)}</span>
-        <span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? fmtHours(i.duration) : fmtDuration(i.duration)}</span>`}
+        <span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
         <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(title)}"><i class="bi bi-x-lg"></i></button>
       </div>`;
   }
@@ -369,6 +369,16 @@ const Playlists = (() => {
   /** How far somebody got in an episode has changed, or whom they follow (podcasts.js). */
   function placesChanged() {
     if (page?.items.some(isEpisode)) _touched(page.id);
+  }
+
+  /** The episode that plays, when the open playlist has it: its place moves on (podcasts.js). */
+  const episodeHere = id => page?.items.find(i => i.id === id && canPlay(i));
+
+  function linesAgain() {
+    if (drag || !page?.items.some(isEpisode)) return;
+    const on = episodeHere(playerState?.track?.id);
+    for (const i of page.items) if (on && i.id === on.id) i.position = on.position;  // it may be in it twice
+    _drawLines();
   }
 
   const play = (how = {}) => page && playerCommand('play', { playlist: page.id, ...how });
@@ -753,7 +763,7 @@ const Playlists = (() => {
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
     nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
-    trackButtons, trackMenu, forAdding, mark, liked, placesChanged, again, setSort: setSortBy, SORTS, sort: () => sort,
+    trackButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
   };
 })();
 

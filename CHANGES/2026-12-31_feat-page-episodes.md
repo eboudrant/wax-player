@@ -8,8 +8,8 @@ Prompts summary: "and add to playlist", for episodes of podcasts, songs and epis
 
 ## Design
 - An episode's three dots begin with "Play next", "Add to queue" and "Add to a playlist", as a track's do.
-- Its line in a playlist and in Up next: the podcast's picture, its short title, "Night Drive · 1 h 12 left" with the bar once it is begun, and its whole length. It goes on where the listener stopped.
-- An episode that cannot be played stays, gray, and is passed over: "Its podcast no longer has it" or "You no longer follow its podcast". "Remove them" is about files that are gone only, as an episode may come back.
+- Its line in a playlist and in Up next: the podcast's picture, its title without the podcast's name and number, as the name stands beside it (`shared/cases/podcasts.json`, `beside`), "Night Drive · 1 h 12 left" with the bar once it is begun, and its whole length. It goes on where the listener stopped.
+- An episode that cannot be played stays, gray, and is passed over: "Its podcast no longer has it" "You no longer follow its podcast" or, while they are off, "Podcasts are turned off". "Remove them" is about files that are gone only, as an episode may come back.
 - A playlist says "5 tracks, 2 episodes"; its length leaves out what cannot be played.
 - "Save as a playlist" in Up next takes the episodes too. Played in this browser instead of a device that sleeps, a queue comes whole, with its episodes: `shared/cases/asleep.json` has the rule.
 - Every line of a playlist stays equally high, as dragging counts on that.
@@ -25,5 +25,5 @@ Prompts summary: "and add to playlist", for episodes of podcasts, songs and epis
 
 ## Files modified
 - `static/js/playlists.js`, `podcasts.js`, `player.js`, `asleep.js`, `album.js`, `static/styles.css`
-- `demo/fake-api.js`, `shared/cases/asleep.json`, `CLAUDE.md`
-- `tests/demo.test.js`, `tests/screenshots/`
+- `demo/fake-api.js`, `shared/cases/asleep.json`, `shared/cases/podcasts.json`, `shared/README.md`, `CLAUDE.md`
+- `tests/demo.test.js`, `tests/shared.test.js`, `tests/screenshots/`
