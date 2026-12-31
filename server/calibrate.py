@@ -169,7 +169,6 @@ def start(pl) -> dict:
             if pl.testing:
                 raise ValueError("a device test is running on this device")
             run = Run(pl, _saved_state(pl))
-            pl._asking = None  # an episode whose publisher was asked: it begins when the music comes back
             pl.calibrating = True  # its poll thread leaves the device alone until the end
             pl._close_listen("stopped")  # what was heard stays in the history; Play resumes from there
             pl.listen_entry = None
