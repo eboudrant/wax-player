@@ -7,7 +7,7 @@ from unittest import mock
 import test_podcast_play
 from test_podcast_play import LENGTH
 
-from server import database, player, podcastrelay, podcasts, profiles
+from server import calibrate, database, player, podcastrelay, podcasts, profiles
 
 AT = 1800
 BEGINS = AT - podcasts.EARLIER
@@ -390,6 +390,8 @@ class MixedTest(test_podcast_play.EpisodeTest):
         s = self.pl.state()
         self.assertEqual((self.now(), s["playing"], s["error"]), ("E", False, "no answer"))
         self.dev.call = real
+        self.poll("STOPPED", 0, 200)
+        self.assertEqual((self.now(), self.pl.state()["error"]), ("E", "no answer"), "a look at the device does not go on with another one")
         self.pl.resume()
         self.assertIn(f"/media/{self.number}", self.starts())
 
@@ -417,15 +419,18 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.until(lambda: self.pl._asking is None)
         self.poll("STOPPED", 0, 200)
         s = self.pl.state()
-        self.assertEqual((s["playing"], self.pl.ended), (False, True))
+        self.assertEqual((self.now(), s["playing"]), ("E", False))
         self.assertIn("could not be had", s["error"])
+        self.pl.resume()
+        self.assertEqual(self.now(), "E", "not heard yet: Play tries it again")
+        self.until(lambda: self.pl._asking is None)
 
     def test_next_after_five_asks_again(self):
         self.server.answers["/walk1.mp3"] = lambda h: h.say(404)
         with mock.patch.object(podcastrelay, "AGAIN", 0):
             self.queue(1, *["E"] * 9)
             self.ends()
-            self.until(lambda: self.pl.ended)
+            self.until(lambda: "in a row" in self.pl.state()["error"])
             at = self.pl.index
             self.server.answers["/walk1.mp3"] = self.publisher
             self.pl.next()
@@ -490,3 +495,133 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.poll("PLAYING", 1800)
         self.assertFalse(self.pl.state()["track"].get("meters_coming"))
         self.assertEqual(self.pl._leads_to, 0, "moved back on the device itself, it stays there")
+
+    def test_that_very_moment(self):
+        """The publisher has not answered: what is pressed, which entry is on then, for whom, and what is kept."""
+        bo = profiles.add("Bo", None)  # does not follow the podcast
+
+        def play_by(who):
+            with profiles.use(who):
+                self.pl.resume()
+
+        def restarts():
+            self.pl._save_queue()
+            self.pl._asking = None  # its threads end with it
+            self.pl = self.a_player(queue_file=self.pl.queue_file)
+
+        def off():
+            self.switch(False)
+
+        moments = {  # what: (how, the current one, plays, it starts after all)
+            "nothing": (lambda: None, "E", True, True),
+            "stop": (lambda: self.pl.stop(), "E", False, False),
+            "pause": (lambda: self.pl.pause(), "E", False, False),
+            "another choice": (lambda: self.pl.play_tracks([2]), 2, True, False),
+            "next": (lambda: self.pl.next(), 2, True, False),
+            "somebody else presses Play": (lambda: play_by(bo if self.who == "main" else "main"), "E", True, True),
+            "podcasts are turned off": (off, 2, False, False),
+            "the server stops": (restarts, "E", False, False),
+        }
+        for number, (what, (does, on, plays, starts)) in enumerate(moments.items()):
+            for self.who in ("main", bo):
+                with self.subTest(what, who=self.who):
+                    self.pl = self.a_player(queue_file=self.root / f"q{number}{self.who}.json")
+                    self.put(AT)
+                    slow = self.slow()
+                    self.queue(1, "E", 2)
+                    self.poll("PLAYING", 60, 200)
+                    self.pl.pause()
+                    self.poll("PAUSED_PLAYBACK", 60, 200)
+                    self.pl._paused_at = time.time() - player.PAUSE_ENDS_LISTEN - 1  # long ago: whoever goes on takes it over
+                    with profiles.use(self.who):
+                        self.pl.jump(1)
+                    self.until(lambda slow=slow: slow.asked)
+                    asked = self.pl.queue[1]
+                    does()
+                    slow.go.set()
+                    self.until(lambda: self.pl._asking is None)
+                    time.sleep(0.05)
+                    s = self.pl.state()
+                    self.assertEqual((self.now(), s["playing"]), (on, plays))
+                    self.assertEqual(f"/media/{self.number}" in self.dev.uri, starts)
+                    if on == "E":
+                        asked = self.pl.queue[self.pl.index]
+                    self.assertEqual((asked.by, asked.ear), ("main", "" if self.who == "main" else bo), "who chose it, and nobody else")
+                    self.assertEqual((self.place(), self.place(bo)), ((AT, 0), None), "not heard yet: every place is as it was")
+                    if what == "podcasts are turned off":
+                        self.switch(True)
+
+    def test_a_pause_that_comes_as_it_is_chosen(self):
+        """The device is still being stopped, or the track before has just ended: no pause is lost."""
+        for refused in (False, True):
+            with self.subTest(refused=refused):
+                slow = self.slow()
+                self.queue(1, "E")
+                self.poll("PLAYING", 60, 200)
+                real, stops, go = self.dev.call, threading.Event(), threading.Event()
+
+                def call(service, action, real=real, stops=stops, go=go, refused=refused, **args):
+                    if action == "Stop":
+                        stops.set()
+                        go.wait(5)
+                    if action == "Pause" and refused:
+                        raise player.UpnpError("not now", code=701)
+                    return real(service, action, **args)
+
+                self.dev.call = call
+                tap = threading.Thread(target=self.pl.jump, args=(1,))
+                tap.start()
+                stops.wait(5)
+                pause = threading.Thread(target=self.pl.pause)
+                pause.start()
+                time.sleep(0.1)
+                go.set()
+                tap.join(5)
+                pause.join(5)
+                self.dev.call = real
+                slow.go.set()
+                time.sleep(0.2)
+                self.assertEqual((self.now(), self.pl.state()["playing"]), ("E", False))
+                self.assertNotIn(f"/media/{self.number}", self.dev.uri)
+
+    def test_a_pause_on_its_way_as_the_track_ends(self):
+        slow = self.slow()
+        self.queue(1, "E")
+        self.poll("PLAYING", 198, 200)
+        real = self.dev.call
+
+        def call(service, action, **args):
+            if action == "Pause":
+                self.dev.call = real
+                self.poll("STOPPED", 0, 200)  # its end is seen meanwhile
+            return real(service, action, **args)
+
+        self.dev.call = call
+        self.pl.pause()
+        slow.go.set()
+        time.sleep(0.2)
+        self.assertFalse(self.pl.state()["playing"])
+        self.assertNotIn(f"/media/{self.number}", self.dev.uri)
+
+    def test_many_taps_are_no_missing_episode(self):
+        slow = self.chosen()
+        for _ in range(7):
+            self.pl.jump(1)
+        time.sleep(0.6)
+        self.assertEqual((self.now(), self.pl.state()["error"]), ("E", ""))
+        self.answers(slow)
+        self.assertIn(f"/media/{self.number}", self.starts())
+
+    def test_a_calibration_begins_meanwhile(self):
+        self.put(AT)
+        slow = self.chosen()
+        self.addCleanup(calibrate._runs.pop, self.dev.udn, None)
+        with mock.patch.object(calibrate, "click_file"), mock.patch.object(calibrate, "_follow"):
+            calibrate.start(self.pl)
+        slow.go.set()
+        time.sleep(0.2)
+        self.assertIn("/calibration/", self.dev.uri, "the clicks play on")
+        calibrate._restore(calibrate._runs[self.dev.udn])
+        self.until(lambda: self.pl._asking is None)
+        self.assertIn(f"/media/{self.number}", self.dev.uri, "and it begins when the music comes back")
+        self.assertEqual(self.pl._goes_on[1], BEGINS)

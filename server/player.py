@@ -81,6 +81,7 @@ AWAY_SHORT = browser.AWAY_SHORT
 GONE_SECONDS = 120.0  # a device that played and has not answered for this long no longer plays (switched off, a page closed)
 LED_NEAR, LED_AGAIN, LED_MOST = 30.0, 10.0, 3  # an episode that is so far before its place is sent there again after so many seconds, so often
 NOT_PLAYED_SECONDS = 6.0  # seconds a device stays stopped on a track it was just given: it cannot play it
+BUSY_SECONDS = 20.0  # an episode whose turn has come waits so long for a place at the publishers (podcastrelay)
 MISSING_MOST = 5  # episodes in a row that could not be had: then only music is looked for
 NOT_PLAYED_MOST = 3  # that many in a row, and it stays there
 NOTICE_SECONDS = 12.0  # how long the page is told of a track that was passed over
@@ -831,7 +832,7 @@ class Player:
         if not number and any(map(podcasts.is_one, track_ids)):
             number = self._new_command()  # before a publisher is asked, as in play_episode
             start = max(0, min(start, len(track_ids) - 1)) if start is not None else random.randrange(len(track_ids)) if shuffle else 0
-            wanted, start = start, self._to_be_had(track_ids, start)
+            wanted, start = start, self._to_be_had(track_ids, start, number)
             if start != wanted:
                 t = _track(track_ids[wanted])
                 self._notice = (f"{t['title'] if t else 'An episode'} could not be had: on to the next one", time.time() + NOTICE_SECONDS)
@@ -1048,13 +1049,26 @@ class Player:
         try:
             with contextlib.suppress(podcasts.NotHere, podcastrelay.Failed, sqlite3.Error):
                 if podcasts.ready() and podcasts.follows(episode, who):
-                    podcastrelay.file(episode, podcasts.address(episode, mine=False))
+                    self._look_at(episode, podcasts.address(episode, mine=False), BUSY_SECONDS, lambda: self._asking is asked)
                     there = True
         finally:
             with self.lock:
                 if self._asking is asked:  # else something else was wanted meanwhile
                     self._answered(asked, there)
             self._wake.set()
+
+    @staticmethod
+    def _look_at(episode: int, address: str, seconds: float, wanted) -> None:
+        """Its publisher is asked. While all places there are taken, by what was tapped just before say, it waits for one: busy is not gone."""
+        until = time.monotonic() + seconds
+        while True:
+            try:
+                podcastrelay.file(episode, address)
+                return
+            except podcastrelay.Failed as e:
+                if e.status != 503 or time.monotonic() > until or not wanted():
+                    raise
+            time.sleep(0.25)
 
     def _answered(self, asked: Asked, there: bool) -> None:
         """(lock held)"""
@@ -1066,8 +1080,10 @@ class Player:
                 self._play_at(nxt)
             else:
                 self._end_of_queue()
+                self.ended = False  # it was not heard: Play tries it again
         except UpnpError as e:
             self.error = str(e)
+            self._halt()  # it stays the current one, for Play to try again
 
     def _not_had(self) -> int | None:
         """(lock held) The episode that is on cannot be had: what comes in its stead, and it is said."""
@@ -1089,7 +1105,7 @@ class Player:
         self.transport = "STOPPED"
         return True
 
-    def _to_be_had(self, track_ids: list[int], start: int) -> int:
+    def _to_be_had(self, track_ids: list[int], start: int, number: int) -> int:
         """Where a new queue begins that is asked for from `start`, an episode: there, or at the next one that can be had. No lock is held."""
         for n in range(start, len(track_ids)):
             if not podcasts.is_one(track_ids[n]):
@@ -1097,7 +1113,7 @@ class Player:
             if n - start >= MISSING_MOST:
                 continue
             with contextlib.suppress(podcasts.NotHere, podcastrelay.Failed):
-                podcastrelay.file(track_ids[n], podcasts.address(track_ids[n], mine=True))
+                self._look_at(track_ids[n], podcasts.address(track_ids[n], mine=True), BUSY_SECONDS / 4, lambda: number == self._commands)
                 return n
         raise UpnpError("this episode cannot be had from its publisher now")
 
@@ -1373,7 +1389,7 @@ class Player:
 
         def tell(action: str) -> bool:
             with self.lock:  # not between the two requests that start a track: a pause would be lost
-                if number != self._commands:
+                if number != self._commands or (action == "pause" and self._unasked()):
                     return False
                 self._tell_file(action)
             return True
@@ -1562,6 +1578,8 @@ class Player:
             if self._pausing == number:
                 self._pausing = -1
         with self.lock:
+            if number == self._commands and self._unasked():  # one track was over just then, and it is an episode's turn
+                return self.state()
             if so == "STOPPED" and self._started == started:  # between two tracks: the next one does not start, somebody said pause
                 self._halt()
             if so == "" and number == self._commands and self.transport == "PLAYING" and not self.external and self._started == started:
@@ -1629,7 +1647,11 @@ class Player:
                     at = _resume_point(e.track, profiles.chosen(e.by))  # who it played for, also when another person goes on with it
                     with self._theirs(self.index):
                         return self._play_at(self.index, at)
-                if self._long_paused() and (own := self._own_place(self.queue[self.index]) if 0 <= self.index < len(self.queue) else None) is not None:
+                if (
+                    self._long_paused()
+                    and not self.external
+                    and (own := self._own_place(self.queue[self.index]) if 0 <= self.index < len(self.queue) else None) is not None
+                ):
                     with self._theirs(self.index):
                         return self._play_at(self.index, own)
                 self._spot_since = time.time()  # what is heard from here on is later than what was said while it was paused
@@ -2657,7 +2679,7 @@ class Player:
         self.lev.cancel()
         self.clock.reset()
         self.transport, self.was_playing, self.user_stopped = "STOPPED", False, True
-        self.external, self.now, self.other = False, None, None
+        self.external, self.now, self.other, self._asking = False, None, None, None
         self._vanished = True
 
     # ── state for the UI ──────────────────────────────────
