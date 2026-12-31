@@ -977,7 +977,7 @@
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
       <div class="npf-transport">
         <button id="npf-shuffle" class="npf-icon npf-mode for-music" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
-        <button id="npf-marks-open" class="npf-marks-open for-episode hidden-place" data-on-click="Bookmarks.toggle()" title="Bookmarks" disabled><i class="bi bi-bookmark-fill" aria-hidden="true"></i><span id="npf-marks-n"></span></button>
+        <button id="npf-marks-open" class="npf-marks-open for-episode hidden-place" data-on-click="Bookmarks.toggle()" title="Bookmarks" aria-controls="queue-drawer" aria-expanded="false" disabled><i class="bi bi-bookmark-fill" aria-hidden="true"></i><span id="npf-marks-n"></span></button>
         <button class="npf-btn for-episode" data-on-click="Podcasts.jump(-30)" title="30 seconds back" aria-label="30 seconds back"><span class="jump-30"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">30</b></span></button>
         <button id="npf-prev" class="npf-btn for-music" data-on-click="playPrevious()" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
         <button id="npf-play" class="npf-btn npf-btn-main" data-on-click="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>

@@ -52,6 +52,26 @@ class MarksTest(test_episode_likes.LikesBase):
         self.assertEqual(self.make(), (200, {"id": A, "gone": True}), "for good")
         self.assertEqual(self.post({"id": A, "color": "pink"})[1], {"id": A, "gone": True})
 
+    def test_taken_away_before_it_is_known(self):
+        self.assertEqual(self.post({"id": B, "gone": True}), (200, {"id": B, "gone": True}))
+        self.said(self.mark_line(B))
+        self.assertEqual(self.marks(), [], "told later: it stays away")
+
+    def test_an_absurd_place_stops_no_batch(self):
+        self.assertEqual(self.said(self.mark_line(B, position=10**400), self.mark_line()), ["refused:line", "taken"])
+
+    def test_undo_in_an_episode_that_left_its_feed(self):
+        kim = self.somebody_else()
+        self.make()
+        self.change("UPDATE u.podcast_episodes SET gone = 5 WHERE id = ?", self.number - podcasts.NUMBERS)
+        self.post({"id": A, "gone": True})
+        self.assertEqual(self.make(B)[0], 404, "by its number alone: none")
+        self.assertEqual(self.make(B, podcast=1, title="Another")[0], 404)
+        self.assertEqual(self.make(B, podcast=1, title=TITLE)[0], 200)
+        self.assertEqual([m[0] for m in self.marks()], [B])
+        self.assertEqual(self.make(B, who=profiles.add("Lee"), podcast=1, title=TITLE)[0], 404, "does not follow it")
+        self.assertEqual(self.make(B, who=kim)[0], 404)
+
     def test_an_id_stays_where_it_is(self):
         self.make()
         got = self.post({"id": A, "episode": self.other, "position": 900, "comment": "here"})[1]
@@ -60,13 +80,22 @@ class MarksTest(test_episode_likes.LikesBase):
         self.assertEqual([m[:2] for m in self.marks()], [(A, 61.3)])
 
     def test_what_is_refused(self):
-        for more in ({"id": "short"}, {"id": 5}, {"position": -1}, {"position": "5"}, {"position": True}, {"position": 1e9}, {"color": "red"}, {"color": 5}):
+        for more in (
+            {"id": "short"},
+            {"id": 5},
+            {"position": -1},
+            {"position": "5"},
+            {"position": True},
+            {"position": 1e9},
+            {"position": 10**400},
+            {"color": "red"},
+            {"color": 5},
+        ):
             self.assertEqual(self.make(**{"mark": more.pop("id", A), **more})[0], 400, more)
         self.assertEqual(self.make(comment="x" * 201)[0], 400)
         self.assertEqual(self.make(comment=["x"])[0], 400)
         self.assertEqual(self.make(comment="\ud800x")[0], 200, "half of a character goes")
         self.assertEqual(self.post({"id": B, "color": "blue"})[0], 404)
-        self.assertEqual(self.post({"id": B, "gone": True})[0], 404)
         self.assertEqual(self.make(B, episode=self.number + 9)[0], 404)
         self.assertEqual(self.make(B, who=profiles.add("Kim"))[0], 404, "does not follow it")
 

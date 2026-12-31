@@ -28,6 +28,7 @@ function _applyDrawerTab() {
   const panels = { history: 'history-list', album: 'album-panel', queue: 'queue-list' };
   document.getElementById('queue-drawer').classList.toggle('shows-marks', drawerTab === 'marks');
   document.getElementById('marks-list').classList.toggle('hidden', drawerTab !== 'marks');
+  litDrawer();
   for (const tab of DRAWER_TABS) {
     const on = tab === drawerTab;
     const btn = document.getElementById(`drawer-tab-${tab}`);

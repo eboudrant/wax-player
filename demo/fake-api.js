@@ -717,9 +717,9 @@
       if (!/^[A-Za-z0-9]{32}$/.test(body.id)) return bad('id has 32 letters and digits');
       const old = marks.find(m => m.id === body.id);
       if (body.gone === true) {
-        if (!old) return no;
-        marks.splice(marks.indexOf(old), 1, { id: old.id, episode: 0 });
-        return ok({ id: old.id, gone: true });
+        if (old) marks.splice(marks.indexOf(old), 1);
+        marks.push({ id: body.id, episode: 0 });  // one that is not known too: what makes it may come later
+        return ok({ id: body.id, gone: true });
       }
       if (!s.podcastsOn) return podcastsOff();
       if (body.color != null && !MARK_COLORS.includes(body.color)) return bad('There is no such color');

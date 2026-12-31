@@ -11,11 +11,16 @@ const Bookmarks = (() => {
   const COLORS = [['', 'No color'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['pink', 'Pink']];
   const $ = id => document.getElementById(id);
 
-  let of = null;         // the episode they are of: { id, duration, title }
+  let of = null;         // the episode they are of: { id, duration, title, names }
   let marks = null;      // by place; null: not read yet
+  let whole = false;     // whether `marks` is all there are, not only what was saved before they were read
   let turn = 0;          // counts what makes an answer on its way out of date
+  let person = 0;        // counts who listens: what one began is never sent, nor shown, as the next one's
+  let waits = 0;         // changes on their way
+  let reading = 0;       // the turn of a read on its way
+  let missed = false;    // it was overtaken by a change: read once more after the last one
   let last = Promise.resolve();  // one change at a time: a new one is there before it gets a color
-  let edits = null;      // the one in the dialog
+  let edits = null;      // the one in the dialog, with its episode's names
   let color = '';        // chosen there
   let glow = 0;
 
@@ -34,8 +39,9 @@ const Bookmarks = (() => {
       return;
     }
     if (!on && !of) return;
-    of = on ? { id: t.id, duration: t.duration || 0, title: shownTitle(t) } : null;
+    of = on ? { id: t.id, duration: t.duration || 0, title: shownTitle(t), names: { podcast: t.podcast, title: t.title } } : null;
     marks = null;
+    whole = missed = false;
     turn++;
     clearTimeout(glow);
     _button(false);
@@ -46,24 +52,43 @@ const Bookmarks = (() => {
 
   async function read() {
     if (!of || document.hidden) return;
-    const my = ++turn, id = of.id;
+    if (waits) { missed = true; return; }  // it could be from before the change
+    const my = reading = ++turn, id = of.id;
     const e = await apiGet(`/api/podcasts/episodes/${id}`).catch(() => null);
     if (my !== turn) return;
-    if (e) marks = e.marks || [];
+    reading = 0;
+    if (e) {
+      marks = e.marks || [];
+      whole = true;
+      Podcasts.marksChanged(id, marks.length);
+    }
     _draw();
   }
 
-  /** The server's answer to a change; null when it did not take it (Podcasts.post said why). Then the marks are read again. */
-  function _send(body) {
+  /** The server's answer to a change; null when it did not take it (Podcasts.post said why): then the marks are read again. undefined: another
+   *  person listens here by now, and nothing is to be done with it. */
+  async function _send(body) {
+    const my = person;
+    if (reading) missed = true;
+    reading = 0;
     turn++;
-    const sent = last.then(() => Podcasts.post('bookmark', body));
-    last = sent.catch(() => null);
-    return sent.then(now => { if (!now) read(); return now; });
+    waits++;
+    const sent = last.then(() => my === person ? Podcasts.post('bookmark', body) : null);
+    last = sent;
+    const now = await sent;
+    if (my !== person) return undefined;
+    waits--;
+    if (!now) missed = true;
+    if (!waits && missed) {
+      missed = false;
+      read();
+    }
+    return now;
   }
 
   function _keep(list) {
     marks = list.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
-    Podcasts.marksChanged(of.id, marks.length);
+    if (whole) Podcasts.marksChanged(of.id, marks.length);
     _draw();
   }
 
@@ -77,8 +102,9 @@ const Bookmarks = (() => {
     _button(true);
     clearTimeout(glow);
     glow = setTimeout(() => _button(false), SAVED);
-    if (await _send({ id: mark.id, episode: mark.episode, position })) _say(`Bookmark at ${time(mark)} saved`);
-    else {
+    const now = await _send({ id: mark.id, episode: mark.episode, position });
+    if (now) _say(`Bookmark at ${time(mark)} saved`);
+    else if (now === null) {
       _button(false);
       if (of?.id === mark.episode && marks) _keep(marks.filter(m => m.id !== mark.id));
     }
@@ -102,8 +128,9 @@ const Bookmarks = (() => {
     $('npf-marks-n').textContent = n || '';
     $('npf-marks-open').setAttribute('aria-label', n === 1 ? '1 bookmark' : `${n} bookmarks`);
     const flags = $('npf-marks'), at = flags.contains(document.activeElement) ? document.activeElement.dataset.mark : '';
-    flags.innerHTML = !d ? '' : (marks || []).filter(m => m.position <= d).map(m => `
-      <button class="npf-flag" data-mark="${m.id}" data-color="${m.color}" style="left:${(100 * m.position / d).toFixed(3)}%" title="${esc(says(m))}" aria-label="${esc(says(m))}"><i class="bi bi-bookmark-fill"></i></button>`).join('');
+    const shown = d ? (marks || []).filter(m => m.position <= d) : [], stop = shown.some(m => m.id === at) ? at : shown[0]?.id;
+    flags.innerHTML = shown.map(m => `
+      <button class="npf-flag" tabindex="${m.id === stop ? 0 : -1}" data-mark="${m.id}" data-color="${m.color}" style="left:${(100 * m.position / d).toFixed(3)}%" title="${esc(says(m))}" aria-label="${esc(says(m))}"><i class="bi bi-bookmark-fill"></i></button>`).join('');
     if (at) flags.querySelector(`[data-mark="${at}"]`)?.focus({ preventScroll: true });
     if (inList()) fill();
   }
@@ -133,7 +160,7 @@ const Bookmarks = (() => {
     const m = marks?.find(x => x.id === id);
     if (!m) return;
     if (queueIsOpen() && !window.matchMedia('(min-width: 1024px)').matches) closeQueue();  // it would lie over the dialog
-    edits = m;
+    edits = { ...m, ...of.names };
     $('bookmark-title').textContent = `Bookmark at ${time(m)}`;
     $('bookmark-text').value = m.comment;
     $('bookmark-who').classList.toggle('hidden', !!localStorage.getItem(_wrote()) || marks.some(x => x.comment));
@@ -167,12 +194,12 @@ const Bookmarks = (() => {
   async function remove() {
     const m = edits;
     if (!m) return;
+    const mark = marks?.find(x => x.id === m.id) || m;
     AppModal.hide('bookmark-edit');
     if (of?.id === m.episode && marks) _keep(marks.filter(x => x.id !== m.id));
-    if (!await _send({ id: m.id, gone: true })) {
-      if (of?.id === m.episode && marks && !marks.some(x => x.id === m.id)) _keep([...marks, m]);
-      return;
-    }
+    const now = await _send({ id: m.id, gone: true });
+    if (now === null && of?.id === m.episode && marks && !marks.some(x => x.id === m.id)) _keep([...marks, mark]);
+    if (!now) return;
     Toasts.show({ text: `Bookmark at ${time(m)} removed`, kind: 'done', key: 'bookmark', actions: [['Undo', '', async () => {
       const again = { ...m, id: newId() };
       if (await _send({ ...again }) && of?.id === m.episode) read();
@@ -193,7 +220,11 @@ const Bookmarks = (() => {
   /** Another person listens here now (profiles.js), or podcasts were switched: nothing of the one before stays. */
   function again() {
     turn++;
+    person++;
     of = marks = edits = null;
+    last = Promise.resolve();
+    waits = reading = 0;
+    whole = missed = false;
     clearTimeout(glow);
     _button(false);
     _say('');
@@ -214,6 +245,16 @@ const Bookmarks = (() => {
       const far = el => { const r = el.getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - e.clientX); };
       const near = [...$('npf-marks').children].sort((a, b) => far(a) - far(b))[0];
       open((far(near) <= FLAG ? near : hit).dataset.mark);
+    });
+    // one stop for all of them, the arrows go on from there (as Keys does for lists)
+    $('npf-marks').addEventListener('keydown', e => {
+      const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key], flags = [...$('npf-marks').children], next = flags[flags.indexOf(document.activeElement) + by];
+      if (!by || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!next) return;
+      for (const f of flags) f.tabIndex = f === next ? 0 : -1;
+      next.focus({ preventScroll: true });
     });
     $('marks-list').addEventListener('click', e => {
       const id = e.target.closest('.mark-row')?.dataset.mark, m = marks?.find(x => x.id === id);

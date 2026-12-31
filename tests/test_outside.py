@@ -499,7 +499,7 @@ class OutsideTest(test_door.Doors):
         mark = {"id": "a" * 32, "episode": n, "position": 5, "comment": "mine"}
         for who, status in (("sam", 404), ("kim", 200), ("sam", 404)):
             self.assertEqual(self.out(who, "POST", "/api/podcasts/bookmark", mark)[0], status)
-        self.assertEqual(self.out("sam", "POST", "/api/podcasts/bookmark", {"id": "a" * 32, "gone": True})[0], 404)
+        self.assertEqual(self.out("sam", "POST", "/api/podcasts/bookmark", {"id": "a" * 32, "gone": True})[0], 200, "only their own number is written down")
         self.assertEqual([m["comment"] for m in self.out("kim", "GET", f"/api/podcasts/episodes/{n}")[1]["marks"]], ["mine"])
         self.assertEqual(self.out("kim", "POST", f"/api/podcasts/episodes/{n}", {"played": "yes"})[0], 400)
 

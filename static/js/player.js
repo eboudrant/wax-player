@@ -983,15 +983,21 @@ function queueIsOpen() {
   return document.body.classList.contains('queue-open');
 }
 
+/** The button of what the drawer shows is lit: the bookmarks have one of their own (history.js too). */
+function litDrawer() {
+  const open = queueIsOpen(), marks = drawerTab === 'marks';
+  document.getElementById('np-queue').classList.toggle('active', open && !marks);
+  for (const id of ['np-queue', 'npf-queue']) document.getElementById(id).setAttribute('aria-expanded', String(open && !marks));
+  document.getElementById('npf-marks-open').setAttribute('aria-expanded', String(open && marks));
+}
+
 let _queueOpener = null;  // what had the focus when the drawer opened
 
 function _setQueueOpen(open) {
   document.body.classList.toggle('queue-open', open);
   document.getElementById('queue-drawer').setAttribute('aria-hidden', String(!open));
   const btn = document.getElementById('np-queue');
-  btn.classList.toggle('active', open);
-  btn.setAttribute('aria-expanded', String(open));
-  document.getElementById('npf-queue').setAttribute('aria-expanded', String(open));
+  litDrawer();
   if (open) {
     _queueOpener = document.activeElement;
     requestAnimationFrame(() => Keys.goTo(document.querySelector(drawerTab === 'marks' ? '#marks-title' : '.drawer-tab.active'), true));  // once it can be seen

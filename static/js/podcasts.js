@@ -107,7 +107,7 @@ const Podcasts = (() => {
     return `
       <div class="pod-line${from ? ' pod-liked' : ''}${e.played ? ' played' : ''}${isOn(e.id) ? ' current' : ''}" data-episode="${e.id}">
         ${from ? `<span class="pod-cover pod-line-cover" aria-hidden="true">${cover(e)}</span>` : ''}<div class="min-w-0">
-          <p class="pod-title-row">${e.new ? '<span class="pod-dot" role="img" aria-label="New"></span>' : ''}<span ${rowKey(`${shownTitle(e)}${e.new ? ', new' : ''}`)} data-slide class="pod-title">${esc(shownTitle(e))}</span></p>
+          <p class="pod-title-row">${e.new ? '<span class="pod-dot" role="img" aria-label="New"></span>' : ''}<span ${rowKey(`${shownTitle(e)}${e.new ? ', new' : ''}`)} class="pod-title" title="${esc(e.title)}">${esc(shownTitle(e))}</span></p>
           <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${esc(says.filter(Boolean).join(' · '))}${e.bookmarks ? `<span class="pod-marks" role="img" aria-label="${plural(e.bookmarks, 'bookmark')}"><i class="bi bi-bookmark-fill"></i>${e.bookmarks.toLocaleString()}</span>` : ''}</p>
           ${begun(e) ? bar(e) : ''}
         </div>

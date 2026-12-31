@@ -8,7 +8,6 @@ change, each by the later time.
 A mark that is taken away stays away, whatever is told of it later: nothing of it is kept but its id, for a year.
 """
 
-import math
 import re
 import time
 import unicodedata
@@ -55,7 +54,7 @@ def clean(text) -> str:
 
 
 def is_place(position) -> bool:
-    return type(position) in (int, float) and math.isfinite(position) and 0 <= position <= podcasts.LONGEST
+    return type(position) in (int, float) and 0 <= position <= podcasts.LONGEST  # none for what is no number, too
 
 
 def _json(row) -> dict:
@@ -72,6 +71,18 @@ def _here(c, who: str, mark: str):
 
 
 # ── by hand ──
+
+
+def _episode(c, who: str, asked, names: dict) -> int:
+    """The row of an episode this profile may see; or that it names, as in the outbox: an "Undo" in one that left its feed, where the mark was
+    all this profile had."""
+    try:
+        return podcasts.of_mine(asked)["id"]
+    except podcasts.NotHere:
+        row = podcasts.said_later(c, who, names.get("podcast"), asked, names.get("title"), names.get("published"))
+        if row is None:
+            raise
+        return row
 
 
 def change(body: dict) -> dict:
@@ -96,7 +107,7 @@ def change(body: dict) -> dict:
             return {"id": mark, "gone": True}
         if not old and "position" not in body:
             raise podcasts.NotHere
-        row = podcasts.of_mine(podcasts.number(old["episode"]) if old else body.get("episode"))["id"]
+        row = _episode(c, who, podcasts.number(old["episode"]) if old else body.get("episode"), body)
         if not old and not is_place(body["position"]):
             raise podcasts.PodcastError("position is a number of seconds")
         try:
@@ -114,15 +125,13 @@ def change(body: dict) -> dict:
 
 
 def take_away(mark) -> dict:
-    """Always works, for the one who has it: also when podcasts are switched off, or this one is no longer followed."""
+    """Always works: also when podcasts are switched off, or this one is no longer followed. One that is not known is written down too: the line
+    that makes it may still be on its way (server/outbox.py)."""
     if not isinstance(mark, str) or not ID_RE.fullmatch(mark):
         raise podcasts.PodcastError("id has 32 letters and digits")
     who = profiles.chosen(profiles.current())
     with database.lock():
         c = database.conn()
-        old = _here(c, who, mark)
-        if not old:
-            raise podcasts.NotHere
         gone(c, who, mark, time.time())
         c.commit()
     return {"id": mark, "gone": True}

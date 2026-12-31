@@ -7838,6 +7838,53 @@ test.describe('podcasts', () => {
     await expect(page.locator('.drawer-tab.active')).toBeVisible();  // the timeline again
   });
 
+  test('bookmarks on a slow line: nothing goes to the next person, and no list from before', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    const flags = page.locator('.npf-flag'), sent = [];
+    const tap = position => page.evaluate(p => { window._expected = () => p; Bookmarks.add(); }, position);
+    const slow = ms => page.route('**/api/podcasts/bookmark', async r => { sent.push(r.request().postDataJSON()); await new Promise(done => setTimeout(done, ms)); await r.fallback(); });
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    await page.evaluate(() => { for (const [n, position] of [[1, 1360], [2, 7471]]) apiPost('/api/podcasts/bookmark', { id: String(n).repeat(32), episode: playerState.track.id, position }); });
+    // a tap while they are read: all are there afterwards
+    await page.route('**/api/podcasts/episodes/*', async r => { await new Promise(done => setTimeout(done, 400)); await r.fallback(); });
+    await page.evaluate(() => { Bookmarks.read(); });
+    await tap(3000);
+    await expect(flags).toHaveCount(3);
+    // a read that begins while a change is on its way
+    await slow(700);
+    await tap(4000);
+    await page.evaluate(() => { Bookmarks.read(); });
+    await expect(flags).toHaveCount(4);
+    await page.waitForTimeout(1600);
+    await expect(flags).toHaveCount(4);
+    // two taps, and another person before the second went out
+    sent.length = 0;
+    await tap(5000);
+    await tap(6000);
+    await page.waitForTimeout(100);
+    await page.evaluate(() => Podcasts.again());
+    await page.waitForTimeout(1800);
+    expect(sent.map(b => b.position)).toEqual([5000]);
+  });
+
+  test('bookmarks from the keyboard: one stop, the arrows go on', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    await page.evaluate(async () => { for (const [n, position] of [[1, 1360], [2, 3485], [3, 7471]]) await apiPost('/api/podcasts/bookmark', { id: String(n).repeat(32), episode: playerState.track.id, position }); await Bookmarks.read(); });
+    const flags = page.locator('.npf-flag');
+    await expect(page.locator('.npf-flag[tabindex="0"]')).toHaveCount(1);
+    await flags.first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(flags.nth(1)).toBeFocused();
+    await expect(page.locator('.npf-flag[tabindex="0"]')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#bookmark-edit')).toContainText('Bookmark at 58:05');
+  });
+
   test('likes of episodes on a slow line: asked once, and no late answer takes a heart away', async ({ page }) => {
     await openTab(page);
     await page.evaluate(() => apiPost('/api/like', { kind: 'episode', id: 100000001062, liked: true }));

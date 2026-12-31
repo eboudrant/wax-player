@@ -59,7 +59,7 @@ this profile stopped following it.
 **An episode can have bookmarks** (`"bookmarks"` in `can`), each profile's own. `bookmarks` is their number, with each episode in a list; `marks` are the marks themselves, by place, in
 `GET /api/podcasts/episodes/<n>`. `POST /api/podcasts/bookmark` `{"id", "episode", "position"}` makes one, with `color` (`""`, `"yellow"`, `"green"`, `"blue"`, `"pink"`) and `comment` (200
 characters at most) if there are any; the client makes the `id`, 32 letters and digits, so one that is sent twice is one mark. `{"id", "color"}` and `{"id", "comment"}` change one, its place stays.
-`{"id", "gone": true}` takes one away, always and for good: an "Undo" makes a new one with a new id. 400: 200 in an episode and 5,000 in all at most, and what is wrong in plain words. No event
+`{"id", "gone": true}` takes one away, always and for good, also before the server knows it: an "Undo" makes a new one with a new id, and says `podcast` and `title` too, for an episode that left its feed. 400: 200 in an episode and 5,000 in all at most, and what is wrong in plain words. No event
 tells of a change elsewhere: read the episode again when it is shown. To play from one: `POST /api/player/play` `{"episode", "at": <seconds>}`. Told later: the line `bookmark`, with `mark` (its id), the
 names that the line `episode` has, `position`, and `color` and `comment` if they are said; or `"gone": true` with `mark` alone. Refused with `why` `"full"` is done with. They go with the podcast, as likes do.
 
