@@ -50,7 +50,7 @@
    ]
   },
   {
-   "name": "Back from the phone to the queue of all: a device that plays keeps its music",
+   "name": "Back from the phone to the queue of all: a device that plays keeps its music, and the phone falls silent",
    "settings": ["shared"],
    "steps": [
     {"who": "mac", "chooses": "speaker"},
@@ -59,7 +59,8 @@
     {"who": "phone", "plays": [3]},
     {"who": "phone", "chooses": "speaker"},
     {"who": "phone", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}},
-    {"who": "mac", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}}
+    {"who": "mac", "sees": {"on": "speaker", "queue": [1, 2], "playing": true}},
+    {"who": "phone", "asks": "phone", "sees": {"on": "phone", "queue": [3], "playing": false}}
    ]
   },
   {
@@ -83,7 +84,8 @@
     {"who": "phone", "plays": [3]},
     {"who": "phone", "chooses": "kitchen"},
     {"who": "phone", "sees": {"on": "kitchen", "queue": [1, 2], "playing": true}},
-    {"who": "mac", "sees": {"on": "kitchen", "queue": [1, 2], "playing": true}}
+    {"who": "mac", "sees": {"on": "kitchen", "queue": [1, 2], "playing": true}},
+    {"who": "phone", "asks": "phone", "sees": {"on": "phone", "queue": [3], "playing": false}}
    ]
   },
   {
