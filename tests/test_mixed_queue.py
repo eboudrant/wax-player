@@ -47,7 +47,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         length = length or (LENGTH if self.now() == "E" else 200)
         self.poll("PLAYING", length - 2, length)
         self.poll("STOPPED", 0, length)
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
         return "stops" if self.pl.ended else self.now()
 
     def test_one_after_the_other(self):
@@ -94,7 +94,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.queue("E", 1, start=1)
         self.poll("PLAYING", 1, 200)
         self.pl.previous()
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
         self.assertEqual((self.now(), self.pl._goes_on[1]), ("E", BEGINS))
 
     def test_after_this_album_is_after_the_episode(self):
@@ -122,7 +122,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.queue(1, "E", "E", "E")
         self.poll("PLAYING", 198, 200)
         self.poll("STOPPED", 0, 200)
-        self.until(lambda: "could not be had" in self.pl.state()["error"])
+        self.until(lambda: "3 episodes in a row could not be had" in self.pl.state()["error"])
         self.assertFalse(self.pl.state()["playing"])
 
     def test_the_later_word_wins_while_its_publisher_is_asked(self):
@@ -278,7 +278,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
 
     def answers(self, slow):
         slow.go.set()
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
 
     def starts(self):
         return self.dev.uri if self.pl.transport == "TRANSITIONING" else ""
@@ -326,7 +326,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
             time.sleep(0.1)
             self.assertNotIn(f"/media/{self.number}", self.dev.uri)
             self.pl.resume()
-            self.until(lambda: self.pl._asking is None)
+            self.until(self.answered)
             self.assertIn(f"/media/{self.number}", self.starts())
             self.assertEqual(self.pl._goes_on[1], BEGINS)
 
@@ -349,7 +349,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.assertNotIn(f"/media/{self.number}", self.dev.uri)
         with self.pl.lock:
             self.pl._take_over(moved)
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
         self.assertIn(f"/media/{self.number}", self.starts())
         self.assertEqual(self.pl._goes_on[1], BEGINS)
 
@@ -416,14 +416,14 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.queue(1, "E")
         self.poll("PLAYING", 60, 200)
         self.pl.next()
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
         self.poll("STOPPED", 0, 200)
         s = self.pl.state()
         self.assertEqual((self.now(), s["playing"]), ("E", False))
         self.assertIn("could not be had", s["error"])
         self.pl.resume()
         self.assertEqual(self.now(), "E", "not heard yet: Play tries it again")
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
 
     def test_next_after_five_asks_again(self):
         self.server.answers["/walk1.mp3"] = lambda h: h.say(404)
@@ -434,7 +434,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
             at = self.pl.index
             self.server.answers["/walk1.mp3"] = self.publisher
             self.pl.next()
-            self.until(lambda: self.pl._asking is None)
+            self.until(self.answered)
         self.assertEqual((self.pl.index, self.pl.state()["playing"]), (at + 1, True))
 
     def test_a_track_that_cannot_be_played_before_a_slow_one(self):
@@ -458,7 +458,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.pl.transport = "STOPPED"
         with profiles.use(other):
             self.pl.resume()
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
         return other
 
     def test_who_follows_it_picks_another_one_while_somebody_else_listens(self):
@@ -539,7 +539,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
                     asked = self.pl.queue[1]
                     does()
                     slow.go.set()
-                    self.until(lambda: self.pl._asking is None)
+                    self.until(self.answered)
                     time.sleep(0.05)
                     s = self.pl.state()
                     self.assertEqual((self.now(), s["playing"]), (on, plays))
@@ -622,7 +622,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         time.sleep(0.2)
         self.assertIn("/calibration/", self.dev.uri, "the clicks play on")
         calibrate._restore(calibrate._runs[self.dev.udn])
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
         self.assertIn(f"/media/{self.number}", self.dev.uri, "and it begins when the music comes back")
         self.assertEqual(self.pl._goes_on[1], BEGINS)
 
@@ -641,7 +641,7 @@ class MixedTest(test_podcast_play.EpisodeTest):
         self.poll("PAUSED_PLAYBACK", 66, 200)
         self.assertEqual((self.now(), self.dev.uri), ("E", old))
         self.pl.resume()
-        self.until(lambda: self.pl._asking is None)
+        self.until(self.answered)
         self.assertIn(f"/media/{self.number}", self.starts())
 
     def test_played_on_the_device_itself_after_a_pause(self):
