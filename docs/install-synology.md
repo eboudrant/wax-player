@@ -11,7 +11,7 @@ You need an administrator's account, DSM 7.2 or later with **Container Manager**
 
 With **Claude Code**, the skill [`install-on-synology`](../skills/install-on-synology/SKILL.md) does these steps with you.
 
-## 1. Two folders and a permission
+## 1. Two folders and two permissions
 
 In **File Station**, open the `docker` shared folder and create two folders, with your own user:
 
@@ -21,7 +21,9 @@ In **File Station**, open the `docker` shared folder and create two folders, wit
 Then in **Control Panel > Shared Folder**, select your music share, **Edit**, **Permissions**. On your user's row, tick **Read/Write** or
 **Read Only**, then **Save**.
 
-Tick it even if *Group Permissions* already says Read/Write: Wax Player does not get the group's. It cannot change your music in any case.
+Do the same for the `docker` shared folder: there it has to be **Read/Write**, as Wax Player keeps its data in it.
+
+Tick both even if *Group Permissions* already says Read/Write: Wax Player does not get the group's. It cannot change your music in any case.
 
 ## 2. The project
 
@@ -94,7 +96,7 @@ Never use **Clean** or **Delete** for this. Your data is in `wax-player-data`, a
 | A Cambridge player still does not | Add `- RENDERER_HOSTS=192.168.1.50`, with its address, to the file's `environment` list |
 | No albums, or `cannot read the music folder` in the log | Your user has no permission of its own on the music share (step 1). Tick it, then Settings > Folders and scans > Rescan now. Or the location before `:/music` is wrong |
 | Some albums are missing | Wax Player reads FLAC, MP3, WAV and AIFF. Settings > Folders and scans says how many other music files were left out |
-| `unable to open database file` | Wax Player cannot write in `wax-player-data`: make that folder again with your own user |
+| `may not write in its data folder`, or the container stops and starts again and again | Your user has no Read/Write of its own on the `docker` shared folder (step 1). Tick it. If that is not enough: File Station, right-click `wax-player-data`, **Properties > Permission**, give your user Read & Write, and tick *Apply to this folder, sub-folders and files*. Do not delete the folder: your data is in it. If the log says *user 999*, find your user's numbers with `id <user>` over SSH, and add them to the file's `environment` list as `- PUID=` and `- PGID=` (often 1026 and 100) |
 | `Top-level object must be a mapping` | DSM saved an empty file: paste the text again in YAML Configurations, add a space at its end, and save |
 | `manifest ... not found` | The name after `wax-player:` is misspelled |
 | Port 8780 is already in use | Set `HTTP_PORT=8790` in the file, and open that one |

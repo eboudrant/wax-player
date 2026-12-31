@@ -7,9 +7,11 @@ import os
 import shutil
 from pathlib import Path
 
+from server import datafolder
+
 BASE_DIR = Path(__file__).parent.parent
 STATIC_DIR = BASE_DIR / "static"
-DATA_DIR = Path(os.environ["DATA_DIR"]) if "DATA_DIR" in os.environ else BASE_DIR / "data"
+DATA_DIR = datafolder.place()
 
 
 _from_env_file: list[str] = []  # the names that data/.env gave, not the real environment

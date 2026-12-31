@@ -102,7 +102,7 @@ class AppearanceTest(unittest.TestCase):
         main = Path(__file__).parent.parent / "server.py"
         said = main.read_text()
         self.assertLess(said.index("backup.at_start()"), said.index("appearance.at_start()"), "after a restore")
-        self.assertLess(said.index("appearance.at_start()"), said.index("database.connect()"))
+        self.assertLess(said.index("appearance.at_start()"), said.index("_open(database, config.DATA_DIR)"))
 
     def test_an_update_leaves_a_choice_alone(self):
         renderers.save_settings(theme="graphite", theme_profiles={"someone": "pixel"})
