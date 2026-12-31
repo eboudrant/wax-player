@@ -38,7 +38,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO
 
-from server import config, database, episodelevels, meters, outward, podcastrelay, podcasts, waveform
+from server import config, database, episodeformat, episodelevels, meters, outward, podcastrelay, podcasts, waveform
 
 log = logging.getLogger("wax-player")
 
@@ -335,12 +335,16 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
                 if plays.at == plays.address or out.tell():
                     raise
                 kind = _fetch(job, plays.address, plays.size, out)  # that place held for a while only
+        with Path(name).open("rb") as f:
+            sound = episodeformat.of_file(f, kind)
         points, seconds, _, fits = _row(job.number, key)
         if not (points and fits):
             seconds, points = _measure(job, Path(name), kind)
             with database.lock():  # as in `_make`. The levels are to come: a server that ends now does not fetch it at each start
                 _keep(key, seconds, points, job.wait(SOON if job.stopped else AGAIN), plays.size)
             log.info("an episode has its waveform")
+        with contextlib.suppress(sqlite3.Error):
+            podcasts.saw_file(job.number, plays.size, *sound, seconds)
         if seconds > episodelevels.LONGEST:
             return
         episodelevels.keep(key, plays.size, _levels(job, Path(name), kind))

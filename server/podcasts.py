@@ -27,7 +27,7 @@ import secrets
 import threading
 import time
 
-from server import config, database, episodelevels, outward, podcastfeed, podcastpictures, podcasttitles, profiles, renderers
+from server import config, database, episodeformat, episodelevels, outward, podcastfeed, podcastpictures, podcasttitles, profiles, renderers
 
 log = logging.getLogger("wax-player")
 
@@ -58,6 +58,11 @@ CREATE TABLE IF NOT EXISTS u.podcast_episodes (
     seen      REAL NOT NULL,                  -- first
     place     INTEGER NOT NULL,               -- in the feed, 0 the newest
     gone      REAL,                           -- since when it is no longer in the feed
+    size      INTEGER NOT NULL DEFAULT 0,     -- of its file, in bytes, once it was seen; what follows is of the file of that size (episodeformat.py)
+    codec     TEXT NOT NULL DEFAULT '',
+    sample_rate INTEGER NOT NULL DEFAULT 0,
+    bits      INTEGER NOT NULL DEFAULT 0,
+    bitrate   INTEGER NOT NULL DEFAULT 0,
     UNIQUE (podcast, key)
 );
 CREATE TABLE IF NOT EXISTS u.podcast_follows (
@@ -79,6 +84,13 @@ CREATE TABLE IF NOT EXISTS u.podcast_places (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS u.podcast_places_episode ON podcast_places(episode);
 """
+FILE_COLUMNS = (  # not in the first version
+    ("size", "INTEGER NOT NULL DEFAULT 0"),
+    ("codec", "TEXT NOT NULL DEFAULT ''"),
+    ("sample_rate", "INTEGER NOT NULL DEFAULT 0"),
+    ("bits", "INTEGER NOT NULL DEFAULT 0"),
+    ("bitrate", "INTEGER NOT NULL DEFAULT 0"),
+)
 HEARD_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened to it, and nothing more: for server/episodeahead.py only, in no answer
     profile   TEXT NOT NULL,
@@ -91,6 +103,10 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
 
 def setup(c) -> None:
     c.executescript(PODCASTS_SCHEMA)
+    has = {r["name"] for r in c.execute("PRAGMA u.table_info(podcast_episodes)")}
+    for column, what in FILE_COLUMNS:
+        if column not in has:
+            c.execute(f"ALTER TABLE u.podcast_episodes ADD COLUMN {column} {what}")
     if c.execute("SELECT 1 FROM u.sqlite_master WHERE name = 'podcast_heard'").fetchone():
         return
     c.commit()
@@ -562,7 +578,35 @@ def _episode(row) -> dict:
         "played": bool(row["played"]),
         "new": bool(row["new"]),
         "gone": row["gone"] is not None,
+        **_quality(row),
     }
+
+
+def _quality(row) -> dict:
+    return {"codec": row["codec"], "bitrate": row["bitrate"], "sample_rate": row["sample_rate"], "bits": row["bits"]}
+
+
+def saw_file(asked: int, size: int, codec: str, sample_rate: int, bits: int, seconds: float = 0.0) -> None:
+    """The file of an episode was looked at: remembered, until one of another size comes. `seconds`: how long it really is, when that is known."""
+    with database.lock():
+        c = database.conn()
+        try:
+            row = c.execute("SELECT size, codec, sample_rate, bits, bitrate, duration FROM u.podcast_episodes WHERE id = ?", (asked - NUMBERS,)).fetchone()
+            if row:
+                same = row["size"] == size and row["codec"] == codec
+                now = (
+                    size,
+                    codec,
+                    sample_rate or (row["sample_rate"] if same else 0),
+                    bits or (row["bits"] if same else 0),
+                    row["bitrate"] if same and row["bitrate"] and not seconds else episodeformat.bitrate(codec, size, seconds or row["duration"]),
+                )
+                if now != tuple(row)[:5]:
+                    c.execute("UPDATE u.podcast_episodes SET size = ?, codec = ?, sample_rate = ?, bits = ?, bitrate = ? WHERE id = ?", (*now, asked - NUMBERS))
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
 
 
 def listing() -> dict:
@@ -633,7 +677,8 @@ def as_track(asked: int) -> dict | None:
     """An episode in the shape of a track, for the player only: for whoever is in the room, as with music. Nothing that reads a file by a
     track's number asks here (database.get_track knows no episode), so no program ever gets one."""
     rows = database.query(
-        "SELECT e.title, e.duration, e.podcast, p.title AS name, p.picture FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
+        "SELECT e.title, e.duration, e.podcast, e.codec, e.bitrate, e.sample_rate, e.bits, p.title AS name, p.picture"
+        " FROM u.podcast_episodes e JOIN u.podcasts p ON p.id = e.podcast WHERE e.id = ?",
         (asked - NUMBERS,),
     )
     if not rows:
@@ -652,6 +697,7 @@ def as_track(asked: int) -> dict | None:
         "disc_name": "",
         "art_hash": podcastpictures.known(e["picture"]),
         "duration": e["duration"],
+        **_quality(e),
     }
 
 

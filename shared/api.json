@@ -3,8 +3,8 @@
     "Admin": { "four_digits": "boolean" },
     "AlbumPage": { "merged": "boolean" },
     "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] },
-    "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string", "waveform": "boolean", "meters": "boolean", "meters_coming": "boolean" },
-    "QueueItem": { "kind": "string", "podcast": "number", "short_title": "string" }
+    "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string", "waveform": "boolean", "meters": "boolean", "meters_coming": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" },
+    "QueueItem": { "kind": "string", "podcast": "number", "short_title": "string", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" }
   },
   "types": {
     "Hello": { "app": "string", "api": "number", "version": "string", "can": ["string"], "library": "string", "server": "string" },
@@ -221,10 +221,12 @@
       "about": "string", "host": "string", "feed": "string?", "items": ["Episode"], "more": "boolean"
     },
     "Episode": {
-      "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean"
+      "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
+      "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number"
     },
     "EpisodePage": {
       "id": "number", "podcast": "number", "title": "string", "short_title": "string", "published": "number", "duration": "number", "position": "number", "played": "boolean", "new": "boolean", "gone": "boolean",
+      "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number",
       "notes": "string", "links": ["EpisodeLink"]
     },
     "EpisodeLink": { "url": "string", "host": "string" },

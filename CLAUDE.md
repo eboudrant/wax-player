@@ -163,6 +163,7 @@ and `server/episodelevels.py` (the levels for its VU meters, from the same file 
 are to come; what the page does meanwhile: `NpLayout.episode`), `tests/test_episodewave.py`,
 `server/episodeahead.py` (both for a new episode before anybody plays it: only when a follower listened to the podcast in the last 40 days (`podcasts.LISTENED`, `u.podcast_heard`: a day, in no answer), while nothing plays;
 each one begun is written down first, `podcast_ahead`, and that is what the limits count), `tests/test_episodeahead.py`,
+`server/episodeformat.py` (what an episode's file is, MP3 128 kbit/s, from bytes that are here anyway: `podcasts.saw_file` keeps it with the episode; the publisher is never asked for it), `tests/test_episodeformat.py`,
 `static/js/asleep.js` (music is started for a device that sleeps: asked first, nothing is sent before the answer; what starts music goes through `Asleep.asks`; rules of every
 client: `shared/cases/asleep.json`),
 `server/otherserver.py` (music that another wax-player of the house plays on the same device: found by the address the device gives (`follow`), shown by

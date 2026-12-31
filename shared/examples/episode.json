@@ -9,6 +9,10 @@
  "played": false,
  "new": true,
  "gone": false,
+ "codec": "",
+ "bitrate": 0,
+ "sample_rate": 0,
+ "bits": 0,
  "notes": "The last one of the year. It begins almost without a beat and takes its time.\n\nWith a long middle part by Mara Quist, recorded in her kitchen.",
  "links": [
   {
