@@ -142,7 +142,7 @@ class NobodyGetsIn(Doors):
         self.assertIn(b" 431 ", self.raw(f"GET /api/status HTTP/1.1\r\nX-A: {'a' * 40000}\r\n\r\n"))
 
     def test_the_log_has_an_end(self):
-        lines, now = door._Lines(), 600.0
+        lines, now = door._Lines("requests of people who are not signed in"), 600.0
         with mock.patch.object(door.time, "monotonic", lambda: now), mock.patch("builtins.print") as said:
             self.assertEqual(sum(lines.one_more() for _ in range(500)), door.MOST_LINES)
             now = 661.0
@@ -153,7 +153,7 @@ class NobodyGetsIn(Doors):
             said.assert_not_called()
 
     def test_the_log_keeps_no_key(self):
-        with mock.patch.object(door, "_strangers", door._Lines()):
+        with mock.patch.object(door, "_strangers", door._Lines("requests of people who are not signed in")):
             self._the_log_keeps_no_key()
 
     def _the_log_keeps_no_key(self):
@@ -284,11 +284,11 @@ class HomeTest(Doors):
         return out.getvalue()
 
     def test_who_leaves_early_is_no_line_in_the_log(self):
-        with mock.patch.object(door, "_strangers", door._Lines()):
+        with mock.patch.object(door, "_errors", door._Lines("errors")):
             self.assertEqual(self._error(ConnectionResetError("gone")), "")
 
     def test_an_error_says_its_kind_and_place_and_nothing_of_who_asked(self):
-        with mock.patch.object(door, "_strangers", door._Lines()):
+        with mock.patch.object(door, "_errors", door._Lines("errors")):
             said = self._error(ValueError("203.0.113.9 sent key=hush"))
         self.assertRegex(said, r"\A  outside: an error, ValueError at test_door\.py:\d+ _error\n\Z")
 
@@ -298,7 +298,7 @@ class HomeTest(Doors):
         def fails(h):
             raise ValueError(f"{h.client_address} {h.raw_requestline} {h.rfile.readline()}")
 
-        with mock.patch.object(door, "_strangers", door._Lines()), mock.patch.object(door.DoorHandler, "parse_request", fails):
+        with mock.patch.object(door, "_errors", door._Lines("errors")), mock.patch.object(door.DoorHandler, "parse_request", fails):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 with socket.create_connection(self.door, timeout=5) as s:
                     s.sendall(b"GET /auth/?key=hush HTTP/1.1\r\nX-Said: whisper\r\n\r\n")
@@ -309,8 +309,26 @@ class HomeTest(Doors):
         for theirs in ("127.0.0.1", "hush", "whisper", "/auth"):
             self.assertNotIn(theirs, said)
 
+    def test_an_error_is_said_also_when_strangers_filled_the_log(self):
+        with mock.patch.object(door._strangers, "one_more", return_value=False), mock.patch.object(door, "_errors", door._Lines("errors")):
+            self.assertIn("an error, ValueError", self._error(ValueError("x")))
+
+    def test_the_error_that_it_came_from_is_named_too(self):
+        try:
+            try:
+                int("hush")
+            except ValueError as e:
+                raise KeyError("whisper") from e
+        except KeyError as e:
+            said = door._what(e)
+        self.assertRegex(said, r"\AKeyError at test_door\.py:\d+ \w+, after ValueError at test_door\.py:\d+\Z")
+
+    def test_what_a_page_asked_for_and_failed_repeats_nothing(self):
+        h = door.DoorHandler.__new__(door.DoorHandler)
+        self.assertNotIn("hush", h._said_error(ValueError("hush")))
+
     def test_errors_do_not_fill_the_log(self):
-        with mock.patch.object(door, "_strangers", door._Lines()), mock.patch.object(door.time, "monotonic", return_value=600.0):
+        with mock.patch.object(door, "_errors", door._Lines("errors")), mock.patch.object(door.time, "monotonic", return_value=600.0):
             said = "".join(self._error(ValueError("again")) for _ in range(door.MOST_LINES + 20))
         self.assertEqual(said.count("an error"), door.MOST_LINES)
 
