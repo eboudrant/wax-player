@@ -6,6 +6,7 @@
 - [Set it up with an AI agent](ai-agents.md)
 - [Which players work](players.md)
 - [Using Wax Player](using.md)
+- [How the queues work](queues.md): who hears what, with drawings
 - [Updates and backups](updates-and-backups.md), and [backups to Google Drive](google-drive.md)
 - [Wax Everywhere: listen away from home](listen-from-outside.md)
 
