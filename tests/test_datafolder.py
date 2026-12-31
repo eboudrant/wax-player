@@ -2,12 +2,15 @@
 
 import contextlib
 import errno
+import importlib.util
 import io
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,7 +24,7 @@ ROOT_USER = hasattr(os, "geteuid") and os.geteuid() == 0
 def once(error: OSError):
     """In place of datafolder.refused: refused at the first look, not at the next one."""
     looks = iter([error, None])
-    return lambda _: next(looks)
+    return lambda *_: next(looks)
 
 
 class DataFolder(unittest.TestCase):
@@ -72,6 +75,15 @@ class DataFolder(unittest.TestCase):
         said = self.wait(lambda: (self.data / "user.db").chmod(0o600))
         self.assertIn("may not change user.db", said)
 
+    @unittest.skipIf(ROOT_USER, "root may read everything")
+    def test_the_settings_file_is_to_be_read_and_no_more(self):
+        env = self.data / ".env"
+        env.write_text("BONJOUR=0\n")
+        self.shut(env, 0o400)
+        self.assertEqual(self.wait(), "")
+        env.chmod(0)
+        self.assertIn("may not read .env", self.wait(lambda: env.chmod(0o600)))
+
     @unittest.skipIf(ROOT_USER, "root may write everywhere")
     def test_a_folder_inside_that_is_shut_is_said_and_it_starts(self):
         for name in ("art", "queues", "meters"):
@@ -99,7 +111,7 @@ class DataFolder(unittest.TestCase):
         self.assertIn("is full", said)
         self.assertNotIn("looks again", said)
         with self._full():  # but not when they did not open
-            self.assertIn("looks again", self.wait(lambda: None, full_will_do=False))
+            self.assertIn("looks again", self.wait(lambda: None, opened=False))
 
     def test_a_disk_that_fails_in_another_way(self):
         with mock.patch.object(datafolder, "refused", side_effect=once(OSError(errno.EROFS, "Read-only file system"))):
@@ -108,26 +120,64 @@ class DataFolder(unittest.TestCase):
     @unittest.skipIf(ROOT_USER, "root may write everywhere")
     def test_the_real_server_waits_without_a_traceback(self):
         self.shut(self.data)
-        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1"}  # and it ends by itself should it never say it
         server = subprocess.Popen(
             [sys.executable, str(ROOT / "server.py"), "--data", str(self.data), "--offline"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
         )  # fmt: skip
+        late = threading.Timer(30, server.kill)
+        late.start()
         try:
             said = ""
             while "looks again" not in said and (line := server.stdout.readline()):
                 said += line
             self.assertIsNone(server.poll())
         finally:
+            late.cancel()
             server.terminate()
             said += server.communicate(timeout=10)[0]
         self.assertIn("may not write in its data folder", said)
+        self.assertIn("stopped", said)
         self.assertNotIn("Traceback", said)
+
+    @unittest.skipIf(ROOT_USER, "root may write everywhere")
+    def test_a_library_that_may_only_be_read_starts_as_before(self):
+        for name in datafolder.DATABASES:
+            (self.data / name).touch()
+        self.shut(self.data / "library.db", 0o400)
+        self.assertNotIn("looks again", said := self.wait())
+        self.assertIn("may not write in library.db", said)
+        (self.data / "library.db").chmod(0)
+        self.assertIn("may not read library.db", self.wait(lambda: (self.data / "library.db").chmod(0o600)))
+
+    def test_where_nothing_may_be_taken_away_it_starts(self):
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError(errno.EACCES, "no")):
+            self.assertEqual(self.wait(), "")
+
+    def test_the_images_own_user_is_told_to_name_one(self):
+        with mock.patch.object(datafolder, "_in_a_container", return_value=True), mock.patch.object(os, "getuid", return_value=999, create=True):
+            said = "\n".join(datafolder._what_to_do(self.data))
+        self.assertIn("PUID=1026", said)
+        self.assertNotIn("Shared Folder", said)
+
+    def test_databases_that_do_not_open_for_want_of_room_are_opened_again(self):
+        spec = importlib.util.spec_from_file_location("wax_program", ROOT / "server.py")
+        program = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(program)
+        database = mock.Mock()
+        database.connect.side_effect = [sqlite3.OperationalError("database or disk is full"), None]
+        with mock.patch.object(datafolder, "refused", return_value=OSError(errno.ENOSPC, "full")), mock.patch.object(datafolder, "wait") as wait:
+            program._open(database, self.data)
+        wait.assert_called_once_with(self.data, opened=False)
+        self.assertEqual(database.connect.call_count, 2)
+        database.connect.side_effect = sqlite3.OperationalError("something else")
+        with self.assertRaises(sqlite3.OperationalError):
+            program._open(database, self.data)
 
     def test_every_name_in_the_data_folder_is_known_here(self):
         names = {n for f in (ROOT / "server").glob("*.py") for n in re.findall(r'DATA_DIR / "([^"]+)"', f.read_text())}
         self.assertGreater(len(names), 10)
-        self.assertEqual(names - {*datafolder.FILES, *datafolder.OTHERS, ".env", "queue.json", "update-nas"}, set())
+        self.assertEqual(names - {*datafolder.OWNERS, *datafolder.OTHERS, datafolder.SETTINGS, "queue.json", "update-nas"}, set())
 
 
 if __name__ == "__main__":

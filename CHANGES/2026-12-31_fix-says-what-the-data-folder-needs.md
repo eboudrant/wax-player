@@ -9,7 +9,7 @@ Prompts summary: on a NAS where the server may not write in its data folder, the
 ## Design
 - The server looks at its data folder before anything else, by writing a small file there and taking it away again. When it may not: one message with the folder, the user it runs as and what to press on a Synology. It then waits, looks again every 30 seconds, and starts by itself.
 - It changes no permission by itself.
-- The databases in the folder are looked at in the same way. Another folder in it that is shut (covers, queues, meters) is said, and the server starts.
+- The owner's database and `.env` are looked at in the same way. A library database that may only be read is said, and the server starts as before. Another folder in it that is shut (covers, queues, meters) is said, and the server starts.
 - A full disk: with data there it starts as before, and says it. Without, or when the databases do not open, it waits for room.
 - It is in the server and not in the image, so it comes with an update too.
 
