@@ -127,7 +127,9 @@ def ask(path):
 album = ask("/api/albums")[0]
 track = ask(f"/api/albums/{album['id']}")["tracks"][0]
 said = {"album": album["title"], "track": track["title"], "duration": track["duration"], "m4a": ".m4a" in config.AUDIO_EXTENSIONS}
-print("SAID" + json.dumps({**said, "points": len(ask(f"/api/tracks/{track['id']}/waveform")["points"]), "frames": ask(f"/api/tracks/{track['id']}/meters")["frames"], "episodes": episodewave.can}))
+one = f"/api/tracks/{track['id']}"
+said |= {"points": len(ask(f"{one}/waveform")["points"]), "frames": ask(f"{one}/meters")["frames"], "episodes": episodewave.can}
+print("SAID" + json.dumps(said))
 """
 
 
