@@ -1169,6 +1169,7 @@ const SettingsNav = (() => {
     ['A jam with friends', 'experimental', '#settings-jam', 'party guests queue code qr share songs together turns experiment'],
     ['Compressed music away from home', 'experimental', '#settings-small-stream', 'data mobile smaller compress mp3 stream lossless bandwidth slow experiment'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
+    ['Server log', 'updates', '#updates-log', 'logs save download error debug'],
     ['App', 'updates', '#updates-version', 'version update release about running number'],
     ['Latest release', 'updates', '#updates-latest', 'new version release notes whats new github'],
     ['Tell me about new versions', 'updates', '#updates-check', 'update notice popup card check github offline online'],

@@ -31,9 +31,7 @@ import socket
 import sys
 import threading
 import time
-import traceback
 import urllib.parse
-from pathlib import Path
 
 from server import (
     access,
@@ -53,6 +51,7 @@ from server import (
     playlists,
     profiles,
     renderers,
+    serverlog,
     signin,
 )
 from server.handler import MAX_BODY_BYTES, MAX_QUEUE_BYTES, BadBody, Handler, Server
@@ -248,14 +247,6 @@ def _colors(also: tuple[str, ...] = ()) -> str:
     return f"html {{ color-scheme: dark; {of('black-hifi')} }}\n@media (prefers-color-scheme: light) {{ html {{ color-scheme: light; {of('silver-hifi')} }} }}"
 
 
-def _what(error: BaseException) -> str:
-    """An error's kind and where it happened, and of the one that it came from."""
-    where = " < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(traceback.extract_tb(error.__traceback__, limit=-DEPTH)))
-    before = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
-    last = traceback.extract_tb(before.__traceback__, limit=-1) if before else []
-    return f"{type(error).__name__} at {where}" + (f", after {type(before).__name__} at {Path(last[0].filename).name}:{last[0].lineno}" if last else "")
-
-
 def _named(asked: tuple, method: str, path: str) -> bool:
     return any(method == m and pattern.fullmatch(path) for m, pattern in asked)
 
@@ -281,7 +272,6 @@ class Each:
 
 
 _answers, _files, _listening, _heavy, _drawing = (Each(n) for n in (MOST_EACH, MOST_FILES, MOST_LISTENING, MOST_HEAVY, MOST_DRAWN))
-DEPTH = 8  # places in the code that a line about an error names, the last ones
 _reading = threading.Semaphore(1)  # one heavy answer at a time for all of outside: they and home read the library through one door
 
 
@@ -337,7 +327,7 @@ class DoorServer(Server):
         """What nobody foresaw: its kind and where it happened. Not who asked, nor the error's own words, which may repeat what was sent."""
         error = sys.exception()
         if not isinstance(error, OSError) and _errors.one_more():  # somebody who left is no line in the log
-            print(f"  outside: an error, {_what(error)}")
+            print(f"  outside: an error, {serverlog.what(error)}")
 
     def service_actions(self):
         """Twice a second (serve_forever)."""
@@ -489,7 +479,7 @@ class DoorHandler(Handler):
             pass  # they left
         except Exception as e:  # noqa: BLE001 - one bad request must not look like a dead server
             if _errors.one_more():
-                print(f"  outside: an error, {_what(e)}")
+                print(f"  outside: an error, {serverlog.what(e)}")
             if not self._began:
                 with contextlib.suppress(OSError):
                     self.send_json({"error": "That did not work."}, 500)
@@ -1079,7 +1069,7 @@ class DoorHandler(Handler):
             super()._tell(e)
 
     def _said_error(self, e: Exception) -> str:
-        return _what(e)
+        return serverlog.what(e)
 
     def _said_path(self) -> str:
         """For the log: without what comes after the path, which may be somebody's key."""

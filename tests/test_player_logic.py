@@ -755,6 +755,90 @@ class PlayerLogicTest(unittest.TestCase):
                 self.poll(state, 20)
                 self.assertEqual("".join(x[-1] for x in self.jumps(by, by, by)), there, (state, by))
 
+    def test_jumps_while_the_device_is_silent_after_the_one_before(self):
+        """An episode is opened anew at its publisher for each jump: a device may say meanwhile that it stopped, or that it has nothing."""
+        ours = self.dev.uri
+        for state, uri in (("STOPPED", ours), ("STOPPED", ""), ("NO_MEDIA_PRESENT", ""), ("TRANSITIONING", ours), ("TRANSITIONING", "")):
+            with self.subTest(state=state, uri=bool(uri)):
+                self.pl._seek_hold = None
+                self.dev.uri = ours
+                self.poll("PLAYING", 20)
+                starts = self.dev.calls.count("SetAVTransportURI")
+                went = self.jumps(30)
+                self.dev.uri = uri
+                s = self.poll(state, 0)
+                self.assertAlmostEqual(s["position"], 50, delta=1)
+                went += self.jumps(30)
+                self.poll(state, 0)
+                went += self.jumps(30)
+                self.assertEqual(went, ["0:00:50", "0:01:20", "0:01:50"])
+                self.dev.uri = ours
+                s = self.poll("PLAYING", 111)
+                self.assertEqual((s["index"], s["position"], s["transport"]), (0, 111, "PLAYING"))
+                self.assertFalse(self.pl.user_stopped)
+                self.assertEqual(self.dev.calls.count("SetAVTransportURI"), starts, "nothing was started anew")
+
+    def test_a_silence_after_the_device_was_there_goes_on_from_where_it_was(self):
+        self.poll("PLAYING", 20)
+        self.jumps(30)
+        self.poll("PLAYING", 50)
+        self.poll("PLAYING", 58)
+        s = self.poll("STOPPED", 0)
+        self.assertAlmostEqual(s["position"], 58, delta=1, msg="not back to where the jump led")
+        heard = self.pl.listen_heard
+        self.pl._last_poll -= 3
+        self.poll("STOPPED", 0)
+        self.poll("PLAYING", 59)
+        self.assertLess(self.pl.listen_heard - heard, 1, "a silence is not listened to")
+
+    def test_paused_and_the_device_has_nothing_after_a_seek_play_starts_it_anew(self):
+        self.poll("PAUSED_PLAYBACK", 20)
+        self.pl.seek(100)
+        self.assertEqual(self.poll("NO_MEDIA_PRESENT", 0)["transport"], "NO_MEDIA_PRESENT")
+
+    def test_the_devices_own_word_during_a_silence(self):
+        """`now_playing`: our track by its name is no other source; another one is, and so is another address."""
+        self.poll("PLAYING", 20)
+        self.jumps(30)
+        ours, theirs = ({"state": "play", "title": t, "artist": a} for t, a in (("Song 1", "Artist"), ("The news", "")))
+        with self.pl.lock:
+            for state, uri, other, silent in (
+                ("TRANSITIONING", "", ours, True), ("STOPPED", "", ours, True), ("STOPPED", "", theirs, False),
+                ("TRANSITIONING", "http://10.0.0.9/stream", None, False), ("STOPPED", self.pl._item(1)[0], None, False),
+            ):  # fmt: skip
+                self.assertEqual(self.pl._silent_after_a_seek(state, uri, other), silent, (state, uri, other))
+
+    def test_a_jump_back_from_the_end_and_a_long_silence_starts_nothing(self):
+        self.poll("PLAYING", 198)
+        self.jumps(-60)
+        self.poll("STOPPED", 0)
+        self.pl._sought.at -= player.Player.SILENT
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["transport"], s["index"]), ("STOPPED", 0))
+
+    def test_a_device_that_stays_silent_after_a_jump_has_stopped(self):
+        self.poll("PLAYING", 20)
+        self.jumps(30)
+        self.poll("STOPPED", 0)
+        self.pl._sought.at -= player.Player.SILENT
+        s = self.poll("STOPPED", 0)
+        self.assertEqual((s["transport"], s["index"]), ("STOPPED", 0))
+        self.assertTrue(self.pl.user_stopped, "stopped on the device: it stays so")
+        self.assertRaises(player.UpnpError, self.pl.jump_by, 30)
+
+    def test_stop_after_a_jump_is_a_stop(self):
+        self.poll("PLAYING", 20)
+        self.jumps(30)
+        self.pl.stop()
+        self.assertEqual(self.poll("STOPPED", 0)["transport"], "STOPPED")
+        self.assertRaises(player.UpnpError, self.pl.jump_by, 30)
+
+    def test_a_jump_to_the_end_and_the_track_is_over(self):
+        self.poll("PLAYING", 180)
+        self.jumps(30)
+        self.poll("PLAYING", 199)
+        self.assertEqual(self.poll("STOPPED", 0)["index"], 1, "at once, the hold is not waited for")
+
     def test_a_jump_just_after_the_device_went_on(self):
         self.poll("PLAYING", 199)
         self.dev.uri, self.dev.rel = self.pl._item(1)[0], 1  # gapless: Song 2 plays, and nobody has looked yet
