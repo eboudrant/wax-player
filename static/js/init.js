@@ -55,6 +55,7 @@ async function pollStatus() {
     if (current) _seenCoverColors(s.cover_colors || 'off');  // and how much of the cover's colour the player takes
     Podcasts.here(s.podcasts, podcasts);
     Labels.seen(s.labels);
+    Jam.seen(s.jam);
     _renderStatus(s);
     Profiles.seen(s);
     Updates.seen(s.version);

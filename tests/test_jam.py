@@ -66,7 +66,7 @@ class JamTest(Jams):
     def test_nothing_turns_it_on_before_it_is_built(self):
         with mock.patch.object(jam, "BUILT", False):
             self.assertFalse(jam.ready(), "nor does a setting that was saved")
-            self.assertEqual(jam.public(), {"on": False, "off": "This is not ready yet."})
+            self.assertEqual(jam.public(), {"on": False, "off": "This is not ready yet.", "built": False})
             with self.assertRaises(ValueError):
                 jam.turn_on(True)
             self.refuses("off", jam.start, self.pl)
@@ -80,7 +80,7 @@ class JamTest(Jams):
         self.assertIn("jam", hello.answer()["can"])
         self.outside = False
         self.assertFalse(jam.ready())
-        self.assertEqual(jam.public(), {"on": False, "off": "Needs Wax Everywhere"})
+        self.assertEqual(jam.public(), {"on": False, "off": "Needs Wax Everywhere", "built": True})
         self.refuses("off", jam.start, self.pl)
 
     def test_it_starts(self):
@@ -144,8 +144,24 @@ class JamTest(Jams):
             self.assertEqual(jam.join("", name, secret), (secret, n))
         for i in range(jam.MOST_GUESTS - 1):
             jam.join(self.code(), f"G{i}")
+        colors = [g["color"] for g in jam.state()["guests"]]
+        self.assertEqual((sorted(colors[:8]), set(colors[8:]) <= set(colors)), (sorted(profiles.COLORS), True))
+        jam.send_away(10)
+        jam.new_code()
+        jam.join(self.code(), "Another")
+        self.assertEqual(len(jam.state()["guests"]), jam.MOST_GUESTS)
         self.refuses("full", jam.join, self.code(), "One more")
         self.assertEqual([g["name"] for g in jam.state()["guests"]][:2], ["Lea C", "G0"])
+
+    def test_eight_guests_have_eight_colours_also_when_somebody_left(self):
+        jam.start(self.pl, "Sam")
+        numbers = [jam.join(self.code(), f"G{i}")[1] for i in range(3)]
+        jam.send_away(numbers[1])
+        jam.new_code()
+        for i in range(6):
+            jam.join(self.code(), f"H{i}")
+        self.assertEqual(sorted(g["color"] for g in jam.state()["guests"]), sorted(profiles.COLORS))
+        self.assertEqual(jam.state()["by"], profiles.MAIN)
 
     def test_somebody_is_sent_away(self):
         jam.start(self.pl, "Sam")
@@ -290,7 +306,7 @@ class JamTest(Jams):
 
     def test_a_switch_that_was_shut_can_be_turned_off(self):
         self.outside = False
-        self.assertEqual(jam.turn_on(False), {"on": False, "off": "Needs Wax Everywhere"})
+        self.assertEqual(jam.turn_on(False), {"on": False, "off": "Needs Wax Everywhere", "built": True})
         self.outside = True
         self.assertFalse(jam.public()["on"])
 
@@ -545,6 +561,15 @@ class AskedTest(Jams):
                     self.assertGreaterEqual(status, 400, (away, path))
                     self.assertNotIn("address", said)
 
+    def test_the_page_is_told_at_home_only(self):
+        self.assertEqual(self.ask("/api/status")[1]["jam"], "can")
+        jam.start(self.pl)
+        self.assertEqual(self.ask("/api/status")[1]["jam"], "runs")
+        with mock.patch.object(access, "own_door", False):
+            self.assertNotIn("jam", self.ask("/api/status", X_Forwarded_For="8.8.8.8")[1])
+        with mock.patch.object(jam, "BUILT", False):
+            self.assertEqual(self.ask("/api/status")[1]["jam"], "")
+
     def test_hello_says_it_at_home_only(self):
         self.assertIn("jam", self.ask("/api/hello")[1]["can"])
         with mock.patch.object(access, "own_door", False):
@@ -552,7 +577,7 @@ class AskedTest(Jams):
             self.assertEqual(self.ask("/api/settings/jam", X_Forwarded_For="8.8.8.8")[0], 403)
 
     def test_switched_off(self):
-        self.assertEqual(self.ask("/api/settings/jam", {"on": False}), (200, {"on": False, "off": ""}))
+        self.assertEqual(self.ask("/api/settings/jam", {"on": False}), (200, {"on": False, "off": "", "built": True}))
         for path, body in (("/api/jam", None), ("/api/jam/start", {}), ("/api/jam/end", {})):
             self.assertEqual(self.ask(path, body)[0], 404)
         with mock.patch.object(jam, "BUILT", False):

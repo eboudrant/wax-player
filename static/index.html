@@ -448,6 +448,7 @@
         <h2 class="settings-title">Experimental</h2>
         <p class="text-sm text-outline mb-5">New things to try. They may change, or go away again.</p>
         <div id="settings-podcasts" class="bg-surface-low rounded-lg px-4 py-3 mb-3"></div>
+        <div id="settings-jam" class="bg-surface-low rounded-lg px-4 py-3 mb-3 hidden"></div>
         <div id="settings-small-stream" class="bg-surface-low rounded-lg px-4 py-3"></div>
       </section>
 
@@ -1019,8 +1020,12 @@
       <button id="drawer-tab-album" class="drawer-tab" role="tab" data-on-click="setDrawerTab('album')">Album</button>
       <button id="drawer-tab-queue" class="drawer-tab active" role="tab" data-on-click="setDrawerTab('queue')">Up next</button>
     </nav>
-    <button class="detail-overlay-btn shrink-0" data-on-click="closeQueue()" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="jam-start" data-home class="jam-start hidden" data-on-click="Jam.start()" title="Start a jam" aria-label="Start a jam"><i class="bi bi-people-fill" aria-hidden="true"></i><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+      <button class="detail-overlay-btn shrink-0" data-on-click="closeQueue()" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+    </div>
   </div>
+  <button id="jam-line" data-home class="jam-line hidden" data-on-click="Jam.open()"></button>
   <div id="queue-list" data-rows class="flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
   <div id="history-list" data-rows class="hidden flex-1 px-3 pb-5 overflow-y-auto" role="tabpanel"></div>
   <div id="album-panel" class="hidden flex-1 px-4 pb-5 overflow-y-auto" role="tabpanel"></div>
@@ -1064,6 +1069,7 @@
 <script src="/static/js/pcm-player.js"></script>
 <script src="/static/js/rooms.js"></script>
 <script src="/static/js/browser-player.js"></script>
+<script src="/static/js/jam.js"></script>
 <script src="/static/js/history.js"></script>
 <script src="/static/js/waveform.js"></script>
 <script src="/static/js/np-layout.js"></script>

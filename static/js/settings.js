@@ -466,6 +466,7 @@ async function saveMaxVolume(input) {
 /** Settings > Experimental: what is tried out, each off until it is turned on here. `path`: GET and POST /api/settings/<path>. */
 const EXPERIMENTS = [
   { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. The server downloads new episodes once before anybody plays them, for their waveform. The publisher counts that as a download.', done: s => Podcasts.chosen(s.on && !s.off) },
+  { path: 'jam', box: 'settings-jam', name: 'A jam with friends', says: 'Guests scan a code and add songs from their browser, with no account. They can search your music, not play or download it. They see what plays and who added it.', done: () => pollStatus() },
   { path: 'small_stream', box: 'settings-small-stream', name: 'Compressed music away from home', says: 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.' },
 ];
 const _experimentsOn = {};
@@ -481,6 +482,8 @@ async function renderExperiments() {
 }
 
 function _showExperiment(x, s) {
+  if (s.built === false) return;  // not even named: its box stays hidden
+  document.getElementById(x.box).classList.remove('hidden');
   document.getElementById(x.box).innerHTML = `
     <label class="flex items-center gap-4">
       <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off) : x.says}</span></span>
@@ -1163,6 +1166,7 @@ const SettingsNav = (() => {
     ['Invite a device', 'outside', '#outside-invite', 'invitation code qr scan phone tablet without google account'],
     ['The address for outside, and Google', 'outside', '#outside-setup', 'sign in client id secret name domain login'],
     ['Podcasts', 'experimental', '#settings-podcasts', 'podcast episode feed rss show radio tab experiment'],
+    ['A jam with friends', 'experimental', '#settings-jam', 'party guests queue code qr share songs together turns experiment'],
     ['Compressed music away from home', 'experimental', '#settings-small-stream', 'data mobile smaller compress mp3 stream lossless bandwidth slow experiment'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
     ['App', 'updates', '#updates-version', 'version update release about running number'],

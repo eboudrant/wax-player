@@ -265,7 +265,7 @@ const REPEAT_LABEL = { off: 'Repeat: off', all: 'Repeat: the whole queue', one: 
 /** The repeat and shuffle buttons (the player bar's and the Now Playing screen's): lit when on. */
 function showPlayModes(s) {
   const repeat = s?.repeat || 'off';
-  const ours = !!(s && !s.external && s.queue_length);
+  const ours = !!(s && !s.external && s.queue_length) && !Jam.runsHere();  // in a jam everybody takes turns: the server refuses both
   for (const b of document.querySelectorAll('[data-repeat]')) {
     b.setAttribute('aria-pressed', String(repeat !== 'off'));
     b.title = REPEAT_LABEL[repeat];
@@ -914,9 +914,11 @@ function _queueRowHtml(it, total, current = -1) {
   const art = it.art_hash ? `<img alt="" src="/art/${esc(it.art_hash)}-300.jpg" class="w-10 h-10 rounded object-cover">` : '<div class="w-10 h-10 rounded bg-surface-low flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></div>';
   const episode = isEpisode(it), goesOn = episode && !it.current && Podcasts.begun(it);  // `played` of an episode: this person has heard it, not that its turn is over
   const cls = it.current ? 'current' : (it.played && !episode ? 'played' : '');
+  const steps = Jam.steps(it);  // a jam: a song moves among the host's own only
   const buttons = it.current ? '<i class="bi bi-volume-up-fill text-primary px-2"></i>' : `
-      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
-      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>
+${steps && !steps.some(Boolean) ? '' : `
+      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${steps ? (steps[0] ? '' : 'disabled') : it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${steps ? (steps[1] ? '' : 'disabled') : it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>`}
       <button class="track-action" data-on-click="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   const title = episode ? titleBeside(it) : it.title;
   return `
@@ -927,7 +929,7 @@ function _queueRowHtml(it, total, current = -1) {
         <p class="text-xs text-on-surface-v truncate">${episode ? esc([it.album, goesOn && Podcasts.leftText(it)].filter(Boolean).join(' · ')) : `${esc(it.artist)} · ${esc(it.album)}`}</p>
         ${goesOn ? Podcasts.bar(it) : ''}
       </div>
-      <div class="flex items-center">${Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${episode ? (it.duration ? fmtHours(it.duration) : '') : fmtDuration(it.duration)}</span>${buttons}</div>
+      <div class="flex items-center">${Jam.mark(it) || Profiles.byMark(it.by)}<span class="font-label text-xs text-outline tabular-nums px-1">${episode ? (it.duration ? fmtHours(it.duration) : '') : fmtDuration(it.duration)}</span>${buttons}</div>
     </div>`;
 }
 
@@ -944,6 +946,7 @@ async function _loadQueue(force = false, opened = false) {
   if (!force && q.version === _queueVersion) return true;
   _queueVersion = q.version;
   _queueShown = q;
+  Jam.queue(q);
   const list = document.getElementById('queue-list');
   if (!q.items.length) {
     list.innerHTML = '<div class="text-center py-10 text-outline"><i class="bi bi-music-note-list text-4xl text-outline-v block mb-3"></i>The queue is empty. Use “Play next” or “Add to queue” on an album or a track.</div>';
@@ -997,6 +1000,7 @@ function litDrawer() {
   document.getElementById('np-queue').classList.toggle('active', open && !marks);
   for (const id of ['np-queue', 'npf-queue']) document.getElementById(id).setAttribute('aria-expanded', String(open && !marks));
   document.getElementById('npf-marks-open').setAttribute('aria-expanded', String(open && marks));
+  Jam.drawer();
 }
 
 let _queueOpener = null;  // what had the focus when the drawer opened
