@@ -50,8 +50,8 @@ class SleepTimer:
         pl = self.pl
         if self.after == "track" or pl.repeat == "one":  # the same track again and again: its album has no other end
             return True
-        nxt = pl.index + 1
-        if nxt >= len(pl.queue):
+        nxt = pl._first_there(pl.index + 1)
+        if nxt is None:
             return True
         now, then = (database.get_track(pl.queue[i].track) for i in (pl.index, nxt))
         return not now or not then or now["album_id"] != then["album_id"]
