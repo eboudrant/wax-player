@@ -995,7 +995,7 @@ body.has-now-playing.np-tall-seek .queue-drawer [role="tabpanel"] { padding-bott
 .history-resume { font-size: var(--wx-text-2xs); color: rgb(var(--wx-primary)); border: 1px solid rgb(var(--wx-primary) / .35); border-radius: var(--wx-radius-full); padding: 2px 8px; white-space: nowrap; }
 .history-resume:hover { background: rgb(var(--wx-primary) / .1); }
 .queue-row.current { background: rgb(var(--wx-primary) / 0.08); }
-@media (max-width: 767px) { .queue-row .queue-episode { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; } }  /* its end tells one from another */
+.queue-row .queue-episode { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }  /* its end tells one from another */
 .queue-row.current .queue-title { color: rgb(var(--wx-primary)); }
 .queue-section {
   padding: 1rem 0.5rem 0.25rem;
@@ -1091,7 +1091,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pl-text { position: relative; }
 .pl-text .pod-bar { position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; margin: 0; }  /* not taller for it: a dragged line counts on equal ones */
 .pl-line.gone { cursor: default; }
-.pl-line.gone > :not(.pl-out, .pl-handle) { opacity: 0.45; }
+.pl-line.gone > :not(.pl-out, .pl-handle, .pl-text), .pl-line.gone .pl-title { opacity: 0.45; }  /* not the words that say why */
 .pl-handle { height: 40px; color: rgb(var(--wx-outline)); cursor: grab; touch-action: none; }  /* a finger on it moves the line, not the page */
 .pl-handle:hover { color: rgb(var(--wx-on-surface)); }
 .pl-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
