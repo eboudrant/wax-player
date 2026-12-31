@@ -11,6 +11,7 @@ A mark that is taken away stays away, whatever is told of it later: nothing of i
 import re
 import time
 import unicodedata
+import zlib
 
 from server import database, podcasts, profiles
 
@@ -64,6 +65,17 @@ def _json(row) -> dict:
 def of(row: int) -> list[dict]:
     """The marks of the request's profile in an episode it may see, by their place."""
     return [_json(r) for r in database.query("SELECT * FROM u.podcast_marks WHERE profile = wax_profile() AND episode = ? ORDER BY position, id", (row,))]
+
+
+def turn(row: int) -> int:
+    """A number that is another one after each change to the marks of the request's profile in this episode, 0 for none: with the state of what
+    plays (player.state), so that a client reads them again when somebody marked a place on another device. It says nothing of the marks."""
+    said = database.query(
+        "SELECT COUNT(*) AS n, TOTAL(changed) AS made, TOTAL(color_at) AS color, TOTAL(comment_at) AS comment FROM u.podcast_marks"
+        " WHERE profile = wax_profile() AND episode = ?",
+        (row,),
+    )[0]
+    return zlib.crc32(repr([said[k] for k in ("n", "made", "color", "comment")]).encode()) or 1 if said["n"] else 0
 
 
 def _here(c, who: str, mark: str):

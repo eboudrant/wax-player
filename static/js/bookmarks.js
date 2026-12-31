@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────────────────────────
 //  BOOKMARKS in an episode of a podcast (server/podcastmarks.py), each person's own. In Now Playing: a button that saves the place at
 //  one tap, a dot for each on the waveform (what a finger does there: mark-dots.js), a list at the side, and a dialog with a text and a color.
-//  They are read when an episode begins, when Now Playing opens and when the page comes back: no event tells of a change elsewhere.
+//  They are read when an episode begins, when Now Playing opens, when the page comes back, and when the player's state says that they changed
+//  (`marks_turn`), here or on another device.
 // ─────────────────────────────────────────────────────────────────
 
 const Bookmarks = (() => {
@@ -40,10 +41,11 @@ const Bookmarks = (() => {
     const t = s?.track, on = isEpisode(t) && Podcasts.follows(t.podcast);
     if (on && of?.id === t.id) {
       if (!of.duration && t.duration) { of.duration = t.duration; _draw(); }
+      if (t.marks_turn !== undefined && t.marks_turn !== of.turn) { of.turn = t.marks_turn; read(); }
       return;
     }
     if (!on && !of) return;
-    of = on ? { id: t.id, duration: t.duration || 0, title: shownTitle(t), names: { podcast: t.podcast, title: t.title } } : null;
+    of = on ? { id: t.id, duration: t.duration || 0, title: shownTitle(t), turn: t.marks_turn, names: { podcast: t.podcast, title: t.title } } : null;
     marks = null;
     whole = missed = false;
     turn++;

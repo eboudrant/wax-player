@@ -8323,6 +8323,25 @@ test.describe('podcasts', () => {
     await expect(page.locator('.drawer-tab.active')).toBeVisible();  // the timeline again
   });
 
+  test('bookmarks made, colored and removed on another device show here by themselves', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    const flags = page.locator('.npf-dot'), asked = [];
+    page.on('request', r => { if (/\/api\/podcasts\/episodes\/\d+$/.test(r.url())) asked.push(r.url()); });
+    const there = body => page.evaluate(b => fetch('/api/podcasts/bookmark', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ id: '1'.repeat(32), episode: playerState.track.id, ...b }) }).then(r => r.ok), body);
+    expect(await there({ position: 1360 })).toBe(true);
+    await expect(flags).toHaveCount(1);
+    await there({ color: 'yellow' });
+    await expect(flags).toHaveAttribute('data-color', 'yellow');
+    await there({ gone: true });
+    await expect(flags).toHaveCount(0);
+    expect(asked.length, 'each change is read once').toBe(3);
+    await page.waitForTimeout(2500);
+    expect(asked.length, 'and nothing without one').toBe(3);
+  });
+
   test('bookmarks on the timeline: a drag snaps to one and says what it is, two very close open a zoomed piece', async ({ page }) => {
     await openOne(page);
     await page.locator('.pod-line').nth(1).click();
