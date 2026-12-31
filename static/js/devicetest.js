@@ -281,8 +281,8 @@ const DeviceTest = (() => {
   /** The report with the firmware that is being typed: only its text and the address, so nothing is drawn anew under a press on the button. */
   function firmware() {
     clearTimeout(typing);
-    const wait = on => $('devicetest-send')?.classList.toggle('pointer-events-none', on);
-    wait(true);  // not with the letters of before
+    const wait = on => { if ($('devicetest-send')) $('devicetest-send').inert = on; };
+    wait(true);  // no click, no Enter: it still has the letters of before
     typing = setTimeout(async () => {
       const said = $('devicetest-firmware')?.value;
       if (said === undefined) return;

@@ -218,6 +218,7 @@ async function disconnectDrive() {
 async function _backupOver() {
   if (currentView !== 'settings') return;  // drawn anew with the next visit
   const b = await apiGet('/api/backup').catch(() => null);
+  clearTimeout(_backupAgain);  // a setting was saved meanwhile, and the card drawn
   if (b && !b.status?.running) renderBackupSettings();
   else _backupAgain = setTimeout(_backupOver, 10000);
 }

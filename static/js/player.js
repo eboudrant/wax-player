@@ -298,7 +298,7 @@ async function _wishMode(name, value, send) {
 
 function cycleRepeat() {
   const mode = REPEAT_NEXT[playerState?.repeat || 'off'];
-  _wishMode('repeat', mode, () => playerCommand('repeat', { mode }));
+  _wishMode('repeat', mode, () => playerCommand('repeat', { mode }, QUEUE_PATIENCE));
 }
 
 function toggleShuffle() {
