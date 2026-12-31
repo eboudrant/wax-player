@@ -137,7 +137,8 @@ def _make(job: _Job, key: str) -> None:
     try:
         # Written down before anything is fetched: whatever happens now, also to this server, it is asked for again a day later at the earliest
         _done[job.number] = time.monotonic() + AGAIN
-        _keep(key, 0.0, None, AGAIN, 0)
+        with database.lock():  # a stop is before this line, or its `_sooner` after it
+            _keep(key, 0.0, None, SOON if job.stopped else AGAIN, 0)
         try:
             plays = podcastrelay.known(job.number)
             if not plays:
@@ -145,13 +146,14 @@ def _make(job: _Job, key: str) -> None:
             size = plays.size
             log.info("an episode is fetched for its waveform (%d MB)", round(size / 1e6))
             seconds, points = _outline(job, plays)
-            log.info("an episode has its waveform")
         except _No as e:
             again = e.again
             log.info("an episode gets no waveform: %s", e)
         if points or again < AGAIN:
             _keep(key, seconds, points, again, size)
             _done[job.number] = time.monotonic() + min(again, SOON)
+        if points:
+            log.info("an episode has its waveform")
     except Exception as e:  # noqa: BLE001 - never its words: they may hold the address
         log.warning("an episode gets no waveform: %s", e.__class__.__name__)
     finally:
@@ -175,7 +177,7 @@ def _keep(key: str, seconds: float, points: bytes | None, again: float, size: in
 
 def _outline(job: _Job, plays: podcastrelay.File) -> tuple[float, bytes]:
     if not podcasts.ready():
-        raise _No("stopped", 0.0)
+        raise _No("stopped", SOON)
     where = folder()
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=where)  # for the server's user only
@@ -216,7 +218,7 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
             began = time.monotonic()
             while piece := answer.read():
                 if job.stopped:
-                    raise _No("stopped", 0.0)
+                    raise _No("stopped", SOON)
                 got += len(piece)
                 if got > size:
                     break
@@ -259,7 +261,7 @@ def _command(path: Path, kind: str) -> list[str]:
 def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
     with _turn:
         if job.stopped:
-            raise _No("stopped", 0.0)
+            raise _No("stopped", SOON)
         job.process = p = subprocess.Popen(  # nosec B603 - our own words, and a name of ours
             _command(path, kind),
             stdin=subprocess.DEVNULL,
@@ -285,7 +287,7 @@ def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
         p.stdout.close()
         code = p.wait()
     if job.stopped:
-        raise _No("stopped", 0.0)
+        raise _No("stopped", SOON)
     if code != 0 or not levels or max(levels) == -math.inf:
         raise _No("its sound could not be read")
     return len(levels) * SLICE, bytes(waveform.levels(_shared_out(levels)))
@@ -318,10 +320,11 @@ def stop() -> None:
         if not job:
             return
         job.stopped, p = True, job.process
+    if p:
+        p.kill()  # first: a second stop does not wait for the database
     with contextlib.suppress(sqlite3.Error):
         _sooner(job.key)
     if p:
-        p.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             p.wait(2)
 

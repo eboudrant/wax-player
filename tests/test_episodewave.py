@@ -88,6 +88,10 @@ class Outlines(test_podcastrelay.Publisher):
             database.conn().execute("DELETE FROM podcast_outlines")
             database.conn().commit()
 
+    def due(self):
+        """Seconds until it may be tried again."""
+        return database.query("SELECT due FROM podcast_outlines")[0]["due"] - time.time()
+
     def fetched(self):
         return len(self.server.asked)
 
@@ -361,6 +365,9 @@ class Outlines(test_podcastrelay.Publisher):
         self.assertEqual((self.ran, database.query("SELECT * FROM podcast_outlines WHERE points IS NOT NULL")), ([], []))
         player.switch_podcasts(True)
         self.server.answers["/walk1.mp3"] = self.publisher
+        self.assertIsNone(self.wants(), "not at once")
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
+        self.again()
         self.assertIsNotNone(self.wants(), "and later it is made after all")
 
     def test_turned_off_while_ffmpeg_reads(self):
@@ -377,6 +384,7 @@ class Outlines(test_podcastrelay.Publisher):
             self.over()
         self.assertLess(time.monotonic() - began, 5)
         self.assertIsNone(episodewave.get(self.number, mine=False))
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
 
     def test_cut_off_by_a_stop_of_the_server(self):
         """As for an update: the process ends before the thread can write anything."""
@@ -401,6 +409,26 @@ class Outlines(test_podcastrelay.Publisher):
         later = time.time() + episodewave.SOON + 1
         with mock.patch.object(time, "time", lambda: later):
             self.assertIsNotNone(self.wants(), "and not a day later")
+
+    def test_a_stop_before_anything_was_written_down(self):
+        self.plays()
+        with database.lock(), mock.patch.object(episodewave, "_outline", side_effect=RuntimeError):
+            episodewave.want(self.number, "main")
+            episodewave.stop()  # the thread waits for the database
+            database._lock.release()
+            try:
+                self.over()
+            finally:
+                database._lock.acquire()
+        self.assertAlmostEqual(self.due(), episodewave.SOON, delta=30)
+
+    def test_a_stop_ends_ffmpeg_before_it_waits(self):
+        order = []
+        job = episodewave._Job(self.number, "k")
+        job.process = mock.Mock(kill=lambda: order.append("kill"), wait=lambda s: order.append("wait"))
+        with mock.patch.object(episodewave, "_job", job), mock.patch.object(episodewave, "_sooner", lambda key: order.append("database")):
+            episodewave.stop()
+        self.assertEqual(order, ["kill", "database", "wait"])
 
     def test_a_stop_takes_no_outline_away(self):
         self.assertIsNotNone(self.wants())
