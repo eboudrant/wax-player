@@ -8,17 +8,11 @@ is decided here, with what the server already knows. Nothing is sent anywhere.
 
     <!-- wax-player 26.2.0 2026-12-20 -->
 
-    ### A title
-    A few lines.
+    ### A few words for each change
     <!-- show: Meter sensitivity -->
     <!-- for: drive -->
 
-    ### Also
-    - A line.
-
-    ### Getting ready
-    What the next releases will bring.
-"""
+Before 26.46 an entry had a text under its title, and there were "### Also" (a list) and "### Getting ready": still read."""
 
 from __future__ import annotations
 
@@ -36,6 +30,7 @@ ALSO, SOON = "Also", "Getting ready"
 SHOWN = 2  # releases the app tells: the newest and the one before it. The others are on GitHub
 EARLIER = 5  # releases told again under the newest one on GitHub: a server that skipped some shows them all
 MAX_RELEASES, MAX_ITEMS, MAX_TITLE, MAX_TEXT = 30, 20, 80, 400
+SHORT, MAX_LINE = (26, 46, 0), 60  # from this version on: one line for each change, a title and nothing under it
 
 # what an entry can be "for": is it used here?
 USED = {
@@ -99,7 +94,7 @@ def tailored(release: dict) -> dict:
         return used[what]
 
     keep = [e for e in release["items"] if here(e)]
-    moved = [{**e, "text": f"{e['title']}. {e['text']}".strip(), "title": ""} for e in release["items"] if not here(e)]
+    moved = [{**e, "text": f"{e['title']}. {e['text']}" if e["text"] else e["title"], "title": ""} for e in release["items"] if not here(e)]
     if not keep:  # everything about something else: as it was written
         keep, moved = release["items"], []
     return {**release, "items": keep, "also": sorted(release["also"], key=here, reverse=True) + moved}
@@ -127,9 +122,14 @@ def problems(version: str, text: str) -> list[str]:
     shown = re.sub(r"^(?:### |- )", "", COMMENT.sub("", text), flags=re.M)
     if re.search(r"[*`_\[\]<>#]|https?://|\u2014", shown):
         out.append("plain words only: no Markdown, links or long dashes, the app shows them as they are")
+    if told[0]["soon"] and _order(version) >= SHORT:
+        out.append(f"{SOON}: one line for each change, and nothing else")
     for e in told[0]["items"] + told[0]["also"]:
         name = e["title"] or e["text"][:40]
-        if not e["text"]:
+        if _order(version) >= SHORT:
+            if e["text"] or len(e["title"]) > MAX_LINE:
+                out.append(f"{name}: one line for each change, {MAX_LINE} characters at most, and nothing under it")
+        elif not e["text"]:
             out.append(f"{name}: no text")
         if len(e["text"]) >= MAX_TEXT or len(e["title"]) >= MAX_TITLE:
             out.append(f"{name}: too long")

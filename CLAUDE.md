@@ -276,7 +276,7 @@ Discogs: `server/discogs.py` + `static/js/discogs.js` (Settings > Services): the
 never to the page or a backup; the API answers nothing without one), links for albums MusicBrainz has none for (`u.album_discogs`, a background
 pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers for the picker only (`covers`, a pressing's full image on choosing:
 `discogs:release/<id>`), `tests/test_discogs.py` against a pretend Discogs. `album.discogs_url` and `album.discogs_covers` drive the page.
-Release notes (`docs/release-notes.md`): `server/releases/<version>.md`, for people, plain words; `server/releasenotes.py`, `static/js/release-notes.js`.
+Release notes (`docs/release-notes.md`): `server/releases/<version>.md`, for people, one short line for each change, nothing under it; `server/releasenotes.py`, `static/js/release-notes.js`.
 At each release Claude writes that file in the version's PR, from `CHANGES/` since the last one, and the owner validates it there: the tests and
 `make_release.py` refuse a version without it. `show` names a setting of `INDEX` or a place, `for` what it is about (`USED`).
 Agent install guide: `skills/install-wax-player/SKILL.md`, and `skills/install-on-synology/SKILL.md` (in DSM's pages, in a browser;
