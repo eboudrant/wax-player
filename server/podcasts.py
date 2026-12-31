@@ -513,8 +513,9 @@ def check() -> dict:
 def tidy(c) -> None:
     """At the start and now and then: what nobody has followed for KEEP_DAYS goes, with the places, the likes and the marks in it.
     By the profile: whoever else follows it."""
-    from server import podcastmarks
+    from server import playlists, podcastmarks
 
+    playlists.tidy(c)  # a line that went for good spares no episode
     _tell_lines(c)
     c.execute("DELETE FROM u.podcast_follows /* every profile */ WHERE ended < ?", (time.time() - KEEP_DAYS * 86400,))
     for table in ("podcast_places", "podcast_likes"):
@@ -546,6 +547,11 @@ def outline_key(feed: str, key: str) -> str:
 LINE = "episode:"  # what a line names instead of a file: this, and what the episode is in its feed. An older server takes it for a file that is gone
 
 
+def is_line(path: str) -> str:
+    """Asks in SQL whether this column names an episode: the exact shape, as a folder of music can begin with the same word."""
+    return f"({path} >= '{LINE}' AND {path} < 'episode;' AND length({path}) = {len(LINE) + 64} AND instr({path}, '/') = 0)"
+
+
 def episode_name(feed: str, key: str) -> str:
     return LINE + outline_key(feed, key)
 
@@ -565,7 +571,7 @@ def name_them(c) -> None:
 
 def _tell_lines(c, podcast: int | None = None) -> None:
     """The copies in the lines of playlists are as the feed says it: in those of whoever follows the podcast, and not of one that left its feed."""
-    if not c.execute(f"SELECT 1 FROM u.playlist_tracks WHERE track_path >= '{LINE}' AND track_path < 'episode;' LIMIT 1").fetchone():  # nosec B608
+    if not c.execute(f"SELECT 1 FROM u.playlist_tracks WHERE {is_line('track_path')} LIMIT 1").fetchone():  # nosec B608
         return
     name_them(c)
     c.execute(
@@ -586,7 +592,7 @@ _LINES = (
     " LEFT JOIN u.podcasts p ON p.id = f.podcast"
     " LEFT JOIN u.podcast_places s ON s.episode = e.id AND s.profile = wax_profile()"
     " LEFT JOIN u.podcast_likes l ON l.episode = e.id AND l.profile = wax_profile() AND l.liked"
-    f" WHERE t.track_path >= '{LINE}' AND t.track_path < 'episode;' AND t.removed_at IS NULL"
+    f" WHERE {is_line('t.track_path')} AND t.removed_at IS NULL"
 )
 
 

@@ -133,7 +133,8 @@ def _mixed_covers(c, playlist: str, pictures: dict[int, str]) -> list[str]:
 def _brief(c, row, episodes: list[dict] | None = None) -> dict:
     """`episodes`: its lines that are episodes, when they were read already."""
     n = c.execute(
-        "SELECT COUNT(*) AS tracks, COALESCE(SUM(duration), 0) AS duration, COALESCE(SUM(track_path >= 'episode:' AND track_path < 'episode;'), 0) AS episodes"
+        "SELECT COUNT(*) AS tracks, COALESCE(SUM(duration), 0) AS duration, "
+        f"COALESCE(SUM({podcasts.is_line('track_path')}), 0) AS episodes"  # nosec B608 - constants
         " FROM u.playlist_tracks WHERE playlist = ? AND removed_at IS NULL",
         (row["id"],),
     ).fetchone()

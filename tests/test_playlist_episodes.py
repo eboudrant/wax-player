@@ -66,6 +66,22 @@ class PlaylistEpisodes(test_podcast_play.EpisodeTest):
             page = playlists.get(self.make(1, 2)["id"])
         self.assertEqual((page["episodes"], page["duration"], [i["id"] for i in page["items"]]), (0, 400, [1, 2]))
 
+    def test_a_folder_of_music_with_that_name(self):
+        for path in ("episode: one/01.flac", f"episode:{'a' * 58}/1.mp3"):
+            self.sql("UPDATE tracks SET path = ? WHERE id = 2", path)
+            p = self.make(1, 2)
+            page = playlists.get(p["id"])
+            self.assertEqual((page["episodes"], page["duration"], page["items"][1]["id"], "kind" in page["items"][1]), (0, 400, 2, False))
+
+    def test_a_line_that_went_for_good_spares_nothing(self):
+        self.publishes(item(2), item(1))
+        p = self.make(1, "E")["id"]
+        self.sql("UPDATE u.podcast_episodes SET gone = 5 WHERE id = 1")
+        self.sql("UPDATE u.playlist_tracks SET removed_at = 5 WHERE playlist = ? AND item = 2", p)
+        self.tidy()
+        self.publishes(item(2))
+        self.assertEqual(database.query("SELECT 1 FROM u.podcast_episodes WHERE id = 1"), [])
+
     def test_only_who_follows_it_can_add_it(self):
         bo = profiles.add("Bo")
         with profiles.use(bo):
