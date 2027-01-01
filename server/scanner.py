@@ -401,7 +401,12 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 c.executemany("DELETE FROM tracks WHERE path = ?", [(r,) for r in removed])
                 c.commit()
 
-        moved.follow_places()
+        try:
+            moved.follow_places()
+        except BaseException:
+            if removed or changed:
+                albums_changed()  # they are written already, and the next scan finds nothing new: who keeps the catalog goes by that count
+            raise
         if quiet:  # the folder check: only what changed, nothing shown
             ready = moved.noted(waiting)  # also what a scan read that was stopped before its albums were grouped
             try:
