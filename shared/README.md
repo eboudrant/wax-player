@@ -28,6 +28,9 @@ switched off: the client keeps the line until it is, also when it was refused as
 Outside a request has 64 KB at most, so many tracks go in parts of 4,000, each `add` with its own `once`. 503 is "too much at once": wait, then send the same again; playing a playlist says it with 409.
 A playlist of more than 20,000 tracks is refused for a queue there (409).
 
+**The profiles** (`profiles` in `/api/status` and `/api/profiles`): who a request without a profile is about is `main`, by its id. `place` is for the screen only: show them by it, from 1, and
+behind them, as they come in the list, those with 0. Never take the first of a list for `main`. A server from before has no `place`.
+
 **The admins' PIN** (`"admin"` in `/api/status` and `/api/profiles`): `four_digits`, at home only, is true when the server knows that the PIN has exactly 4 digits, so a
 client can draw a box for each and send the last one by itself. False is everything else: longer, not known yet, no PIN. A server from before has no such field; then, as with
 false, ask with a field and a button. A new PIN of four same digits or a row is refused (400): `cases/admin-pin.json`.

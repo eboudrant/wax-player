@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS u.profiles (
     name     TEXT NOT NULL,
     color    TEXT NOT NULL DEFAULT '',
     can_edit INTEGER NOT NULL DEFAULT 0,  -- an admin (server/admins.py); the first profile is one at first, and there always is one
-    created  REAL NOT NULL
+    created  REAL NOT NULL,
+    place    INTEGER NOT NULL DEFAULT 0  -- in the order that an admin gave them, from 1; 0: none yet, behind those that have one
 );
 """
 
@@ -84,19 +85,17 @@ def chosen(asked: str) -> str:
 
 
 def all_profiles() -> list[dict]:
+    """The first one first, then by the day they were made, whatever order an admin gave them: clients in use take the first of the list for `MAIN`."""
     from server import database
 
-    rows = database.query("SELECT id, name, color, can_edit FROM u.profiles ORDER BY id != ?, created, id", (MAIN,))
-    return [{**r, "can_edit": bool(r["can_edit"])} for r in rows]
+    rows = database.query("SELECT id, name, color, can_edit, place FROM u.profiles ORDER BY id != ?, created, id", (MAIN,))
+    return [{**r, "can_edit": bool(r["can_edit"]), "color": r["color"] if r["color"] in COLORS else COLORS[i % len(COLORS)]} for i, r in enumerate(rows)]
 
 
 def public() -> list[dict]:
-    """The profiles as the pages and clients see them, the first one first: id, name, colour, and whether an admin (of use once there is a PIN)."""
-    listed = all_profiles()
-    return [
-        {"id": p["id"], "name": p["name"], "color": p["color"] if p["color"] in COLORS else COLORS[i % len(COLORS)], "admin": p["can_edit"]}
-        for i, p in enumerate(listed)
-    ]
+    """The profiles as the pages and clients see them, the first one first: id, name, colour, whether an admin (of use once there is a PIN), and
+    the place on the screen (from 1; 0: none, behind those that have one)."""
+    return [{"id": p["id"], "name": p["name"], "color": p["color"], "admin": p["can_edit"], "place": p["place"]} for p in all_profiles()]
 
 
 def answer() -> dict:
@@ -191,6 +190,25 @@ def change(profile: str, body: dict) -> None:
         _changed()
 
 
+def order(ids) -> None:
+    """All of them in another order: on the screen only (`place`). The list stays as it is, and who `MAIN` is too."""
+    from server import database
+
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        raise ProfileError("ids is the list of all the profiles")
+    with _writing:
+        places = {p["id"]: p["place"] for p in all_profiles()}
+        if sorted(ids) != sorted(places):
+            raise ProfileError("the profiles are others by now: look again", 409)
+        if list(places.values()) == [ids.index(i) + 1 for i in places]:
+            return
+        with database.lock():
+            c = database.conn()
+            c.executemany("UPDATE u.profiles SET place = ? WHERE id = ?", [(n, i) for n, i in enumerate(ids, 1)])
+            c.commit()
+        _changed()
+
+
 def _another_admin(profile: str) -> None:
     """Without an admin nobody could change the settings, once there is a PIN."""
     if _admins == {profile}:
@@ -277,6 +295,8 @@ def setup(c) -> None:
     In one transaction: stopped half way, the file is left as it was. Plays and listens get a profile column, likes
     are rebuilt with the profile in their key, tags remember who added them, plays point to their listen."""
     c.executescript(PROFILES_SCHEMA)
+    if "place" not in _columns(c, "profiles"):
+        c.execute("ALTER TABLE u.profiles ADD COLUMN place INTEGER NOT NULL DEFAULT 0")  # versions before it read and write the others as ever
     c.create_function("wax_profile", 0, current)
     if c.execute("PRAGMA u.user_version").fetchone()[0] < VERSION:
         try:

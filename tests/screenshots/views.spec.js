@@ -1081,6 +1081,7 @@ test.describe('Profiles: who is listening', () => {
     await page.evaluate(() => Toasts.clear());
     await expect(page.locator('.app-toast')).toHaveCount(0);
     await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);  // the dialog's Save was above the dots of the first line
     await expect(page).toHaveScreenshot('settings-profiles.png');
 
     await page.goto('/#album/2');
@@ -1244,6 +1245,149 @@ test.describe('Profiles: who is listening', () => {
     await type(page, '4821');
     await expect(page.locator('#pin-modal')).toBeHidden();
     await expect(page.locator('#view-settings')).not.toHaveClass(/settings-own/);
+  });
+
+  test('profiles: their order, dragged by the dots or moved with the arrow keys, the same everywhere', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    const names = () => page.locator('.person-line .truncate').allTextContents();
+    await expect(page.locator('.person-line')).toHaveCount(1);
+    await expect(page.locator('.person-handle')).toHaveCount(0);  // alone: nothing to order
+    await page.evaluate(async () => {
+      await apiPost('/api/profiles/main', { name: 'Anna' });
+      for (const name of ['Ben', 'Clara', 'Dora']) await apiPost('/api/profiles', { name });
+      await pollStatus();
+    });
+    await expect.poll(names).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
+    const touch = await page.locator('.person-line').last().evaluate(l => {
+      const [line, dots, pencil] = [l, l.querySelector('.person-handle'), l.querySelector('[title="Edit"]')].map(e => e.getBoundingClientRect());
+      return [dots.width, dots.height, line.right - dots.right, dots.left >= pencil.right];
+    });
+    expect(touch).toEqual([44, 44, 0, true]);  // room for a finger, and a miss does not open Edit
+    const sent = [];
+    page.on('request', r => { if (r.url().endsWith('/api/profiles/order')) sent.push(r.postDataJSON().ids.length); });
+    await page.locator('#settings-profiles').evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const at = async n => { const b = await page.locator('.person-handle').nth(n).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const [x, y] = await at(3), [, second] = await at(1), [, third] = await at(2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, (third + second) / 2, { steps: 5 });
+    await expect(page.locator('.person-line.dragged')).toContainText('Dora');
+    await page.waitForTimeout(250);
+    await expect(page.locator('#settings-profiles')).toHaveScreenshot('profiles-dragged.png');
+    await page.keyboard.press('Escape');  // let go where it was
+    await page.mouse.up();
+    expect(await names()).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
+    expect(sent).toEqual([]);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, second, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(names).toEqual(['Anna', 'Dora', 'Ben', 'Clara']);
+    await expect.poll(() => sent).toEqual([4]);
+    // quick presses on the keys, the first answer the slowest: the last order stays, and so does the focus
+    let slow = 0;
+    await page.route('**/api/profiles/order', async r => {
+      await new Promise(done => setTimeout(done, slow++ ? 0 : 400));
+      return r.fallback();
+    });
+    await page.locator('.person-handle').nth(1).focus();
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);  // the last place already, the third time
+    await expect(page.locator('#profile-say')).toHaveText('Dora, 4 of 4');
+    await page.evaluate(() => pollStatus());  // it still says the order of before
+    expect(await names()).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
+    await expect.poll(known).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
+    expect(await names()).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
+    await expect(page.locator('.person-handle').nth(3)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(known).toEqual(['Anna', 'Ben', 'Dora', 'Clara']);
+    await page.locator('#profile-btn').click();
+    await expect.poll(() => page.locator('.pop-name').allTextContents()).toEqual(['Anna', 'Ben', 'Dora', 'Clara', 'Profiles…']);
+    await page.keyboard.press('Escape');
+    // not saved: as it was, with a word
+    await page.unroute('**/api/profiles/order');
+    await page.route('**/api/profiles**', r => r.abort());  // the server is away: nor can they be read again
+    await page.route('**/api/profiles/order', r => r.abort());
+    await page.locator('.person-handle').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('body')).toContainText('Could not save the order');
+    await expect.poll(names).toEqual(['Anna', 'Ben', 'Dora', 'Clara']);
+    await expect(page.locator('.person-handle').first()).toBeFocused();
+  });
+
+  test('profiles: a line is held while news come, moved while a failed order is read again, and a late answer', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    const names = () => page.locator('.person-line .truncate').allTextContents();
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
+    await expect(page.locator('.person-line')).toHaveCount(1);
+    await page.evaluate(async () => {
+      await apiPost('/api/profiles/main', { name: 'Anna' });
+      for (const name of ['Ben', 'Clara']) await apiPost('/api/profiles', { name });
+      await pollStatus();
+    });
+    await expect.poll(names).toEqual(['Anna', 'Ben', 'Clara']);
+    await page.locator('#settings-profiles').evaluate(el => el.scrollIntoView({ block: 'center' }));
+    // somebody else puts them in another order, and somebody new comes, while Anna is held: she goes behind Ben all the same
+    const at = async n => { const b = await page.locator('.person-handle').nth(n).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const [x, y] = await at(0), [, second] = await at(1);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, second, { steps: 5 });
+    const read = page.waitForResponse(r => r.url().endsWith('/api/profiles'));
+    await page.evaluate(async () => {
+      const ids = Profiles.list().map(p => p.id);
+      await apiPost('/api/profiles/order', { ids: [ids[2], ids[1], ids[0]] });
+      await pollStatus();
+    });
+    await read;
+    await expect(page.locator('.person-line.dragged')).toContainText('Anna');  // still held
+    await page.mouse.up();
+    await expect.poll(known).toEqual(['Ben', 'Anna', 'Clara']);
+    await expect.poll(names).toEqual(['Ben', 'Anna', 'Clara']);
+    // an answer that was asked before a move, and comes after it was saved
+    let go;
+    const held = new Promise(done => { go = done; });
+    let first = true;
+    await page.route('**/api/profiles', async r => {
+      if (!first) return r.fallback();
+      first = false;
+      await held;
+      return r.fulfill({ json: before });
+    });
+    const before = await page.evaluate(() => fetch('/api/status').then(r => r.json()).then(s => ({ profiles: s.profiles, profile: 'main', colors: ['sand'], most: 12 })));
+    await page.evaluate(() => { Profiles.renderSettings(); });
+    await page.locator('.person-handle').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(known).toEqual(['Anna', 'Ben', 'Clara']);
+    const drawn = page.evaluate(() => new Promise(done => {  // every order that is drawn from now on
+      const seen = [], box = document.getElementById('settings-profiles');
+      new MutationObserver(() => seen.push([...box.querySelectorAll('.person-line .truncate')].map(n => n.textContent).join())).observe(box, { childList: true });
+      setTimeout(() => done(seen), 500);
+    }));
+    const late = page.waitForResponse(r => r.url().endsWith('/api/profiles'));
+    go();
+    await late;
+    expect((await drawn).filter(o => o !== 'Anna,Ben,Clara')).toEqual([]);
+    expect(await names()).toEqual(['Anna', 'Ben', 'Clara']);
+    await page.unroute('**/api/profiles');
+    // the first order fails; the next one is made while the profiles are read again: it is sent
+    let again;
+    const reading = new Promise(done => { again = done; });
+    let refuse = true;
+    await page.route('**/api/profiles/order', r => { if (!refuse) return r.fallback(); refuse = false; return r.abort(); });
+    await page.route('**/api/profiles', async r => { await reading; return r.fallback(); });
+    await page.locator('.person-handle').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('body')).toContainText('Could not save the order');
+    await page.locator('.person-handle').nth(2).focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(known).toEqual(['Anna', 'Clara', 'Ben']);
+    again();
+    await expect.poll(names).toEqual(['Anna', 'Clara', 'Ben']);
   });
 
   test('the first profile hands the admin over to another one, before there is a PIN', async ({ page }) => {
