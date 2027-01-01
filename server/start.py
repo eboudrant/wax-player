@@ -60,10 +60,9 @@ def data(own: bool = True) -> None:
     if not own and not shutil.which(config.FFMPEG):
         episodewave.can = False  # an episode would be fetched whole for its outline, and then nothing could read it
         config.WAVEFORM = config.WAVEFORM and media.given()
-    if media.kinds():  # M4A holds one or the other: a file of a kind that the decoder does not play is one that cannot be read
-        config.AUDIO_EXTENSIONS = {*config.AUDIO_EXTENSIONS, ".m4a"}
-        config.OTHER_AUDIO = config.OTHER_AUDIO - {".m4a"}
-        player.MIME[".m4a"] = "audio/mp4"
+    if not media.kinds():  # a decoder that plays neither sound that an M4A holds
+        config.AUDIO_EXTENSIONS = config.AUDIO_EXTENSIONS - {".m4a"}
+        config.OTHER_AUDIO = config.OTHER_AUDIO | {".m4a"}
     config.OUTSIDE_NEVER = config.OUTSIDE_NEVER or not own  # the port for outside is a server's: never inside another program
     backup.at_start()  # a restore asked for before the restart: its files in place before anything opens them
     backup.before_new_version()  # the data as the last version left it, before this one opens it

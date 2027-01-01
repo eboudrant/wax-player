@@ -6,7 +6,7 @@
 your whole collection becomes a wall of covers on your phone, tablet or computer. One tap plays it on your hi-fi, in the browser or, soon, on your phone
 with the iOS and Android apps.
 
-- **Your music.** It plays the files you own: FLAC, MP3, WAV and AIFF.
+- **Your music.** It plays the files you own: FLAC, MP3, WAV, AIFF and AAC (.m4a).
 - **Your server.** It is self-hosted: it runs in your home, on your own machine.
 - **Your hi-fi.** The music goes straight to your network player, as it is, without being converted.
 
@@ -36,7 +36,7 @@ Until the apps are here, add the web page to your phone's Home Screen: it then o
 
 ## What you need
 
-1. **Your music as files**, in a folder: FLAC, MP3, WAV or AIFF.
+1. **Your music as files**, in a folder: FLAC, MP3, WAV, AIFF or AAC (.m4a).
 2. **A machine that stays on** while music plays: a NAS, a home server, a Raspberry Pi, a Mac mini.
 3. **Something to play on**: a **UPnP** or **DLNA** network player, on the same home network. No such player? The browser plays too, and soon the iOS and
    Android apps. [Which players work](docs/players.md)

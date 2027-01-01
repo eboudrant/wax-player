@@ -5,7 +5,7 @@ A self-hosted music library and player.
 - Music files live on a **Synology DS1621+** (amd64, Ryzen V1500B), on a share such as `/volume1/music`.
 - Playback goes to a **Cambridge Audio Evo 150 SE** over **UPnP/DLNA** (the Evo is a MediaRenderer; StreamMagic is Cambridge's app).
 - The UI must reuse the **look and feel of More'Wax** (github.com/eboudrant/more-wax, the owner's vinyl collection app).
-- Formats in the library: FLAC, MP3, WAV, AIFF.
+- Formats in the library: FLAC, MP3, WAV, AIFF, and AAC in `.m4a`, sent as it is (`media.kinds`; Apple Lossless is left out and counted for now: many players and browsers have none, `tests/test_m4a.py`).
 
 Owner: GitHub `eboudrant`.
 

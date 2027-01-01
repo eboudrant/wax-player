@@ -59,7 +59,7 @@ from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, UpnpError, action_names, hms, seconds
 from server.upnp.didl import didl
 
-MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
+MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff", ".m4a": "audio/mp4"}
 EXTENSIONS = {"audio/flac": ".flac", "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/aiff": ".aiff", "audio/mp4": ".m4a", "audio/aac": ".aac"}  # an episode's
 UNKNOWN = "audio/mpeg"  # most are
 EPISODE = "//episode/"  # and its number and kind: in a saved queue, for a path. No path begins like that, so an older server leaves it out

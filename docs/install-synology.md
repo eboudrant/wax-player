@@ -96,7 +96,7 @@ Never use **Clean** or **Delete** for this. Your data is in `wax-player-data`, a
 | No player shows up | The player and the NAS must be on the same network, not a guest one. If the NAS's firewall is on (Control Panel > Security), allow TCP `8780` and UDP `1900` from your local network |
 | A Cambridge player still does not | Add `- RENDERER_HOSTS=192.168.1.50`, with its address, to the file's `environment` list |
 | No albums, or `cannot read the music folder` in the log | Your user has no permission of its own on the music share (step 1). Tick it, then Settings > Folders and scans > Rescan now. Or the location before `:/music` is wrong |
-| Some albums are missing | Wax Player reads FLAC, MP3, WAV and AIFF. Settings > Folders and scans says how many other music files were left out |
+| Some albums are missing | Wax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a). Settings > Folders and scans says how many other music files were left out |
 | `may not write in its data folder`, or the container stops and starts again and again | Your user has no Read/Write of its own on the `docker` shared folder (step 1). Tick it. If that is not enough: File Station, right-click `wax-player-data`, **Properties > Permission**, give your user Read & Write, and tick *Apply to this folder, sub-folders and files*. Do not delete the folder: your data is in it. If the log says *user 999*, find your user's numbers with `id <user>` over SSH, and add them to the file's `environment` list as `- PUID=` and `- PGID=` (often 1026 and 100) |
 | `Top-level object must be a mapping` | DSM saved an empty file: paste the text again in YAML Configurations, add a space at its end, and save |
 | `manifest ... not found` | The name after `wax-player:` is misspelled |

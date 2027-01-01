@@ -30,6 +30,7 @@ FORMATS = {
     "mp3": ("audio/mpeg", "audio/mp3", "audio/x-mp3"),
     "wav": ("audio/wav", "audio/x-wav", "audio/wave"),
     "aiff": ("audio/aiff", "audio/x-aiff"),
+    "aac": ("audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac", "audio/aacp", "audio/x-aac", "audio/mp4a-latm"),
 }
 
 _lock = threading.Lock()

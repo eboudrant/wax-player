@@ -87,6 +87,7 @@ _sounds: dict[tuple, _Kept] = {}
 _unplayed: dict[str, str] = {}  # a file -> its kind, that the decoder does not play
 _looks = threading.Lock()  # for _sounds: held for a moment only
 _one = threading.Lock()  # pass at a time
+AAC = frozenset({"aac"})
 PLAIN = re.compile(r"flac|mp3|pcm_.+")  # what every decoder plays; anything else has to be in its `kinds`
 
 
@@ -103,12 +104,21 @@ def given() -> bool:
 
 
 def kinds() -> frozenset[str]:
-    return _own.kinds if _own else frozenset()
+    """What is played beside the plain ones. An .m4a holds AAC or Apple Lossless (ALAC). Many players and browsers have no ALAC: it is left out, and told."""
+    return _own.kinds if _own else AAC
 
 
 def unplayed(path: Path | None) -> str:
     """The kind of a file that gave no tags only because the decoder does not play it: "ALAC"; "" for any other."""
     return _unplayed.get(str(path), "")
+
+
+def _plays(path: Path, codec: str) -> bool:
+    if PLAIN.fullmatch(codec) or codec in kinds():
+        return True
+    if codec:
+        _unplayed[str(path)] = codec.upper()[:12]
+    return False
 
 
 def _asked(what: str, *of):
@@ -131,9 +141,7 @@ def _about(path: Path) -> dict | None:
     _unplayed.pop(str(path), None)
     if not data:
         return None
-    codec = data["streams"][0]["codec_name"]
-    if not PLAIN.fullmatch(codec) and codec not in kinds():
-        _unplayed[str(path)] = codec.upper()[:12]
+    if not _plays(path, data["streams"][0]["codec_name"]):
         return None
     if data["format"].pop("guessed", False):
         seconds = _asked("seconds", str(path))
@@ -197,12 +205,17 @@ def about(path: Path) -> dict | None:
         ":stream_disposition=attached_pic"
     )
     out = _run([config.FFPROBE, "-v", "quiet", "-print_format", "json", "-show_entries", shown, str(path)], 60)
+    _unplayed.pop(str(path), None)
     if not out or out.returncode != 0:
         return None
     try:
-        return json.loads(out.stdout or b"{}")
+        data = json.loads(out.stdout or b"{}")
     except ValueError:
         return None
+    if path.suffix.lower() == ".m4a":
+        sound = next((s.get("codec_name", "") for s in data.get("streams", []) if s.get("codec_type") == "audio"), "")
+        return data if _plays(path, sound) else None
+    return data
 
 
 # ── pictures ──

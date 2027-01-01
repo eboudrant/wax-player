@@ -120,9 +120,9 @@ def walk(
 
 
 def _format_label(t: dict) -> str:
-    codec = {"pcm_s16le": "WAV", "pcm_s24le": "WAV", "pcm_s16be": "AIFF", "pcm_s24be": "AIFF", "mp3": "MP3", "flac": "FLAC"}.get(t["codec"])
+    codec = {"pcm_s16le": "WAV", "pcm_s24le": "WAV", "pcm_s16be": "AIFF", "pcm_s24be": "AIFF", "mp3": "MP3", "flac": "FLAC", "aac": "AAC"}.get(t["codec"])
     codec = codec or (t["codec"].split("_")[0].upper() if t["codec"] else "")
-    if codec == "MP3" or not t["sample_rate"]:
+    if codec in ("MP3", "AAC") or not t["sample_rate"]:
         return codec
     khz = f"{t['sample_rate'] / 1000:g}"
     return f"{codec} {t['bits']}/{khz}" if t["bits"] else f"{codec} {khz}"
