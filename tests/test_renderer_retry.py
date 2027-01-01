@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from server import renderers
-from server.upnp.device import AVT, Device, Service, UpnpError
+from server.upnp.device import AVT, Device, Elsewhere, Service, UpnpError
 
 UDN, LOCATION = "uuid:saved", "http://127.0.0.1:8050/saved/description.xml"
 
@@ -120,13 +120,49 @@ class RendererRetryTest(unittest.TestCase):
         self.assertEqual(self.slept, renderers.RETRY_SECONDS)
 
     def test_a_device_that_announces_itself_after_a_failure_is_not_ignored(self):
+        there = "http://192.168.1.5:8050/description.xml"
         with mock.patch.object(renderers, "load", side_effect=[OSError("unreachable"), _device()]):
-            renderers._on_notify(LOCATION, "upnp:rootdevice")
-            renderers._on_notify(LOCATION, "upnp:rootdevice")  # the same burst of announcements: not asked again at once
+            renderers._on_notify(there, "upnp:rootdevice")
+            renderers._on_notify(there, "upnp:rootdevice")  # the same burst of announcements: not asked again at once
             self.assertIsNone(renderers.get(UDN))
             self.clock += 11
-            renderers._on_notify(LOCATION, "upnp:rootdevice")
+            renderers._on_notify(there, "upnp:rootdevice")
         self.assertIsNotNone(renderers.get(UDN))
+
+    def test_only_an_address_at_home_is_asked(self):
+        good = ("http://192.168.1.5:8050/d.xml", "http://10.0.0.7/d", "http://172.20.1.1:80/x", "http://169.254.3.4/x", "http://[fd00::5]:80/x")
+        bad = ("http://127.0.0.1:8780/x", "http://localhost/x", "http://[::1]/x", "http://0.0.0.0/x", "http://8.8.8.8/x", "http://player.example.com/x", "http://nas.local/x",
+               "http://2130706433/x", "https://192.168.1.5/x", "file:///etc/hosts", "http://[bad/x", "http://[::ffff:127.0.0.1]/x",
+               "http://224.0.0.1/x", "", "http://")  # fmt: skip
+        with mock.patch.object(renderers, "load", side_effect=OSError("off")) as load:
+            for location in (*good, *bad):
+                renderers._on_notify(location, "upnp:rootdevice")
+            self.assertEqual([c.args[0] for c in load.call_args_list], list(good))
+            load.reset_mock()
+            found = mock.patch.multiple(renderers.ssdp, lan_ips=lambda: ["192.168.1.2"], msearch=lambda *a, **k: {*good, *bad})
+            with found, mock.patch.object(renderers, "streammagic_location", return_value=None):
+                renderers.search(sweep=False)
+            self.assertEqual({c.args[0] for c in load.call_args_list}, {*good, LOCATION}, "the saved one is the owner's, wherever it is")
+
+    def test_what_was_refused_is_not_kept_for_ever(self):
+        with mock.patch.object(renderers, "load", side_effect=OSError("off")), mock.patch.object(renderers, "MOST_REJECTED", 20):
+            for n in range(60):
+                renderers._on_notify(f"http://192.168.1.5/{n}", "upnp:rootdevice")
+            self.assertEqual(list(renderers._rejected), [f"http://192.168.1.5/{n}" for n in range(40, 60)], "the newest ones")
+            self.clock += 10_000
+            renderers._on_notify("http://192.168.1.5/new", "upnp:rootdevice")
+            self.assertEqual(list(renderers._rejected), ["http://192.168.1.5/new"])
+
+    def test_a_player_that_sends_its_commands_elsewhere_is_said_once(self):
+        there = "http://192.168.1.5/d.xml"
+        with (
+            mock.patch.object(renderers, "load", side_effect=Elsewhere("its description names another address for its commands")),
+            mock.patch("builtins.print") as said,
+        ):
+            for _ in range(3):
+                renderers._on_notify(there, "upnp:rootdevice")
+        self.assertEqual(said.call_count, 1)
+        self.assertIn("another address", said.call_args.args[0])
 
     def test_something_that_is_not_a_renderer_is_left_alone_for_a_while(self):
         with mock.patch.object(renderers, "load", return_value=_device(services=())) as load:
