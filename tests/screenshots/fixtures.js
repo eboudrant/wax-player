@@ -27,7 +27,7 @@ function libraryFiles() {
 function liveApi(of) {
   const api = createFakeApi({ ...FAKE, HISTORY: [] }, null, () => NOW * 1000);
   if (of === 'podcasts') api.handle('POST', '/api/settings/podcasts', new URLSearchParams(), { on: true });  // an experiment, off at first
-  const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/(tags|details)|sets(\/.*)?|tags|search|like|status|playlists(\/.*)?|player(\/queue)?(\/(add|clear))?)$/;
+  const mine = /^\/api\/(albums(\/\d+)?|albums\/\d+\/(tags|details|titles(\/find)?)|sets(\/.*)?|tags|search|like|status|playlists(\/.*)?|player(\/queue)?(\/(add|clear))?)$/;
   const theirs = /^\/api\/(profiles(\/.*)?|admin\/\w+|liked\/tracks|history(\/usage)?|stats(\/listening)?|settings\/theme|player\/\w+)$/;  // what is about who listens
   const heard = /^\/api\/(podcasts(\/.*)?|player\/(?!art)\w+)$/;
   return (route, url) => {

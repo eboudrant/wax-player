@@ -7294,6 +7294,114 @@ test.describe('Sets: albums grouped into one', () => {
   });
 });
 
+test.describe('Track titles online: an edition is picked, the files left alone', () => {
+  const form = page => page.locator('#details-modal');
+  const box = page => page.locator('#titles-modal');
+  const ONLINE = ['Harbour Lights Out', 'The Long Way Round', 'Small Hours', 'Northern Window', 'Last Tram Home'];
+
+  /** Edit album of an album whose files all say "Track Title", and the search there. `answers`: what the server says to each search. */
+  async function open(page, answers) {
+    await mockApi(page, { live: true });
+    const sent = [];
+    await page.route('**/api/albums/1/titles/find', async route => {
+      sent.push(route.request().postDataJSON());
+      const a = answers[Math.min(sent.length, answers.length) - 1];
+      if (a === 'never') return;
+      await route.fulfill({ status: a.why ? 503 : 200, json: a });
+    });
+    await page.goto('/#album/1');
+    await page.waitForLoadState('networkidle');
+    const ours = await page.evaluate(() => _currentAlbum.tracks.map(t => ({ id: t.id, no: t.track_no, duration: t.duration })));
+    const line = (from, to, more, names, fits) => ({
+      id: more.id, editions: 1, from, to, country: '', format: 'CD', track_count: ours.length, fits, changes: ours.length, first: names.slice(0, 4), ...more,
+      titles: ours.map((t, i) => ({ track: t.id, disc: 1, no: t.no, old: 'Track Title', new: names[i] || '', duration: t.duration, length: i === 3 ? 192 : t.duration, fits: names[i] ? i !== 3 : null, same: false })),
+    });
+    const found = { editions: [
+      line(1998, 2021, { id: 'demo-1', editions: 8, format: '' }, ONLINE, 4),
+      line(1998, 1998, { id: 'demo-2', country: 'Japan' }, ['夜の港', '雨のあと', '小さな時間'], 4),
+      line(0, 0, { id: 'demo-3', track_count: 16 }, ONLINE, null),
+    ] };
+    answers.forEach((a, i) => { if (a === 'found') answers[i] = found; });
+    await page.locator('#detail-body button', { hasText: /^\s*Edit\s*$/ }).click();
+    await form(page).getByText('Find the track titles online').click();
+    return sent;
+  }
+
+  test('the editions, the titles of one, used and undone', async ({ page }) => {
+    await open(page, ['found']);
+    const lines = box(page).locator('.titles-edition');
+    await expect(lines).toHaveCount(3);
+    await expect(lines.nth(0)).toContainText('1998 to 2021');
+    await expect(lines.nth(0)).toContainText('8 editions');
+    await expect(lines.nth(1)).toContainText('1998 · Japan');
+    await expect(lines.nth(2)).toContainText('Date unknown');
+    await expect(lines.nth(2).locator('.titles-fit')).toHaveCount(0);  // no lengths online: nothing is said
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('titles-editions.png');
+    await lines.nth(0).click();
+    await expect(box(page).getByRole('heading')).toHaveText('New titles');
+    const ticks = box(page).getByRole('checkbox');
+    await expect(ticks.nth(0)).toBeChecked();
+    await expect(ticks.nth(3)).not.toBeChecked();  // its length does not fit
+    await expect(page).toHaveScreenshot('titles-new.png');
+
+    const body = page.waitForRequest(r => r.url().endsWith('/api/albums/1/titles'));
+    await ticks.nth(1).uncheck();
+    await ticks.nth(3).check();
+    await box(page).getByText('Use these titles').click();
+    const sent = (await body).postDataJSON();
+    expect(Object.keys(sent).sort()).toEqual(['edition', 'tracks']);  // never a title
+    expect(sent.edition).toBe('demo-1');
+    await expect(box(page)).toBeHidden();
+    await expect(form(page)).toContainText('from online');
+    await expect(page.locator('#detail-body')).toContainText('(Album Version)');  // as the pretend server has that edition
+    await page.locator('#toast-container').getByText('Undo').click();
+    await expect(page.locator('#detail-body')).not.toContainText('(Album Version)');
+    const asked = page.waitForRequest(r => r.url().includes('/api/tracks?'));  // the list of tracks that was read before is read anew
+    await page.evaluate(() => { AppModal.hide('details-modal'); location.hash = '#library/tracks'; });
+    await asked;
+    await expect(form(page)).not.toContainText('from online');
+  });
+
+  test('back to the files’ titles, and what was typed in the form stays', async ({ page }) => {
+    await open(page, ['found']);
+    await box(page).locator('.titles-edition').first().click();
+    await box(page).getByText('Use these titles').click();
+    await expect(box(page)).toBeHidden();
+    await form(page).locator('#edit-title').fill('Typed');
+    await form(page).getByText('Back to the files’ titles').click();
+    await expect(form(page).getByText('Back to the files’ titles')).toHaveCount(0);
+    await expect(form(page).locator('#edit-title')).toHaveValue('Typed');
+  });
+
+  test('looking, busy, nothing found, other words', async ({ page }) => {
+    const sent = await open(page, [{ why: 'busy', error: 'MusicBrainz is busy' }, { editions: [] }, 'found']);
+    await expect(box(page)).toContainText('MusicBrainz is busy');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('titles-busy.png');
+    await box(page).getByText('Try again').click();
+    await expect(box(page).getByRole('heading')).toHaveText('Nothing found');
+    await expect(box(page).getByLabel('Title')).toHaveValue('Paper Lanterns');
+    await expect(page).toHaveScreenshot('titles-nothing.png');
+    await box(page).getByLabel('Title').fill('Lanterns');
+    await box(page).getByLabel('Title').press('Enter');
+    await expect(box(page).locator('.titles-edition')).toHaveCount(3);
+    expect(sent[2].title).toBe('Lanterns');
+    await box(page).getByText('Search other words').click();
+    await expect(box(page).getByLabel('Title')).toHaveValue('Lanterns');
+    await box(page).getByRole('button', { name: 'Back' }).click();
+    await expect(box(page).locator('.titles-edition')).toHaveCount(3);
+  });
+
+  test('a search that takes its time can be closed', async ({ page }) => {
+    await open(page, ['never']);
+    await expect(box(page)).toContainText('Looking online');
+    await box(page).getByRole('button', { name: 'Close' }).click();
+    await expect(box(page)).toBeHidden();
+    await expect(form(page)).toBeVisible();
+  });
+});
+
 test.describe('Edit album: its details corrected, the files left alone', () => {
   test('an iPhone does not enlarge the page at a tap in a field; elsewhere nothing changes', async ({ page }) => {
     await openAlbum(page);
@@ -8334,6 +8442,41 @@ test.describe('podcasts', () => {
     await expect(page.locator('.pod-marks')).toHaveCount(1);
     await page.evaluate(() => { closeQueue(); openQueue(); });
     await expect(page.locator('.drawer-tab.active')).toBeVisible();  // the timeline again
+  });
+
+  test('bookmarks made, colored and removed on another device show here by themselves', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    const flags = page.locator('.npf-dot'), asked = [];
+    page.on('request', r => { if (/\/api\/podcasts\/episodes\/\d+$/.test(r.url())) asked.push(r.url()); });
+    const there = body => page.evaluate(b => fetch('/api/podcasts/bookmark', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ id: '1'.repeat(32), episode: playerState.track.id, ...b }) }).then(r => r.ok), body);
+    expect(await there({ position: 1360 })).toBe(true);
+    await expect(flags).toHaveCount(1);
+    await there({ color: 'yellow' });
+    await expect(flags).toHaveAttribute('data-color', 'yellow');
+    await there({ gone: true });
+    await expect(flags).toHaveCount(0);
+    expect(asked.length, 'each change is read once').toBe(3);
+    await page.waitForTimeout(2500);
+    expect(asked.length, 'and nothing without one').toBe(3);
+
+    // the list is open, and the keyboard is in it: it stays on its bookmark when one comes before it
+    await there({ id: '2'.repeat(32), position: 3000 });
+    await expect(flags).toHaveCount(1);
+    await page.evaluate(() => Bookmarks.toggle());
+    const row = page.locator(`.mark-row[data-mark="${'2'.repeat(32)}"] .mark-time`);
+    await row.focus();
+    await there({ id: '3'.repeat(32), position: 100 });
+    await expect(page.locator('.mark-row')).toHaveCount(2);
+    await expect(row).toBeFocused();
+
+    // a read that fails is made up for
+    let fails = 1;
+    await page.route(/\/api\/podcasts\/episodes\/\d+$/, r => (fails-- > 0 ? r.fulfill({ status: 500, json: { error: 'x' } }) : r.fallback()));
+    await there({ id: '4'.repeat(32), position: 6000 });
+    await expect(page.locator('.mark-row')).toHaveCount(3, { timeout: 12000 });
   });
 
   test('bookmarks on the timeline: a drag snaps to one and says what it is, two very close open a zoomed piece', async ({ page }) => {

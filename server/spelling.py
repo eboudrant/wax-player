@@ -15,7 +15,7 @@ import json
 import unicodedata
 from collections.abc import Callable
 
-from server import database, tags, userdata
+from server import database, tags, tracktitles, userdata
 
 # (table, column, extra condition): constants, never input
 TRACK_COLUMNS = (
@@ -24,6 +24,7 @@ TRACK_COLUMNS = (
     ("likes", "key", " AND kind = 'track'"),
     ("playlist_tracks", "track_path", ""),
     ("album_set_tracks", "track_path", ""),
+    ("track_edits", "track_path", ""),
     ("last_changes", "key", " AND what = 'track'"),
 )
 ALBUM_COLUMNS = (
@@ -113,7 +114,7 @@ def follow_files() -> bool:
         c.commit()
     if tracks or regroup:
         print(f"  accented names: {tracks + regroup} entries follow the files' spelling")
-    return bool(regroup)
+    return bool(regroup) or tracktitles.behind()
 
 
 def follow_albums() -> bool:

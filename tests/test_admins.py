@@ -32,7 +32,8 @@ CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/sett
 /api/outside/device /api/settings/podcasts /api/settings/small_stream /api/settings/jam""".split()
 OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser/sync /api/browser/select /api/browser/bye /api/history/12/play
 /api/like /api/outbox /api/scan /api/albums/3/tags /api/albums/3/details /api/albums/3/info/refresh /api/albums/3/cover /api/albums/3/cover/reset
-/api/albums/3/cover/upload /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
+/api/albums/3/cover/upload /api/albums/3/titles
+/api/albums/3/titles/find /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
 /api/renderers/volume_again /api/settings/theme /api/admin/unlock /api/admin/lock /api/admin/pin /api/outside/reserve /api/outside/prove
 /api/playlists /api/playlists/0123456789abcdef/add /api/podcasts/look /api/podcasts/add /api/podcasts/check /api/podcasts/1/remove
 /api/podcasts/1/restore /api/podcasts/episodes/100000000001 /api/podcasts/bookmark
@@ -109,6 +110,17 @@ class AdminsTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/history/limit", {"mb": 10}, profile=self.sam)[0], 200)
         self.assertEqual(self.ask("/api/backup", profile=self.sam)[0], 200)
         self.assertEqual(self.ask("/api/status")[1]["admin"], {"pin": False, "device": False, "may": True, "four_digits": False})
+
+    def test_a_pin_set_or_taken_away_is_counted(self):
+        """For the open connections (server/news.py)."""
+        n = admins.changes
+        self.pin()
+        self.assertEqual(admins.changes, n + 1)
+        with self.assertRaises(admins.AdminError):
+            admins.remove_pin("0000")
+        self.assertEqual(admins.changes, n + 1)
+        admins.remove_pin("4821")
+        self.assertEqual(admins.changes, n + 2)
 
     def test_with_one_only_an_admin_on_a_device_that_knows_it(self):
         token = self.pin()

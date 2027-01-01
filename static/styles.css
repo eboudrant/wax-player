@@ -1750,7 +1750,9 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
   display: inline-flex; align-items: center; gap: 0.4rem; }
 .btn-danger-solid:disabled { opacity: 0.4; cursor: not-allowed; }
 /* the cover picker opens over the edit form: above it, and dimming it */
-#details-modal.active ~ #cover-modal { z-index: 1053; background: rgb(var(--wx-scrim) / 0.6); }
+#details-modal.active ~ :is(#cover-modal, #titles-modal) { z-index: 1053; background: rgb(var(--wx-scrim) / 0.6); }
+/* the titles' window is shorter than the form: the form waits out of sight, with what was typed */
+#details-modal.active:has(~ #titles-modal.active) .app-modal-dialog { opacity: 0; }
 /* the removal confirmation opens over the Review list: above it, and dimming it */
 #remove-modal { z-index: 1053; }
 #remove-modal.active { background: rgb(var(--wx-scrim-deep) / 0.6); }
@@ -2028,6 +2030,61 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .edit-twin { padding: 12px 14px; margin-top: 4px; border-radius: var(--wx-radius-lg); background: rgb(var(--wx-surface-low)); font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
 .edit-link, .cover-own { min-height: 32px; color: rgb(var(--wx-primary)); }
 .edit-link:hover, .cover-own:hover { text-decoration: underline; }
+
+/* ── TRACK TITLES ONLINE (albumtitles.js): its line in the form, the editions, old and new titles ── */
+.titles-find { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; text-align: left; color: rgb(var(--wx-on-surface)); }
+.titles-find-text { flex: 1; min-width: 0; font-weight: 600; }
+.titles-find small { display: block; font-size: var(--wx-text-sm); font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
+.titles-find .bi-chevron-right { color: rgb(var(--wx-outline)); }
+.titles-back { padding-left: 30px; font-size: var(--wx-text-sm); }
+.titles-word { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 220px; text-align: center; font-weight: 600; }
+#titles-body:has(.titles-word) { display: flex; flex-direction: column; justify-content: center; }
+.titles-word small { font-size: var(--wx-text-sm); font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
+.titles-dots { display: flex; gap: 8px; margin-bottom: 10px; }
+.titles-dots i { width: 9px; height: 9px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-on-surface)); opacity: 0.25; animation: titles-dots 1.2s infinite; }
+.titles-dots i:nth-child(2) { animation-delay: 0.2s; }
+.titles-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes titles-dots { 30% { opacity: 1; } 60% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .titles-dots i { animation: none; opacity: 0.6; } }
+.titles-field { padding-bottom: 16px; }
+.titles-field label { display: block; padding-bottom: 6px; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.titles-editions { display: flex; flex-direction: column; margin: 0 -10px 8px; }
+.titles-edition { display: flex; align-items: center; gap: 16px; padding: 10px; border-radius: var(--wx-radius-lg); text-align: left; }
+.titles-edition-text { flex: 1; min-width: 0; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.titles-edition-text > * { display: block; }
+.titles-edition strong { font-size: var(--wx-text-base); font-weight: 600; color: rgb(var(--wx-on-surface)); }
+.titles-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.titles-fit { flex-shrink: 0; font-size: var(--wx-text-sm); font-weight: 600; }
+.titles-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 52px minmax(0, 1fr) 52px 30px; gap: 0 12px; align-items: center; min-height: 48px; padding: 6px 0; }
+.titles-head { min-height: 32px; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+label.titles-row { cursor: pointer; }
+.titles-no, .titles-time { font-size: var(--wx-text-sm); font-variant-numeric: tabular-nums; color: rgb(var(--wx-outline)); }
+.titles-time.titles-unlike { color: rgb(var(--wx-danger)); }
+.titles-old { overflow-wrap: anywhere; color: rgb(var(--wx-outline)); }
+.titles-new { overflow-wrap: anywhere; color: rgb(var(--wx-on-surface-v)); }
+.titles-row:has(:checked) .titles-new { font-weight: 600; color: rgb(var(--wx-on-surface)); }
+.titles-note { display: none; overflow-wrap: anywhere; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.titles-row .titles-tick {
+  appearance: none; justify-self: end; width: 26px; height: 26px; margin: 0; cursor: pointer; border: 0; border-radius: var(--wx-radius-full);
+  display: flex; align-items: center; justify-content: center; background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-primary));
+}
+.titles-row .titles-tick:checked, .titles-row .titles-tick:checked:is(:hover, :focus) { background: rgb(var(--wx-primary)); }
+.titles-row .titles-tick:checked::before { content: "\f633"; font-family: bootstrap-icons; font-size: 20px; line-height: 1; }
+.titles-end { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.titles-end p { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.titles-do { justify-content: center; }
+#titles-foot > .titles-do { display: flex; margin-left: auto; }
+.titles-find:focus-visible, .titles-edition:focus-visible, .titles-row .titles-tick:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
+@media (hover: hover) { .titles-edition:hover { background: rgb(var(--wx-on-surface) / 0.06); } }
+@media (max-width: 639px) {
+  .titles-row { grid-template-columns: 26px minmax(0, 1fr) 30px; min-height: 56px; }
+  .titles-row :is(.titles-old, .titles-time), .titles-head { display: none; }
+  .titles-no { grid-row: 1 / 3; }
+  .titles-note { display: block; grid-column: 2; }
+  .titles-row > :last-child { grid-column: 3; grid-row: 1 / 3; }
+  .titles-end { flex-direction: column; text-align: center; }
+  .titles-do, #titles-foot > .titles-do { width: 100%; }
+}
 .cover-own:disabled { opacity: 0.5; }
 
 /* ── Settings: a list of categories and a page each (settings.js SettingsNav, docs/history/settings-rework.md) ──
