@@ -19,6 +19,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.parse
+from collections import Counter
 
 from server import config, database
 
@@ -78,7 +79,7 @@ def _ask(what: str, **params) -> dict:
     from server import metadata
 
     try:
-        answer = metadata.http_json(f"{metadata.MB}/{what}?{urllib.parse.urlencode({**params, 'fmt': 'json'})}", tries=2, most=MAX_ANSWER)
+        answer = metadata.http_json(f"{metadata.MB}/{what}?{urllib.parse.urlencode({**params, 'fmt': 'json'})}", tries=3, most=MAX_ANSWER)
     except urllib.error.HTTPError as e:
         raise TitlesError("MusicBrainz is busy", "busy") from e
     except OSError as e:
@@ -151,7 +152,7 @@ def _edition(r: dict) -> dict | None:
     return {
         "id": r["id"],
         "year": int(date) if date.isdecimal() and date.isascii() and len(date) == 4 else 0,
-        "country": _text(area.get("name")) if isinstance(area, dict) else "",
+        "country": _text(area.get("name")).strip("[]") if isinstance(area, dict) else "",  # "[Worldwide]"
         "format": " + ".join(formats[:3]),
         "tracks": tracks,
     }
@@ -238,12 +239,18 @@ def _shown(ours: list[dict], same: list[dict]) -> dict:
     }
 
 
+# signs that editions write in two ways: no other title
+_SIGNS = str.maketrans({"\u2019": "'", "\u2018": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2013": "-", "\u2026": "..."})
+
+
 def _choices(ours: list[dict], releases: list[dict]) -> list[dict]:
     same: dict[tuple, list[dict]] = {}
     for e in (e for r in releases if (e := _edition(r))):
-        same.setdefault(tuple((t["disc"], t["no"], t["title"]) for t in e["tracks"]), []).append(e)
+        same.setdefault(tuple((t["disc"], t["no"], t["title"].translate(_SIGNS)) for t in e["tracks"]), []).append(e)
     for es in same.values():
-        es.sort(key=lambda e: -sum(bool(t["length"]) for t in e["tracks"]))  # the one that tells the lengths speaks for them
+        written = Counter(tuple(t["title"] for t in e["tracks"]) for e in es)
+        # one that tells the lengths speaks for them, written as most of them are
+        es.sort(key=lambda e: (-sum(bool(t["length"]) for t in e["tracks"]), -written[tuple(t["title"] for t in e["tracks"])]))
     out = [_shown(ours, es) for es in same.values()]
     # the most that fit; those that tell no lengths after them; then as many tracks as ours, and what most editions say
     out.sort(key=lambda s: (s["fits"] is None, -(s["fits"] or 0), s["track_count"] != len(ours), -s["editions"], s["from"] or 9999))

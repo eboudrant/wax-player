@@ -75,6 +75,12 @@ class ChoicesTest(unittest.TestCase):
         self.assertEqual((other["editions"], other["from"], other["country"], other["format"], other["fits"]), (1, 0, "Japan", "CD", 2))
         self.assertEqual([t["fits"] for t in other["titles"]], [True, True, False])
 
+    def test_signs_written_in_two_ways_are_no_other_title(self):
+        ways = [[("Don\u2019t", 100), ("B", 200), ("C", 300)], [("Don't", 100), ("B", 200), ("C", 300)], [("Don't", 100), ("B", 200), ("C", 300)]]
+        found = self.choices(*(edition(f"e{i}", w, country="[Worldwide]") for i, w in enumerate(ways)))
+        self.assertEqual([(c["editions"], c["first"][0]) for c in found], [(3, "Don't")], "as most of them write it")
+        self.assertEqual(self.choices(edition("e", ways[0], country="[Worldwide]"))[0]["country"], "Worldwide")
+
     def test_the_best_first_and_those_without_lengths_last(self):
         silent = edition("silent", [("A", None), ("B", None), ("C", None)])
         poor = edition("poor", [("A", 10), ("Bb", 200), ("C", 30)])

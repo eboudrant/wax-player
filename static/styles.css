@@ -1744,6 +1744,8 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .btn-danger-solid:disabled { opacity: 0.4; cursor: not-allowed; }
 /* the cover picker opens over the edit form: above it, and dimming it */
 #details-modal.active ~ :is(#cover-modal, #titles-modal) { z-index: 1053; background: rgb(var(--wx-scrim) / 0.6); }
+/* the titles' window is shorter than the form: the form waits out of sight, with what was typed */
+#details-modal.active:has(~ #titles-modal.active) .app-modal-dialog { opacity: 0; }
 /* the removal confirmation opens over the Review list: above it, and dimming it */
 #remove-modal { z-index: 1053; }
 #remove-modal.active { background: rgb(var(--wx-scrim-deep) / 0.6); }
@@ -2049,9 +2051,9 @@ body.selecting .wall-card:hover .wall-card-inner { transform: none; }
 .titles-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 52px minmax(0, 1fr) 52px 30px; gap: 0 12px; align-items: center; min-height: 48px; padding: 6px 0; }
 .titles-head { min-height: 32px; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
 label.titles-row { cursor: pointer; }
-.titles-no, .titles-time { font-size: var(--wx-text-sm); font-variant-numeric: tabular-nums; color: rgb(var(--wx-on-surface-v)); }
+.titles-no, .titles-time { font-size: var(--wx-text-sm); font-variant-numeric: tabular-nums; color: rgb(var(--wx-outline)); }
 .titles-time.titles-unlike { color: rgb(var(--wx-danger)); }
-.titles-old { overflow-wrap: anywhere; color: rgb(var(--wx-on-surface-v)); }
+.titles-old { overflow-wrap: anywhere; color: rgb(var(--wx-outline)); }
 .titles-new { overflow-wrap: anywhere; color: rgb(var(--wx-on-surface-v)); }
 .titles-row:has(:checked) .titles-new { font-weight: 600; color: rgb(var(--wx-on-surface)); }
 .titles-note { display: none; overflow-wrap: anywhere; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
