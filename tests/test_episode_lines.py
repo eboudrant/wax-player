@@ -1,10 +1,11 @@
 """POST /api/outbox, the line "episode": how far somebody got in an episode without the server. The last word by time, for who follows it only."""
 
 import time
+from unittest import mock
 
 import test_podcastrelay
 
-from server import database, hello, outbox, podcasts, profiles, renderers
+from server import database, episodeahead, episodewave, hello, outbox, player, podcasts, profiles, renderers
 
 TITLE, WHEN, LENGTH = "Harbour lights", 1_795_000_000, 3600
 
@@ -13,6 +14,10 @@ class EpisodeLineTest(test_podcastrelay.Publisher):
     def setUp(self):
         super().setUp()
         self.n = 0
+        for what, value in ((episodeahead, "_client_at"), (outbox, "_plays")):
+            p = mock.patch.object(what, value, -1e9 if what is episodeahead else {})
+            p.start()
+            self.addCleanup(p.stop)
         self.change("UPDATE u.podcast_episodes SET title = ?, published = ?, duration = ? WHERE id = 1", TITLE, WHEN, LENGTH)
 
     def change(self, sql, *values):
@@ -74,6 +79,42 @@ class EpisodeLineTest(test_podcastrelay.Publisher):
         self.assertEqual(day(), podcasts.day(time.time() - 3 * 86400), "when it was, not when it is told")
         self.said(self.line(0, ago=10, played=True))
         self.assertEqual(day(), podcasts.day(time.time() - 10))
+
+    def wanted(self, *steps, only="", who="main"):
+        """What is asked for when these places are told one after the other: (seconds ago, position)."""
+        outbox._plays.clear()
+        self.change("DELETE FROM u.podcast_places /* every profile */")  # the last word by time is of this time
+        with mock.patch.object(episodewave, "want") as want:
+            for ago, position in steps:
+                self.said(self.line(position, ago=ago, profile=who), only=only)
+        return [c.args for c in want.call_args_list]
+
+    def test_one_that_a_client_plays_by_itself_gets_its_waveform(self):
+        """The server plays nothing then, and would never make one."""
+        self.assertEqual(self.wanted((62, 1000), (31, 1031)), [(self.number, "main")])
+
+    def test_a_place_alone_gets_none(self):
+        self.assertEqual(self.wanted((1, 1000)), [])
+        self.assertEqual(self.wanted((20, 1000), (1, 1018)), [], "not half a minute yet")
+        self.assertEqual(self.wanted((20, 1000), (10, 2400), (1, 2410)), [], "moved by hand")
+        self.assertEqual(self.wanted((20, 1000), (11, 1032)), [], "faster than anybody listens")
+        self.assertEqual(self.wanted((15, 1000), (10, 1011), (5, 1022), (1, 1033)), [], "with two jumps in it")
+        self.assertEqual(self.wanted((62, 1000), (31, 1000), (1, 1000)), [], "paused")
+        self.assertEqual(self.wanted((900, 1000), (1, 1031)), [], "paused for long between them")
+        self.assertEqual(self.wanted((9031, 1000), (9000, 1031)), [], "told later")
+
+    def test_what_is_made_ahead_of_time_waits_while_a_client_plays(self):
+        """Else its next place would end each one that was begun, and they count."""
+        with mock.patch.object(episodeahead, "_client_at", -1e9), mock.patch.object(player, "in_use", return_value=False):
+            self.assertEqual(self.wanted((60, 1000)), [])
+            self.assertFalse(episodeahead._in_use())
+            self.assertEqual(self.wanted((20, 1000), (1, 1018)), [])
+            self.assertTrue(episodeahead._in_use())
+
+    def test_nor_from_outside_nor_in_private(self):
+        self.assertEqual(self.wanted((62, 1000), (31, 1031), only="main"), [])
+        with mock.patch.object(profiles, "setting", return_value=True):
+            self.assertEqual(self.wanted((62, 1100), (31, 1131)), [])
 
     def test_a_clock_ahead_is_never_the_last_word_for_good(self):
         self.assertEqual(self.said(self.line(600, ago=-9e6)), ["taken"])

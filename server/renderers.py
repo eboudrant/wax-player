@@ -145,9 +145,12 @@ def load_settings() -> dict:
         return {}
 
 
+saves = 0  # how often, since the start (server/news.py)
+
+
 def save_settings(**changes) -> dict:
     """OSError when the settings on the disk cannot be read and are not known: a save would lose them."""
-    global _later
+    global _later, saves
     with _lock:
         _later = 0.0  # a damaged file is set aside first
         s = _load()
@@ -157,6 +160,7 @@ def save_settings(**changes) -> dict:
         text = json.dumps(s, indent=2)
         _write(SETTINGS_FILE, text)
         _known.update(file=SETTINGS_FILE, text=text)
+        saves += 1
         _keep_copy(text)
         return s
 

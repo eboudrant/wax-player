@@ -42,6 +42,7 @@ _current: contextvars.ContextVar[str] = contextvars.ContextVar("wax_profile", de
 _known: set[str] = {MAIN}
 _admins: set[str] = {MAIN}
 _writing = threading.Lock()  # one change of the profiles at a time
+changes = 0  # of who there is, their names, colours and who is an admin, since the start (server/news.py)
 
 COLORS = ("sand", "sky", "leaf", "rose", "lilac", "coral", "mint", "straw")  # the names of tokens; the first free one is offered
 MOST = 12
@@ -155,7 +156,13 @@ def add(name, color=None, admin=False) -> str:
             _known.add(new)
             if admin:
                 _admins.add(new)
+        _changed()
         return new
+
+
+def _changed() -> None:
+    global changes
+    changes += 1
 
 
 def change(profile: str, body: dict) -> None:
@@ -165,22 +172,23 @@ def change(profile: str, body: dict) -> None:
     with _writing:
         if not exists(profile):
             raise ProfileError("no such profile", 404)
-        changes = {}
+        new = {}
         if "name" in body:
-            changes["name"] = _name(body["name"], but=profile)
+            new["name"] = _name(body["name"], but=profile)
         if "color" in body:
-            changes["color"] = _color(body["color"])
+            new["color"] = _color(body["color"])
         if "admin" in body:
-            changes["can_edit"] = _admin(body["admin"])
+            new["can_edit"] = _admin(body["admin"])
             if not body["admin"]:
                 _another_admin(profile)
         with database.lock():
             c = database.conn()
-            for column, value in changes.items():
+            for column, value in new.items():
                 c.execute(f"UPDATE u.profiles SET {column} = ? WHERE id = ?", (value, profile))  # nosec B608 - one of the three columns above
             c.commit()
-            if "can_edit" in changes:
-                (_admins.add if changes["can_edit"] else _admins.discard)(profile)
+            if "can_edit" in new:
+                (_admins.add if new["can_edit"] else _admins.discard)(profile)
+        _changed()
 
 
 def _another_admin(profile: str) -> None:
@@ -218,6 +226,7 @@ def remove(profile: str) -> None:
             c.commit()
             _admins.discard(profile)
             _known.discard(profile)  # from here what its pages and its queue play is the first profile's (`chosen`)
+        _changed()
         saved = renderers.load_settings()
         renderers.save_settings(**{k: {p: v for p, v in saved[k].items() if p != profile} for k in PERSONAL.values() if isinstance(saved.get(k), dict)})
 

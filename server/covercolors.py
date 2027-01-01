@@ -10,11 +10,10 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
-import subprocess
 import threading
 import time
 
-from server import config, database
+from server import config, database, media
 
 log = logging.getLogger("wax.covercolors")
 
@@ -94,13 +93,7 @@ def of_pixels(rgb: bytes) -> str:
 
 
 def _pixels(digest: str) -> bytes:
-    picture = config.ART_DIR / f"{digest}-{min(config.ART_SIZES)}.jpg"
-    scale = ["-frames:v", "1", "-vf", f"scale={SIDE}:{SIDE}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
-    try:
-        out = subprocess.run([config.FFMPEG, "-v", "error", "-i", str(picture), *scale], capture_output=True, timeout=20, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return b""
-    return out.stdout if out.returncode == 0 and len(out.stdout) == SIDE * SIDE * 3 else b""
+    return media.pixels(config.ART_DIR / f"{digest}-{min(config.ART_SIZES)}.jpg", SIDE)
 
 
 def find(digest: str) -> str:

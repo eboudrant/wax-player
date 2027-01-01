@@ -13,7 +13,7 @@ from unittest import mock
 
 from test_player_logic import ScriptedRenderer
 
-from server import config, database, levelling, loudness, player, renderers, scanner, streammagic
+from server import config, database, levelling, loudness, media, player, renderers, scanner, streammagic
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -32,9 +32,9 @@ class MathTest(unittest.TestCase):
 
     def test_parse_ffmpeg_summary(self):
         text = "[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -14.2 LUFS\n    Threshold: -24.5 LUFS\n"
-        self.assertEqual(loudness.parse_integrated(text), -14.2)
-        self.assertIsNone(loudness.parse_integrated("Integrated loudness:\n    I:   -inf LUFS"))
-        self.assertIsNone(loudness.parse_integrated(""))
+        self.assertEqual(media._integrated(text), -14.2)
+        self.assertIsNone(media._integrated("Integrated loudness:\n    I:   -inf LUFS"))
+        self.assertIsNone(media._integrated(""))
 
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
