@@ -248,7 +248,7 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
                 z.write(p, f"covers/{p.name}")
                 files.append(f"covers/{p.name}")
             manifest = {"app": "wax-player", "version": config.VERSION, "reads_from": READS_FROM, "created": time.time(), "files": files}
-            if _newer(_newest(), config.VERSION):  # data that a newer one has written in: who else understands it, this one cannot know
+            if data_from or _newer(_newest(), config.VERSION):  # data that a newer one has written in: who else understands it, this one cannot know
                 del manifest["reads_from"]
             now = time.localtime()
             about = zipfile.ZipInfo("manifest.json", now[:6] if 1980 <= now.tm_year <= 2107 else (1980, 1, 1, 0, 0, 0))
@@ -395,6 +395,15 @@ def local_file(name: str) -> Path:
 def _newest() -> str:
     """The newest version that has written in this data, as far as it is known and newer than the one before this."""
     return str(renderers.load_settings().get("data_newest") or "")
+
+
+def _note_newest(version: str) -> None:
+    """Each released version says at its first start that it writes here now. Best effort: no backup and no start may fail over this."""
+    try:
+        if config.VERSION != "dev" and (not _newest() or _newer(version, _newest())):
+            renderers.save_settings(data_newest=version)
+    except OSError as e:
+        print(f"  which version wrote this data could not be saved: {e}", flush=True)
 
 
 def _keep_newest(file: Path, version: str) -> None:
@@ -651,8 +660,7 @@ def before_new_version() -> Path | None:
         if last == config.VERSION:
             return None
         data_from = last if _newer(last, config.VERSION) else ""
-        if data_from and not _newer(_newest(), data_from):
-            renderers.save_settings(data_newest=data_from)
+        _note_newest(data_from or config.VERSION)
         user_db = config.DATA_DIR / "user.db"
         if user_db.is_file():
             dbs = config.DATA_DIR / "library.db", user_db

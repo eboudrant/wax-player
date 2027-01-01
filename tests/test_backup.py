@@ -28,6 +28,9 @@ def stamp_of(at: float):
 
 class BackupTest(unittest.TestCase):
     def setUp(self):
+        from_ = mock.patch.object(backup, "data_from", "")
+        from_.start()
+        self.addCleanup(from_.stop)
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.data = root / "data"
@@ -447,6 +450,16 @@ class BackupTest(unittest.TestCase):
         self.assertEqual([start("27.8.0"), start("27.8.0"), start("27.9.0")], [None] * 3, "also at the starts after the first")
         self.assertTrue(all(self.says(z) is None for z in self._zips()[-1:]), "and the one made when it came back")
         self.assertEqual(start("28.0.1"), backup.READS_FROM)
+        with mock.patch.object(config, "VERSION", "27.5.0"):  # one that knows nothing of this was in between
+            (config.DATA_DIR / backup.LAST_VERSION).write_text("27.5.0")
+        self.assertEqual([start("27.8.0"), start("27.8.0")], [None, None])
+
+    def test_back_from_a_newer_version_with_settings_that_cannot_be_saved(self):
+        (config.DATA_DIR / backup.LAST_VERSION).write_text("28.0.0")
+        with mock.patch.object(config, "VERSION", "27.8.0"), mock.patch.object(renderers, "save_settings", side_effect=OSError("damaged")):
+            made = backup.before_new_version()
+        self.assertIsNotNone(made, "the data is saved all the same")
+        self.assertIsNone(self.says(made))
 
     def test_data_that_came_with_a_newer_versions_backup(self):
         with mock.patch.object(config, "VERSION", "28.0.0"), mock.patch.object(backup, "READS_FROM", "27.8.0"):
