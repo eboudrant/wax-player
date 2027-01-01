@@ -1,5 +1,6 @@
 """Backups of the owner's data: what a zip holds, keeping the last ones, every day, restoring (safely), the API."""
 
+import contextlib
 import http.server
 import json
 import os
@@ -377,7 +378,7 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(into.exists())
 
     def test_a_backup_of_a_newer_version_is_refused(self):
-        with mock.patch.object(config, "VERSION", "26.12.0"):
+        with mock.patch.object(config, "VERSION", "26.12.0"), mock.patch.object(backup, "READS_FROM", "26.12.0"):
             saved = backup.make_zip(config.BACKUP_DIR)
         with mock.patch.object(config, "VERSION", "26.11.0"), self.assertRaisesRegex(backup.BackupError, r"app-2026\.12.*update first"):
             backup.restore(saved, exit_after=None)
@@ -419,6 +420,60 @@ class BackupTest(unittest.TestCase):
             with self.subTest(version=version, oldest=oldest), mock.patch.object(config, "VERSION", version):
                 with self.assertRaisesRegex(backup.BackupError, "update first"):
                     backup.restore(other, exit_after=None)
+
+    def says(self, zip_path):
+        with zipfile.ZipFile(zip_path) as z:
+            return json.loads(z.read("manifest.json")).get("reads_from")
+
+    def test_what_it_says_counts_also_when_its_own_version_is_no_number(self):
+        saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(config, "VERSION", "26.11.0"):
+            for version in ("dev", "", "28.0", "28.0.0-rc1", "28.0.0 "):
+                with self.subTest(version=version):
+                    with self.assertRaisesRegex(backup.BackupError, "update first"):
+                        backup.restore(self.with_manifest(saved, version=version, reads_from="28.0.0"), exit_after=None)
+                    self.assertTrue(backup.restore(self.with_manifest(saved, version=version, reads_from="26.10.0"), exit_after=None)["restored"])
+
+    def test_data_that_a_newer_version_has_written_in(self):
+        """28 keeps its data in another way, and its owner goes back: who else understands it, the older one cannot say."""
+
+        def start(version):
+            with mock.patch.object(config, "VERSION", version):
+                backup.before_new_version()
+                return self.says(backup.make_zip(config.BACKUP_DIR))
+
+        self.assertEqual(start("27.8.0"), backup.READS_FROM)
+        self.assertEqual(start("28.0.0"), backup.READS_FROM)
+        self.assertEqual([start("27.8.0"), start("27.8.0"), start("27.9.0")], [None] * 3, "also at the starts after the first")
+        self.assertTrue(all(self.says(z) is None for z in self._zips()[-1:]), "and the one made when it came back")
+        self.assertEqual(start("28.0.1"), backup.READS_FROM)
+
+    def test_data_that_came_with_a_newer_versions_backup(self):
+        with mock.patch.object(config, "VERSION", "28.0.0"), mock.patch.object(backup, "READS_FROM", "27.8.0"):
+            saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(config, "VERSION", "27.9.0"):
+            backup.restore(saved, exit_after=None)
+            self.assertEqual(self.says(backup.make_zip(config.BACKUP_DIR)), backup.READS_FROM, "not before it is in place")
+            self.assertTrue(backup.apply_pending())
+            self.assertIsNone(self.says(backup.make_zip(config.BACKUP_DIR)))
+
+    def test_the_library_of_a_newer_version_is_left_out(self):
+        with mock.patch.object(config, "VERSION", "26.12.0"), mock.patch.object(backup, "READS_FROM", "26.10.0"):
+            saved = backup.make_zip(config.BACKUP_DIR, include_library=True)
+        for version, comes in (("26.11.0", False), ("26.12.0", True), ("26.13.0", True)):
+            with self.subTest(version=version), mock.patch.object(config, "VERSION", version):
+                backup.restore(saved, exit_after=None)
+                waits = config.DATA_DIR / backup.PENDING
+                self.assertEqual(((waits / "user.db").is_file(), (waits / "library.db").is_file()), (True, comes))
+        with mock.patch.object(config, "VERSION", "26.11.0"):
+            backup.restore(saved, exit_after=None)
+            library = config.DATA_DIR / "library.db"
+            with contextlib.closing(sqlite3.connect(library)) as c:
+                c.execute("CREATE TABLE IF NOT EXISTS it_is_ours (x)")
+                c.commit()
+            self.assertTrue(backup.apply_pending())
+            with contextlib.closing(sqlite3.connect(library)) as c:
+                self.assertTrue(c.execute("SELECT 1 FROM sqlite_master WHERE name = 'it_is_ours'").fetchone(), "the one that was here")
 
     def test_what_its_manifest_says_does_not_hide_data_of_another_kind(self):
         self.c.execute(f"PRAGMA u.user_version = {backup.profiles.VERSION + 1}")

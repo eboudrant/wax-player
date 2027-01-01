@@ -46,7 +46,7 @@ NAME = re.compile(r"^wax-player-(?:backup|before-restore|before-update)-\d{8}-\d
 KEEP_CHOICES = (5, 10, 30, 90)
 # The oldest version that understands the data as this one keeps it: an older one refuses the backup, a later one takes it, also when this version is
 # newer than it is, for who goes back. Raise it to the version that is being made when data is kept in another way, or means something else
-# (tests/test_backup.py has the shape of the data, and asks).
+# (tests/test_backup.py has the shape of user.db, and asks; settings.json and queues/ are data too, and no test holds their shape).
 READS_FROM = "27.4.0"
 RESTORE_WORD = "RESTORE"
 DEFAULTS = {"local_on": True, "dir": "", "keep": 30, "time": "03:30", "include_library": False, "drive_on": False, "drive_keep": 30}
@@ -248,6 +248,8 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
                 z.write(p, f"covers/{p.name}")
                 files.append(f"covers/{p.name}")
             manifest = {"app": "wax-player", "version": config.VERSION, "reads_from": READS_FROM, "created": time.time(), "files": files}
+            if _newer(_newest(), config.VERSION):  # data that a newer one has written in: who else understands it, this one cannot know
+                del manifest["reads_from"]
             now = time.localtime()
             about = zipfile.ZipInfo("manifest.json", now[:6] if 1980 <= now.tm_year <= 2107 else (1980, 1, 1, 0, 0, 0))
             about.external_attr = 0o600 << 16
@@ -390,6 +392,23 @@ def local_file(name: str) -> Path:
 # ── restoring ─────────────────────────────────────────────
 
 
+def _newest() -> str:
+    """The newest version that has written in this data, as far as it is known and newer than the one before this."""
+    return str(renderers.load_settings().get("data_newest") or "")
+
+
+def _keep_newest(file: Path, version: str) -> None:
+    """The same, in the settings of a backup that is being restored."""
+    try:
+        s = json.loads(file.read_text())
+    except (OSError, ValueError):
+        s = {}
+    if not isinstance(s, dict):
+        s = {}
+    if not _newer(str(s.get("data_newest") or ""), version):
+        file.write_text(json.dumps({**s, "data_newest": version}, indent=2))
+
+
 def _understood(oldest, version: str) -> bool:
     """A backup of a newer `version`: does this one understand its data? Only the one that made it can know that, and says it ("reads_from").
     Anything but a version that is not later than either of the two: no."""
@@ -414,7 +433,9 @@ def _check(zip_path: Path, into: Path) -> dict:
     if not isinstance(manifest, dict) or manifest.get("app") != "wax-player":
         raise BackupError("not a Wax Player backup", 409)
     version = str(manifest.get("version") or "")
-    if _newer(version, config.VERSION) and not _understood(manifest.get("reads_from"), version):
+    newer, oldest = _newer(version, config.VERSION), manifest.get("reads_from")
+    later = isinstance(oldest, str) and _newer(oldest, config.VERSION)  # also of one whose own version is no number: a checkout
+    if later or (newer and not _understood(oldest, version)):
         raise BackupError(f"this backup was made by {versions.name(version)}, newer than this Wax Player: update first", 409)
     c = sqlite3.connect(str(into / "user.db"))
     try:
@@ -427,6 +448,11 @@ def _check(zip_path: Path, into: Path) -> dict:
         c.close()
     if not ok:
         raise BackupError("the backup's database is damaged", 409)
+    if newer and (into / "library.db").exists():  # READS_FROM speaks of user.db only
+        (into / "library.db").unlink()
+        print(f"  the library in this backup is {versions.name(version)}'s: the one that is here stays", flush=True)
+    if newer:
+        _keep_newest(into / renderers.SETTINGS_FILE.name, version)
     return manifest
 
 
@@ -625,6 +651,8 @@ def before_new_version() -> Path | None:
         if last == config.VERSION:
             return None
         data_from = last if _newer(last, config.VERSION) else ""
+        if data_from and not _newer(_newest(), data_from):
+            renderers.save_settings(data_newest=data_from)
         user_db = config.DATA_DIR / "user.db"
         if user_db.is_file():
             dbs = config.DATA_DIR / "library.db", user_db
