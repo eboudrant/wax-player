@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 
-from server import admins, podcasts, profiles, renderers, scanner, userdata
+from server import admins, labels, podcasts, profiles, renderers, scanner, userdata
 
 GAP = 5.0  # seconds between two words while much happens, as in a scan: each one has every client read the library again
 
@@ -26,6 +26,9 @@ COVERS_GAP = 60.0  # seconds between two words about covers that came by themsel
 _covers = 0  # as many were changed when it was told last
 _covers_at = -math.inf
 _scanned = False  # a scan went on at the last look
+LABELS_GAP = 60.0  # the same for the search for record labels, which goes on for an hour or more
+_labels = (0, False)  # labels.progress() when it was told last
+_labels_at = -math.inf
 _choices: dict[str, int] = {}  # by profile
 _choices_of: tuple = ()  # the counts they were made at
 SEEN = ("theme", "meter_look", "cover_colors")
@@ -69,6 +72,15 @@ def _covers_now(scans: bool) -> int:
     return _covers
 
 
+def _labels_turn() -> int:
+    """(lock held) Another number when labels were found, or the search began: at its beginning, now and then while it goes on, and at its end."""
+    global _labels, _labels_at
+    said, at = labels.progress(), time.monotonic()
+    if said[0] != _labels[0] and (not said[1] or not _labels[1] or at - _labels_at >= LABELS_GAP):
+        _labels, _labels_at = said, at
+    return _number(f"labels {_labels[0]}")
+
+
 def regrouped() -> int:
     """For /api/status: another number when a page is to read the albums again."""
     with _lock:
@@ -78,11 +90,11 @@ def regrouped() -> int:
 def now() -> dict:
     """{"library_turn": another one each time the albums, their covers or their tags changed, or music began or ended to arrive, "scan": how far one
     is, or None}. A single change is told at once, and so are the beginning and the end of a scan; of many, one every GAP seconds, and always the last.
-    "choices_turn": `_choices_turn`, at once."""
+    "choices_turn": `_choices_turn`, at once. "labels_turn": `_labels_turn`, in a time of its own: the albums need not be read again for it."""
     global _told, _told_at
     choices = {"choices_turn": _choices_turn()}
     with _lock:
         said, at = _now(), time.monotonic()
         if said != _told and (not _told or at - _told_at >= GAP or (said["scan"] is None) != (_told["scan"] is None)):
             _told, _told_at = said, at
-        return _told | choices
+        return _told | choices | {"labels_turn": _labels_turn()}

@@ -10,14 +10,15 @@ from unittest import mock
 
 import test_events
 
-from server import admins, config, database, hello, news, player, profiles, renderers, scanner, userdata
+from server import admins, config, database, hello, labels, news, player, profiles, renderers, scanner, userdata
 
 
 class News(unittest.TestCase):
     def setUp(self):
         self.clock = 1000.0
         for p in (
-            mock.patch.multiple(news, _told={}, _told_at=0.0, _covers=0, _covers_at=-math.inf, _scanned=False),
+            mock.patch.multiple(news, _told={}, _told_at=0.0, _covers=0, _covers_at=-math.inf, _scanned=False, _labels=(0, False), _labels_at=-math.inf),
+            mock.patch.multiple(labels, _changes=0, _state={"running": False, "done": 0, "total": 0}),
             mock.patch.object(news.time, "monotonic", lambda: self.clock),
             mock.patch.object(scanner, "_state", {**scanner._state, "running": False}),
             mock.patch.object(database, "query", side_effect=AssertionError("a table was read")),
@@ -92,6 +93,55 @@ class News(unittest.TestCase):
         self.clock += news.COVERS_GAP
         self.assertNotEqual(self.turn(), last, "the last one is never left out")
         self.assertEqual(news.regrouped(), page + 1, "the page's number goes with it")
+
+    def labels_turn(self):
+        return news.now()["labels_turn"]
+
+    def test_labels_are_told_at_the_beginning_once_a_minute_and_at_the_end(self):
+        said, library, told = [self.labels_turn()], self.turn(), 0.0
+        for n in range(600):  # one each two seconds, for twenty minutes, looked at four times a second
+            labels._changed(running=True, done=n, total=600)
+            for _ in range(8):
+                self.clock += 0.25
+                if (turn := self.labels_turn()) != said[-1]:
+                    said.append(turn)
+                    self.assertGreaterEqual(self.clock, told + news.LABELS_GAP)
+                    told = self.clock
+        self.assertEqual(len(said), 1 + 20)
+        labels._changed(done=600)
+        self.assertEqual(self.labels_turn(), said[-1])
+        labels._changed(running=False)
+        self.assertNotEqual(self.labels_turn(), said[-1], "its end at once")
+        self.assertEqual(self.turn(), library, "nobody reads the albums again for it")
+        end = self.labels_turn()
+        self.clock += 600
+        self.assertEqual(self.labels_turn(), end, "and then it is quiet")
+
+    def test_a_short_search_that_nobody_saw_is_told(self):
+        for _ in range(2):
+            was = self.labels_turn()
+            labels._changed(running=True, done=0, total=1)
+            labels._changed(done=1)
+            labels._changed(running=False)
+            self.assertNotEqual(self.labels_turn(), was)
+
+    def test_an_end_seen_half_is_told_whole(self):
+        """The search runs in a thread of its own: a look may come between the two lines of `_changed`."""
+        seen = []
+
+        class Looked(dict):
+            def update(state, *now, **more):
+                seen.append(self.labels_turn())
+                super().update(*now, **more)
+                seen.append(self.labels_turn())
+
+        for passed in (0, news.LABELS_GAP):
+            labels._changed(running=True, done=0, total=1)
+            self.labels_turn()
+            self.clock += passed
+            with mock.patch.object(labels, "_state", Looked(labels._state)):
+                labels._changed(running=False)
+                self.assertNotIn(self.labels_turn(), seen)
 
     def test_it_waits_for_nothing_on_the_share(self):
         with scanner._watch_lock:
