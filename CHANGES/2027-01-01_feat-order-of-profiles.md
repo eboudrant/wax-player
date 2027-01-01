@@ -19,7 +19,7 @@ Prompts summary: "a way to re-order profiles"; to the picture: "Yes, only on web
 
 ## Verification
 - `tests/test_profiles.py`: the order, a new one, one that goes, lists that do not fit, a table of before, a version that knows no order.
-- Page tests: dragged, let go with Escape, quick keys with a slow first answer, the menu, an order that is not saved; the playlists' own tests of dragging as they were.
+- Page tests: dragged, let go with Escape, quick keys with a slow first answer, the menu, an order that is not saved, also with the server away, news and a second move while a line is held or an answer is on its way; the playlists' own tests of dragging as they were.
 
 ## Files modified
 `server/profiles.py`, `server/handler.py`, `static/js/linedrag.js`, `static/js/playlists.js`, `static/js/profiles.js`, `static/js/settings.js`, `static/styles.css`, `static/index.html`, `demo/fake-api.js`, `CLAUDE.md`,

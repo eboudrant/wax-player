@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────
 const Profiles = (() => {
   const $ = id => document.getElementById(id);
-  let list = [];      // [{ id, name, color }], from /api/status: the first one is in the order of the server
+  let list = [];      // [{ id, name, color }], from /api/status, in the order of the server; everything of before belongs to "main"
   let asked = '';     // the choices last written in "Who is listening?"
   let shown = '';     // what the marks on the page were drawn from
   let answering = ''; // who the server's last status was about
@@ -16,15 +16,18 @@ const Profiles = (() => {
   let editing = '';   // the profile being changed in the dialog, '' for a new one
   let lookedAt = 0;
   let drag = null;    // LineDrag: a line of Settings > Profiles that is held
+  let late = null;    // GET /api/profiles, or the answer to a change, that came while a line was held
   let ordered = null; // the ids in the order chosen here, until the server has it
+  let sure = null;    // ... and in the order it had last
   let ordering = false;
+  let reads = 0;      // an answer that was asked before something changed here is not shown
 
   const several = () => list.length > 1;
   const find = id => list.find(p => p.id === id);
   /** Who everything of before belongs to, wherever it stands in the order. */
   const first = () => find('main');
   /** Who listens here: the one chosen, else the one the server answers for. */
-  const me = () => find(WaxProfile.get()) || find(answering) || list[0] || null;
+  const me = () => find(WaxProfile.get()) || find(answering) || first() || null;
 
   /** A person as a round letter in their colour. `cls`: small, large. */
   function mark(p, cls = '') {
@@ -184,16 +187,22 @@ const Profiles = (() => {
 
   // ── Settings > Profiles ──────────────────────────────────
 
-  async function renderSettingsPage() {
+  async function renderSettingsPage(quiet = false) {
+    const mine = ++reads;
     try {
-      _take(await apiGet('/api/profiles'));
+      const r = await apiGet('/api/profiles');
+      if (mine === reads) _take(r);
     } catch (e) {
-      $('settings-profiles').innerHTML = '<p class="text-danger">Could not load the profiles.</p>';
+      if (mine === reads && quiet !== true) $('settings-profiles').innerHTML = '<p class="text-danger">Could not load the profiles.</p>';
     }
   }
 
   function _take(r) {
-    drag?.cancel();  // its places are those of the lines that go now
+    reads++;
+    if (drag?.on()) {  // its places are those of the lines that are drawn
+      late = r;
+      return;
+    }
     choices = r;
     list = _inOrder(r.profiles.map(({ id, name, color, admin }) => ({ id, name, color, admin })));
     answering = r.profile;
@@ -231,48 +240,68 @@ const Profiles = (() => {
     return [...people].sort((a, b) => at(a) - at(b));
   }
 
+  const _drawn = () => [..._lines.querySelectorAll('.person-line')].map(l => l.dataset.profile);
+
   function _move(from, to) {
-    const ids = list.map(p => p.id);
+    const ids = _drawn();  // the lines that were moved: there may be news of the list since they were drawn
+    if (!ordered) sure = [...ids];
     ids.splice(to, 0, ...ids.splice(from, 1));
     ordered = ids;
-    list = _inOrder(list);
-    _drawLines();
+    reads++;  // what was asked before this says the order of before
+    if (late) _stayed();
+    else {
+      list = _inOrder(list);
+      _drawLines();
+    }
     _sendOrder();
   }
 
-  /** One after another: the last order is the one that stays. */
+  /** The line is let go: what came meanwhile is shown now. */
+  function _stayed() {
+    const r = late;
+    late = null;
+    if (r) _take(r);
+  }
+
+  /** One after another: the last order is the one that stays. Not saved, the lines go back to the one that the server has. */
   async function _sendOrder() {
     if (ordering) return;
     ordering = true;
+    let failed = false;
     try {
       let r, sent;
       do {
         sent = ordered;
         r = await _post('/api/profiles/order', { ids: sent });
+        sure = sent;
       } while (sent !== ordered);
       ordered = null;
       _take(r);
     } catch (e) {
+      failed = true;
+      drag.cancel();
+      ordered = sure;
+      list = _inOrder(list);
       ordered = null;
+      _drawLines();
       toast('Could not save the order', 'error');
-      await renderSettingsPage();
-    } finally {
-      ordering = false;
     }
+    ordering = false;
+    if (failed) await renderSettingsPage(true);  // somebody may have come or gone
     pollStatus();
   }
 
   const _lines = $('settings-profiles');
   if (_lines) {  // not in the component lab
-    drag = LineDrag(_lines, { line: '.person-line', handle: '.person-handle', moved: _move });
+    drag = LineDrag(_lines, { line: '.person-line', handle: '.person-handle', moved: _move, stayed: _stayed });
     _lines.addEventListener('keydown', e => {
       const by = { ArrowUp: -1, ArrowDown: 1 }[e.key], handle = e.target.closest('.person-handle');
       if (!by || !handle) return;
       e.preventDefault();
-      const id = handle.closest('.person-line').dataset.profile, from = list.findIndex(p => p.id === id), to = from + by;
-      if (from < 0 || to < 0 || to >= list.length) return;
+      const id = handle.closest('.person-line').dataset.profile, ids = _drawn(), from = ids.indexOf(id), to = from + by;
+      if (to < 0 || to >= ids.length) return;
       _move(from, to);
-      $('profile-say').textContent = `${list[to].name}, ${to + 1} of ${list.length}`;
+      $('profile-say').textContent = `${find(id)?.name}, ${to + 1} of ${ids.length}`;
       _handle(id)?.scrollIntoView({ block: 'nearest' });
     });
   }

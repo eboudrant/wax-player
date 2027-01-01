@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────────
 function LineDrag(box, { line, handle, moved, stayed = () => {} }) {
   const EDGE = 90;  // px: a line dragged this near to the top or the bottom scrolls the page
-  let held = null;  // { row, from, to, places, step, y, scroll, at, moving, timer }
+  let held = null;  // { pointer, row, from, to, places, step, y, scroll, at, moving, timer }
 
   /** The line follows the pointer; another one makes room once the dragged one covers half of it. */
   function _follow() {
@@ -48,6 +48,8 @@ function LineDrag(box, { line, handle, moved, stayed = () => {} }) {
     else stayed();
   }
 
+  const _mine = e => held?.pointer === e.pointerId;  // not a second finger
+
   box.addEventListener('pointerdown', e => {
     const grip = e.target.closest(handle);
     if (!grip || e.button !== 0 || held) return;
@@ -55,19 +57,19 @@ function LineDrag(box, { line, handle, moved, stayed = () => {} }) {
     const places = rows.map(r => { const { top, bottom } = r.getBoundingClientRect(); return { row: r, top, bottom }; });
     const gap = places.length > 1 ? places[1].top - places[0].bottom : 0;
     grip.setPointerCapture(e.pointerId);
-    held = { row, from, to: from, places, step: places[from].bottom - places[from].top + gap, y: e.clientY, at: e.clientY, scroll: window.scrollY, moving: false, timer: 0 };
+    held = { pointer: e.pointerId, row, from, to: from, places, step: places[from].bottom - places[from].top + gap, y: e.clientY, at: e.clientY, scroll: window.scrollY, moving: false, timer: 0 };
     row.classList.add('dragged');
     document.body.classList.add('line-dragging');
     held.timer = requestAnimationFrame(_scrollAlong);
   });
   box.addEventListener('pointermove', e => {
-    if (!held) return;
+    if (!_mine(e)) return;
     held.at = e.clientY;
     held.moving ||= Math.abs(held.at - held.y) > 4;  // a press alone moves nothing
     if (held.moving) _follow();
   });
-  box.addEventListener('pointerup', () => { if (held) _drop(true); });
-  box.addEventListener('pointercancel', () => { if (held) _drop(false); });
+  box.addEventListener('pointerup', e => { if (_mine(e)) _drop(true); });
+  box.addEventListener('pointercancel', e => { if (_mine(e)) _drop(false); });
   document.addEventListener('keydown', e => {
     if (!held || e.key !== 'Escape') return;
     e.stopPropagation();  // it lets the line go, and closes nothing
