@@ -27,6 +27,7 @@ OTHERS += (
     "settings.json",
     "admin.json",
     "debug-mcp.key",
+    "debug-mcp-update.key",
     "discogs.json",
     "google-drive.json",
     "google-signin.json",

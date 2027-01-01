@@ -515,7 +515,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._outside():
             return self.send_json({"error": "the log can only be read from the local network"}, 403)
         if p == "/api/log":
-            return self.send_json({**serverlog.last(), **({"debug": debugmcp.KEY_FILE} if debugmcp.on() else {})})
+            return self.send_json({**serverlog.last(), **({"debug": debugmcp.KEY_FILE, "debug_update": config.DEBUG_MCP_UPDATE} if debugmcp.on() else {})})
         data = serverlog.everything()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -538,7 +538,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": "send JSON"}, 415)
         if not re.fullmatch(r"[0-9]{1,9}", size) or int(size) > debugmcp.MOST:
             return self.send_json({"error": "the request is too big, or does not say how big it is"}, 413)
-        status, said = debugmcp.answer(self.rfile.read(int(size)))
+        status, said = debugmcp.answer(self.rfile.read(int(size)), debugmcp.may_update(self.headers))
         if said is None:
             self.send_response(status)
             self.send_header("Content-Length", "0")
@@ -1455,7 +1455,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _update_state(self) -> dict:
         s = updates.public()
-        return {**s, "auto": autoupdate.public(s, updates.latest_about()), "local": not trash.through_tunnel(self.headers)}
+        return {
+            **s,
+            "auto": autoupdate.public(s, updates.latest_about()),
+            "local": not trash.through_tunnel(self.headers),
+            **({"by_debug": True} if debugmcp.brought(s["result"]) else {}),
+        }
 
     def _update_post(self, p: str, body: dict):
         """New versions (server/updates.py): the switch, Check now; an update and going back are LAN only."""
