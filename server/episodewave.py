@@ -13,9 +13,11 @@ plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg
   not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile
   (less at first when it was the publisher that did not answer: `_rest`). One that an orderly
   stop has cut off, as for an update, waits for SOON only: nothing was wrong with it.
-- It must be the file that plays, by its place and its size, whole: another one can have other advertising in it, and other lengths.
-- It comes in by the one way out (server/outward.py). ffmpeg never gets an address. An MP3 or AAC file is read for the outline while it comes
-  (`_Meanwhile`), when the publisher says that it has the size of the one that plays: we hand its bytes on, and the fetch never waits for ffmpeg.
+- It must be the file that plays, by its place and its size, whole: another one can have other advertising in it, and other lengths. A line that breaks
+  is taken up where it broke (GO_ON), when the publisher can name the version it sends.
+- It comes in by the one way out (server/outward.py). ffmpeg never gets an address. An MP3 or AAC file, or an MP4 with its index in front, is read
+  for the outline while it comes (`_Meanwhile`), when the publisher says that it has the size of the one that plays: we hand its bytes on, and the fetch
+  never waits for ffmpeg.
   The part so far is in memory, for the page of the person it is made for, at home. Kept is only what comes of a whole file, all of it handed on,
   with ffmpeg at a good end: else the whole file is measured. So is every other kind, one made ahead of time, and the levels of all. A stranger made it:
   ffmpeg is told what it is, by its first bytes, and may open nothing else, read no list of other files, and decode a few kinds of sound only. It has a small
@@ -64,9 +66,10 @@ LINES = 400  # bytes of ffmpeg's words for a frame of the levels, about twice wh
 ENDED = (255, -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL)  # how ffmpeg ends when somebody else ends it: the system at a stop, or for want of memory
 SEEN = 5.0  # seconds that a page's look is good for
 FORMATS = {"audio/mpeg": "mp3", "audio/aac": "aac", "audio/mp4": "mov", "audio/flac": "flac", "audio/wav": "wav", "audio/aiff": "aiff"}
+GO_ON = (2.0, 5.0, 15.0, 30.0, 60.0)  # seconds after a line that broke, until the rest is asked for: again from the first once LOOKS more came
 STEPS = 40  # so often a page is told that there is more of one that comes
 SHORT = 600.0  # seconds: read as it comes, a file is said to be up to a SLICE longer (what its encoder added at the end). There it counts
-COMING = ("mp3", "aac")  # what can be read from its beginning on, before the end is here
+COMING = ("mp3", "aac", "mov")  # what can be read from its beginning on, before the end is here. An MP4 only with its index in front: `_index_first`
 LOUD = -14.0  # dB: the loudest place of one that is not all here yet, at least. Few talk louder, and the part then keeps its heights
 CODECS = "mp3float,mp3,aac,alac,flac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s8,pcm_s16be,pcm_s24be,pcm_s32be"
 
@@ -447,40 +450,56 @@ def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None
     """The whole file, the one of that size, and what it is."""
     if _left_today() <= 0:
         raise _No("enough was fetched today", SOON)
-    got, looked, head, kind = 0, -LOOKS, b"", ""
+    got, looked, head, kind, fails, failed_at, mark = 0, -LOOKS, b"", "", 0, 0, ""
     try:
-        with outward.open(address, outward.SOUND) as answer:
-            said = answer.headers.get("Content-Length") or ""
-            if answer.status != 200:
-                raise _No("the publisher sent something else")
-            if said and said != str(size):
-                raise _No("it is another file than the one that plays")
-            if size > _left_today():
-                raise _No("enough was fetched today", SOON)
-            began = time.monotonic()
-            while piece := answer.read():
-                if job.stopped:
-                    raise _No("stopped", SOON)
-                got += len(piece)
-                job.got = got
-                if got > size:
-                    break
-                if not kind:
-                    head += piece
-                    kind = podcastrelay.kind(head)
-                    if not kind and len(head) >= podcastrelay.LEAST:
-                        raise _No("it is no sound that is known")
-                    if kind and job.ahead and kind not in AHEAD_KINDS:
-                        raise _No("it is no kind that is fetched ahead of time")
-                if got - looked >= LOOKS:
-                    looked = got
-                    if shutil.disk_usage(folder()).free + got < SPARE * size:
-                        raise _No("the disk is too full", SOON)
-                out.write(piece)
-                if meanwhile and kind and said:
-                    out.flush()
-                    meanwhile.begin(kind)
-                time.sleep(max(0.0, min(1.0, got / PACE - (time.monotonic() - began))))
+        while True:
+            try:
+                with outward.open(address, outward.SOUND, {"Range": f"bytes={got}-", "If-Range": mark} if got else None) as answer:
+                    said = answer.headers.get("Content-Length") or ""
+                    if (
+                        answer.status != (206 if got else 200)
+                        or got
+                        and (answer.headers.get("Content-Range") or "").strip() != f"bytes {got}-{size - 1}/{size}"
+                    ):
+                        raise _No("the publisher sent something else")
+                    if not got and said and said != str(size):
+                        raise _No("it is another file than the one that plays")
+                    if size > _left_today():
+                        raise _No("enough was fetched today", SOON)
+                    mark = mark or _mark(answer.headers)
+                    began, before = time.monotonic(), got
+                    while piece := answer.read():
+                        if job.stopped:
+                            raise _No("stopped", SOON)
+                        got += len(piece)
+                        job.got = got
+                        if got > size:
+                            break
+                        if not kind:
+                            head += piece
+                            kind = podcastrelay.kind(head)
+                            if not kind and len(head) >= podcastrelay.LEAST:
+                                raise _No("it is no sound that is known")
+                            if kind and job.ahead and kind not in AHEAD_KINDS:
+                                raise _No("it is no kind that is fetched ahead of time")
+                        if got - looked >= LOOKS:
+                            looked = got
+                            if shutil.disk_usage(folder()).free + got < SPARE * size:
+                                raise _No("the disk is too full", SOON)
+                        out.write(piece)
+                        if meanwhile and kind and said:
+                            out.flush()
+                            meanwhile.begin(kind)
+                        time.sleep(max(0.0, min(1.0, (got - before) / PACE - (time.monotonic() - began))))
+                break
+            except outward.Refused as e:
+                if got - failed_at >= LOOKS:
+                    fails = 0  # much came since the last time
+                if not got or not mark or e.why not in ("broken", "slow", "nothing") or fails >= len(GO_ON):
+                    raise
+                log.info("an episode broke off at %d of %d MB, going on", round(got / 1e6), round(size / 1e6))
+                _pause(job, GO_ON[fails])
+                fails, failed_at = fails + 1, got
     except outward.Refused as e:
         raise _Refused(e.why, SOON if e.why == "busy" else AGAIN) from None
     finally:
@@ -491,6 +510,20 @@ def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None
     if not kind:
         raise _No("it is no sound that is known")
     return kind
+
+
+def _mark(headers) -> str:
+    """What names this very version of the file, so that the rest of it is asked for and never that of another one. "": nothing does."""
+    tag = (headers.get("ETag") or "").strip()
+    return tag if tag.startswith('"') else (headers.get("Last-Modified") or "").strip()
+
+
+def _pause(job: _Job, seconds: float) -> None:
+    until = time.monotonic() + seconds
+    while (left := until - time.monotonic()) > 0 and not job.stopped:
+        time.sleep(min(0.5, left))
+    if job.stopped:
+        raise _No("stopped", SOON)
 
 
 def _command(path: Path | None, kind: str) -> list[str]:
@@ -580,6 +613,22 @@ def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
     return _whole(levels)
 
 
+def _index_first(path: Path) -> bool | None:
+    """Whether the index of this MP4 stands before its sound, as in one made to be played from a line. None: too little of it is here to say."""
+    with path.open("rb") as f:
+        for _ in range(10):  # a few parts stand before it, each with its length
+            at, head = f.tell(), f.read(8)
+            if len(head) < 8:
+                return None
+            size, name = int.from_bytes(head[:4]), head[4:]
+            if name in (b"moov", b"mdat"):
+                return name == b"moov"
+            if not 8 <= size <= outward.PIECE:
+                return False
+            f.seek(at + size)
+    return False
+
+
 class _Meanwhile:
     """Reads the outline of a file that is still coming. Whatever goes wrong here, the whole file is read afterwards as if this had not been."""
 
@@ -588,11 +637,14 @@ class _Meanwhile:
         self.over = False  # nobody waits for it any more: it starts nothing
         self._given = 0  # bytes that ffmpeg took
         self._here = threading.Event()  # all of the file, or no more of it
-        self._well = False
+        self._well = self._never = False
         self._reads: threading.Thread | None = None
 
     def begin(self, kind: str) -> None:
-        if self._reads or FORMATS[kind] not in COMING:
+        if self._reads or self._never or FORMATS[kind] not in COMING:
+            return
+        if FORMATS[kind] == "mov" and not (first := _index_first(self._path)):
+            self._never = first is False
             return
         self._reads = threading.Thread(target=self._run, args=(kind,), name="episode outline, as it comes", daemon=True)
         try:
