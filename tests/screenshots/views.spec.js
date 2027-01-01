@@ -7344,6 +7344,9 @@ test.describe('Track titles online: an edition is picked, the files left alone',
     await expect(page.locator('#detail-body')).toContainText('(Album Version)');  // as the pretend server has that edition
     await page.locator('#toast-container').getByText('Undo').click();
     await expect(page.locator('#detail-body')).not.toContainText('(Album Version)');
+    const asked = page.waitForRequest(r => r.url().includes('/api/tracks?'));  // the list of tracks that was read before is read anew
+    await page.evaluate(() => { AppModal.hide('details-modal'); location.hash = '#library/tracks'; });
+    await asked;
     await expect(form(page)).not.toContainText('from online');
   });
 
@@ -7359,7 +7362,7 @@ test.describe('Track titles online: an edition is picked, the files left alone',
   });
 
   test('looking, busy, nothing found, other words', async ({ page }) => {
-    const sent = await open(page, [{ why: 'busy', error: 'x' }, { editions: [] }, 'found']);
+    const sent = await open(page, [{ why: 'busy', error: 'MusicBrainz is busy' }, { editions: [] }, 'found']);
     await expect(box(page)).toContainText('MusicBrainz is busy');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('titles-busy.png');

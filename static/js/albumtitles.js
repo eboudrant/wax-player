@@ -72,7 +72,7 @@ const AlbumTitles = (() => {
     }
     if (mine !== seq || !AppModal.getInstance('titles-modal')) return;  // closed, or other words meanwhile
     if (why) {
-      const [strong, small] = { busy: ['MusicBrainz is busy', 'It often answers a moment later.'], offline: ['No internet', ''], off: ['This server does not look anything up online', ''] }[why] || [why, ''];
+      const [strong, small] = { busy: [found?.error || 'MusicBrainz is busy', 'It often answers a moment later.'], offline: ['No internet', ''], off: ['This server does not look anything up online', ''] }[why] || [why, ''];
       draw('Which one is yours?', word(strong, small), why === 'off' ? '' : '<button type="button" class="btn-primary-new titles-do" data-on-click="AlbumTitles.look()">Try again</button>');
       return;
     }
@@ -174,6 +174,8 @@ const AlbumTitles = (() => {
       drawLine();
     }
     AlbumEdit.show(now);
+    AlbumSets.reload();  // the drawer, the player
+    refreshTrackList();
   }
 
   function said(a, text) {

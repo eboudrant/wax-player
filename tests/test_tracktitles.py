@@ -1,5 +1,6 @@
 """An album's track titles from MusicBrainz, by hand: which track is which, shown everywhere, undone at will, and never lost or written into a file."""
 
+import http.client
 import json
 import re
 import unicodedata
@@ -146,6 +147,12 @@ class FindTest(TitlesCase):
         self.assertEqual(len(self.asked), 1)
         self.assertIn(f"release-group={GROUP}", self.asked[0])
 
+    def test_an_album_with_many_editions_comes_in_parts(self):
+        metadata.store(self.key(self.album), {"status": "found", "mbid": GROUP})
+        parts = [{"releases": [{**self.edition, "id": f"p{i}", "date": str(1990 + i)}], "release-count": 5} for i in range(4)]
+        self.assertEqual(self.find(*parts)[0]["editions"], 3, "no more than three")
+        self.assertEqual([re.search(r"offset=(\d+)", u)[1] for u in self.asked], ["0", "1", "2"])
+
     def test_else_it_is_searched_and_only_names_are_sent(self):
         """The group with an edition of as many tracks is looked at first, and no more than two."""
         n = len(self.ours)
@@ -166,19 +173,20 @@ class FindTest(TitlesCase):
 
     def test_when_it_cannot_be_asked(self):
         busy = urllib.error.HTTPError("u", 503, "busy", {}, None)
-        for answer, why in ((busy, "busy"), (urllib.error.URLError("no route"), "offline"), (TimeoutError(), "offline"), (metadata.TooLong("x"), "busy")):
+        for answer, why in ((busy, "busy"), (urllib.error.URLError("no route"), "offline"), (TimeoutError(), "offline"), (metadata.TooLong("x"), "busy"),
+                            (http.client.IncompleteRead(b"{"), "busy")):  # fmt: skip
             with self.assertRaises(tracktitles.TitlesError) as e:
                 self.find(answer)
             self.assertEqual(e.exception.why, why)
         config.METADATA_ONLINE = False
         with self.assertRaises(tracktitles.TitlesError) as e:
             self.find()
-        self.assertEqual((e.exception.why, len(self.asked)), ("off", 4))
+        self.assertEqual((e.exception.why, len(self.asked)), ("off", 5))
         with self.assertRaises(KeyError):
             tracktitles.find(999999)
 
     def test_one_search_at_a_time(self):
-        with tracktitles._finding, self.assertRaises(tracktitles.TitlesError) as e:
+        with mock.patch.object(tracktitles, "WAIT_SECONDS", 0.01), tracktitles._finding, self.assertRaises(tracktitles.TitlesError) as e:
             self.find()
         self.assertEqual((e.exception.why, self.asked), ("busy", []))
 
@@ -227,6 +235,31 @@ class KeepTest(TitlesCase):
         with self.assertRaises(tracktitles.TitlesError):
             tracktitles.save(self.album, {"edition": "e1", "tracks": ids})
         self.assertEqual(database.query("SELECT * FROM u.track_edits"), [])
+
+    def test_files_that_took_each_others_names_meanwhile(self):
+        """A track's id stays with the name, so the titles that were looked at are another song's."""
+        a, b = (t["id"] for t in self.ours[:2])
+        old = self.titles()
+
+        def swap():
+            c = database.conn()
+            (ta, da), (tb, db) = (tuple(c.execute("SELECT title, duration FROM tracks WHERE id = ?", (i,)).fetchone()) for i in (a, b))
+            c.execute("UPDATE tracks SET title = ?, duration = ? WHERE id = ?", (tb, db + 1, a))
+            c.execute("UPDATE tracks SET title = ?, duration = ? WHERE id = ?", (ta, da + 2, b))
+            c.commit()
+
+        self.find()
+        swap()
+        with self.assertRaises(tracktitles.TitlesError) as e:
+            tracktitles.save(self.album, {"edition": "e1", "tracks": [a]})
+        self.assertEqual(e.exception.why, "old")
+        self.keep()
+        tracktitles.save(self.album, {"files": True})
+        swap()
+        scanner.rebuild_albums()
+        tracktitles.save(self.album, {"undo": True})
+        self.assertEqual(self.titles()[:2], old[:2])
+        self.assertEqual(self.titles()[2:], self.news[2:])
 
     def test_the_files_say_the_same_later(self):
         self.keep()
@@ -292,6 +325,17 @@ class FilesMoveTest(test_moved.MovedTest):
         self.scan()
         self.assertEqual(self.shown()["Orbits by Ada/2.flac"], "Glass Houses")
         self.assertEqual(database.search_tracks("houses")[0]["title"], "Glass Houses")
+
+    def test_a_file_deleted_and_the_next_one_called_as_it_was(self):
+        """The title was of the song that is gone, not of the name."""
+        self.album("Ada - Orbits")
+        self.scan()
+        self.keep("Ada - Orbits/02.flac", "Glass Houses")
+        (self.music / "Ada - Orbits/02.flac").unlink()
+        (self.music / "Ada - Orbits/03.flac").rename(self.music / "Ada - Orbits/02.flac")
+        self.scan()
+        self.assertEqual(self.shown()["Ada - Orbits/02.flac"], "Moon")
+        self.assertEqual(database.search_tracks("houses"), [])
 
     def test_accents_spelled_another_way(self):
         """A backup from another system."""

@@ -14,6 +14,7 @@ two more). Nothing else is sent: the lengths are compared here. The answer stays
 
 from __future__ import annotations
 
+import http.client
 import threading
 import time
 import unicodedata
@@ -40,12 +41,13 @@ MAX_SHOWN = 12  # lines to choose from: editions with the very same titles are o
 MAX_COMPARED = 10_000  # our tracks times theirs, to look for a better order by the lengths
 GROUPS = 2  # albums of that name that are looked at after a search
 KEEP_SECONDS = 1800
+WAIT_SECONDS = 10.0  # for the search before
 KEEP_ALBUMS = 4
 
 _finding = threading.Lock()  # one search at a time
 _lock = threading.Lock()  # around what is kept in memory
-_found: dict[int, dict] = {}  # album id -> {"at", "editions": {id: [{"path", "title"}]}}
-_before: dict[int, list[tuple]] = {}  # album id -> the rows before the last change: Undo
+_found: dict[int, dict] = {}  # album id -> {"at", "editions": {id: {track id: title}}, "files": {track id: its file}}
+_before: dict[int, tuple[dict, list[tuple]]] = {}  # album id -> the files and the rows before the last change: Undo
 
 
 class TitlesError(ValueError):
@@ -64,9 +66,9 @@ def load(c) -> dict[str, str]:
 
 
 def behind() -> set[str]:
-    """The folders of tracks that do not show their kept title, since their files have other names: grouped again, they do."""
+    """The folders of tracks that do not show their kept title, or still one that went along with its file: grouped again, they are right."""
     rows = database.query(
-        "SELECT DISTINCT t.folder FROM u.track_edits e JOIN tracks t ON t.path = e.track_path"
+        "SELECT DISTINCT t.folder FROM tracks t LEFT JOIN u.track_edits e ON e.track_path = t.path"
         " WHERE t.edit_title IS NOT CASE WHEN e.title != COALESCE(t.title, '') THEN e.title END"
     )
     return {r["folder"] for r in rows}
@@ -81,6 +83,8 @@ def _ask(what: str, **params) -> dict:
     try:
         answer = metadata.http_json(f"{metadata.MB}/{what}?{urllib.parse.urlencode({**params, 'fmt': 'json'})}", tries=3, most=MAX_ANSWER)
     except urllib.error.HTTPError as e:
+        raise TitlesError("MusicBrainz is busy", "busy") from e
+    except http.client.HTTPException as e:  # the line went in the middle of the answer
         raise TitlesError("MusicBrainz is busy", "busy") from e
     except OSError as e:
         raise TitlesError("No internet", "offline") from e
@@ -103,8 +107,16 @@ def _text(v) -> str:
     return unicodedata.normalize("NFC", " ".join(v.split()))[:MAX_TEXT]
 
 
-def _editions_of(group: str) -> list[dict]:
-    return _list(_ask("release", **{"release-group": group, "inc": "recordings media", "limit": 100}), "releases")
+def _editions_of(group: str, pages: int) -> list[dict]:
+    """Of an album with many editions MusicBrainz says some at a time."""
+    out: list[dict] = []
+    for _ in range(pages):
+        answer = _ask("release", **{"release-group": group, "inc": "recordings media", "limit": 100, "offset": len(out)})
+        page = _list(answer, "releases")
+        out += page
+        if not page or len(out) >= _number(answer.get("release-count")):
+            break
+    return out
 
 
 def _search(title: str, artist: str, tracks: int) -> list[str]:
@@ -284,28 +296,32 @@ def find(album_id: int, title: str = "", artist: str = "") -> dict:
         raise TitlesError("This server does not look anything up online", "off")
     if len(ours) > MAX_TRACKS:
         raise TitlesError("this album has too many tracks to look up")
-    if not _finding.acquire(blocking=False):
+    if not _finding.acquire(timeout=WAIT_SECONDS):  # the same person, perhaps, who closed the window and opened it again
         raise TitlesError("Another album is being looked up", "busy")
     try:
         found = []
         info = None if title or artist else metadata.get_info(album[0]["key"])
         if info and info.get("status") == "found" and isinstance(info.get("mbid"), str) and info["mbid"]:
-            found = _choices(ours, _editions_of(info["mbid"]))
+            found = _choices(ours, _editions_of(info["mbid"], 3))
         if not found:
             words = (title, artist) if title or artist else (album[0]["title"], album[0]["artist"])
             if words[0]:
-                releases = [r for g in _search(words[0], words[1], len(ours)) for r in _editions_of(g)]
+                releases = [r for g in _search(words[0], words[1], len(ours)) for r in _editions_of(g, 2)]
                 found = _choices(ours, releases)
     finally:
         _finding.release()
-    paths = {t["id"]: t["path"] for t in ours}
-    kept = {s["id"]: {t["track"]: (paths[t["track"]], t["new"]) for t in s["titles"] if t["new"]} for s in found}
+    kept = {s["id"]: {t["track"]: t["new"] for t in s["titles"] if t["new"]} for s in found}
     with _lock:
         _found.pop(album_id, None)
-        _found[album_id] = {"at": time.monotonic(), "editions": kept}
+        _found[album_id] = {"at": time.monotonic(), "editions": kept, "files": {t["id"]: _file(t) for t in ours}}
         for old in list(_found)[:-KEEP_ALBUMS]:
             del _found[old]
     return {"editions": found}
+
+
+def _file(t: dict) -> tuple:
+    """The file that a track is now. Another may get its name, and with it the track's id, while somebody compares titles."""
+    return t["path"], t["tag"], t["duration"]
 
 
 def _ids(v) -> set[int]:
@@ -330,7 +346,10 @@ def save(album_id: int, body: dict) -> None:
         titles = kept["editions"].get(edition) if kept and isinstance(edition, str) and time.monotonic() - kept["at"] < KEEP_SECONDS else None
     if titles is None:
         raise TitlesError("Look for the titles once more", "old")
-    new = {titles[i][0]: (titles[i][1], edition) for i in which if i in titles and i in ours and ours[i]["path"] == titles[i][0]}
+    which &= titles.keys() & ours.keys()
+    if any(_file(ours[i]) != kept["files"][i] for i in which):
+        raise TitlesError("The files changed: look for the titles once more", "old")
+    new = {ours[i]["path"]: (titles[i], edition) for i in which}
     if not new:
         raise TitlesError("nothing to change")
     _keep(album_id, ours, new)
@@ -341,6 +360,7 @@ def _keep(album_id: int, ours: dict[int, dict], new: dict[str, tuple[str, str]] 
     from server import albumsets, player, scanner
 
     tags = {t["path"]: t["tag"] or "" for t in ours.values()}
+    files = {t["path"]: _file(t) for t in ours.values()}
     with database.lock():
         c = database.conn()
         rows = {r["track_path"]: tuple(r) for r in c.execute("SELECT track_path, title, source, edited_at FROM u.track_edits") if r["track_path"] in tags}
@@ -349,11 +369,13 @@ def _keep(album_id: int, ours: dict[int, dict], new: dict[str, tuple[str, str]] 
             if new is None and before is None:
                 raise TitlesError("there is nothing to undo")
             if new is not None:
-                _before[album_id] = [(p, *rows.get(p, (p, "", "", 0.0))[1:]) for p in new]
+                _before[album_id] = files, [(p, *rows.get(p, (p, "", "", 0.0))[1:]) for p in new]
                 for old in list(_before)[:-KEEP_ALBUMS]:
                     del _before[old]
-        put = before if new is None else [(p, title, source, time.time()) for p, (title, source) in new.items()]
-        put = [r for r in put if r[0] in tags]
+        if before and new is None:
+            put = [r for r in before[1] if files.get(r[0]) == before[0][r[0]]]  # one whose file is another now stays as it is
+        else:
+            put = [(p, title, source, time.time()) for p, (title, source) in (new or {}).items()]
         c.executemany("DELETE FROM u.track_edits WHERE track_path = ?", [(r[0],) for r in put])
         c.executemany("INSERT INTO u.track_edits VALUES (?, ?, ?, ?)", [r for r in put if r[1] and r[1] != tags[r[0]]])
         c.commit()
