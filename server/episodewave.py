@@ -237,7 +237,7 @@ def words(number: int, who: str, duration: float, outside: bool, quiet: bool) ->
 def want(number: int, who: str) -> None:
     """An episode plays at home for this profile, who is not in private. Never waits: the player's lock is held."""
     global _job
-    if _job and _job.ahead and podcasts.follows(number, who) and not take_over(number):
+    if (job := _job) and job.ahead and podcasts.follows(number, who) and not take_over(number):
         give_way()  # for this one, at the next look
     if not can or not config.WAVEFORM or _job or _done.get(number, 0.0) > time.monotonic() or not podcasts.ready() or not podcasts.follows(number, who):
         return

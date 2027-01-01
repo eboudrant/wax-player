@@ -800,6 +800,14 @@ class EpisodeTest(test_podcastrelay.Publisher):
             self.assertEqual(self.place(), (0, 1) if state == "ENDED" else (900, 0))
             self.assertEqual((pl.index, pl.error), (int(state == "ENDED"), ""))
 
+    def test_a_page_that_says_the_end_of_an_episode_that_was_over(self):
+        dev = browser.BrowserDevice("browser:abcdefgh", "Browser")
+        pl = player.Player(poll=False, udn=dev.udn)
+        pl.queue, pl.index, pl._kept_at, pl.device, pl.ended = player._entries([self.number]), 0, time.time(), dev, True
+        report = {"uri": pl._item(0)[0], "state": "ENDED", "position": 900, "duration": LENGTH}
+        with mock.patch.object(browser, "counters", lambda r: True), mock.patch.object(dev, "call", return_value={}):
+            self.assertFalse(pl.goes_on(dev, "tab", report), "nothing goes on, and nothing goes wrong")
+
     def test_a_browser_that_comes_back_goes_on_at_the_place(self):
         """Its device was forgotten meanwhile, the player is still here: what was heard last counts, not what was kept last."""
         page = {"uri": "", "state": "STOPPED", "position": 0, "duration": LENGTH, "cmd": 0}

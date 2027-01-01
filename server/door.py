@@ -162,6 +162,7 @@ LOOK_AGAIN = 2.0  # seconds: somebody who is removed hears music no longer than 
 REST = 1.0  # seconds for what a stranger sends along with a request that is refused
 COMING = 20.0  # seconds for a request to arrive whole and be known as somebody's: it is a stranger's until then
 MOST_COMING = 40  # of those at once
+NOT_KEPT = "signed out, but this server could not write it down"
 MOST_OPEN = 200  # connections at once, all of them. Home has its own, and what the system has left
 MOST_EACH = 120  # answers at once for one person: a page asks for each cover by itself
 MOST_HEADERS = 32 * 1024  # bytes of one request, before its body
@@ -573,7 +574,7 @@ class DoorHandler(Handler):
             self._say_no(e)
         except OSError as e:
             print(f"  outside: a device that signed out could not be taken off the list, it cannot be written down ({e})")
-            self.send_json({"error": "signed out, but this server could not write it down"}, 500)
+            self.send_json({"error": NOT_KEPT}, 500)
         else:
             self.send_json({"ok": True})
         return True
@@ -677,7 +678,7 @@ class DoorHandler(Handler):
                     (invitation if self._device else signin).leave(self._who["session"])
                 except OSError as e:
                     print(f"  sign-in: signing out could not be written down ({e})")
-                    return self.send_json({"error": "signed out, but this server could not write it down"}, 500, headers=gone)
+                    return self.send_json({"error": NOT_KEPT}, 500, headers=gone)
                 return self.send_json({"ok": True}, headers=gone)
             if self._who and not self._query("why"):  # signed in already: they came by plain http, where that does not show
                 return self._go("/")
@@ -996,7 +997,7 @@ class DoorHandler(Handler):
 
     def send_json(self, data, status: int = 200, tagged: bool = False, headers: dict | None = None):
         if isinstance(data, dict):
-            if status == 500:
+            if status == 500 and data.get("error") != NOT_KEPT:
                 data = {"error": "server error"}  # its own words may name a folder
             elif "path" in data:  # an album: where it is on the disk, and what could be done with it
                 data = {**data, "path": "", "paths": [], "set_hint": None}

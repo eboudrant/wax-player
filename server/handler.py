@@ -378,6 +378,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         return True
 
+    _catalog_of: tuple | None = None  # what the one that is sent now is made from
     _catalog: tuple = (None, "")  # what the last one was made from, and its name
 
     def _send_catalog(self) -> None:
@@ -387,13 +388,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         was, etag = Handler._catalog
         if was == of and self._has_it(etag):
             return
+        self._catalog_of = of
         self.send_json(database.catalog(), tagged=True)
-        Handler._catalog = of, self.tag
 
     def send_json(self, data, status: int = 200, tagged: bool = False, headers: dict | None = None):
         """`tagged`: a large answer that seldom changes. Who has it already (If-None-Match) is told so, and not sent it again."""
         body = json.dumps(data, ensure_ascii=False).encode()
-        etag = self.tag = f'W/"{hashlib.sha256(body).hexdigest()[:32]}"' if tagged else ""
+        etag = f'W/"{hashlib.sha256(body).hexdigest()[:32]}"' if tagged else ""
+        if self._catalog_of:  # before it is sent: who asks again at once has it
+            Handler._catalog, self._catalog_of = (self._catalog_of, etag), None
         if self._has_it(etag):
             return
         packed = len(body) >= GZIP_FROM and self._takes_gzip()
@@ -618,6 +621,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 route()
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except OverflowError:  # a number that no row can have
+            if not self._began:
+                self._404()
         except player.NoPlace as e:
             if self._began:  # it lost its place while it listened
                 return

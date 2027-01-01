@@ -414,7 +414,8 @@ class SignInTest(test_door.Doors):
             self.assertEqual(self.me()["profile"], "main")
             self.assertEqual(Browser(self).sign_in(), "/auth/?why=trouble", "told, not left without an answer")
             was = dict(self.b.jar)
-            self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")[0], 500)
+            status, _, said = self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")
+            self.assertEqual((status, json.loads(said)), (500, {"error": "signed out, but this server could not write it down"}))
             self.assertNotIn(door.SESSION, self.b.jar)
             self.b.jar = was
             self.assertEqual(self.me(), 401, "signed out all the same")
@@ -522,6 +523,8 @@ class SignInTest(test_door.Doors):
         with mock.patch.object(door.DoorServer, "handle_error") as error, socket.create_connection(self.door, timeout=5) as s:
             s.sendall(b"GET /auth/\r\n\r\n")  # Python 3.12 waits for the empty line
             self.assertIn(b" 400 ", s.recv(100))
+            while s.recv(4096):  # to its end: who leaves before is an error of its own there
+                pass
         self.assertFalse(error.called)
         self.assertEqual(self.ask(self.door, "GET", "/auth/")[0], 200)
 
