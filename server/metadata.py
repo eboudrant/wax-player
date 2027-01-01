@@ -110,14 +110,42 @@ def _similar(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, x, y).ratio()
 
 
-def numbers(title: str) -> set[str]:
-    """Those of a series: "Office 97" and "Office 2007" are nearly the same letters, and two albums."""
-    return {n.lstrip("0") or "0" for n in re.findall(r"\d+", title or "")}
+_ROMAN = {"ii": 2, "iii": 3, "iv": 4, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "xi": 11, "xii": 12}
+_YEAR = r"(?:19|20)\d\d"
+
+
+def _in_digits(title: str) -> str:
+    """Its numbers as they are written most: "10,000", "Volume II", "'69" and "85-92" are 10000, 2, 1969, and 1985 and 1992."""
+
+    def year(two: str) -> str:
+        return two if len(two) == 4 else ("19" if int(two) >= 30 else "20") + two
+
+    t = unicodedata.normalize("NFKC", title or "").casefold()
+    t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
+    t = re.sub(r"\b(?:disc|disk|cd)\s*\d+\b", " ", t)  # which of its discs: no other album
+    t = re.sub(rf"\b({_YEAR}|\d\d)\s*[-–/]\s*({_YEAR}|\d\d)\b", lambda m: f"{year(m[1])} {year(m[2])}", t)
+    t = re.sub(r"['’](\d\d)\b", lambda m: f" {year(m[1])}", t)
+    return re.sub(r"\b[ivx]{2,4}\b", lambda m: str(_ROMAN.get(m[0], m[0])), t)
+
+
+def _numbers(title: str) -> set[int]:
+    return {int(n) for n in re.findall(r"\d{1,9}", title)}
+
+
+def same_numbers(a: str, b: str) -> bool:
+    """Of a series, the very same one: "Office 97" and "Office 2007" are nearly the same letters, and two albums. A year in brackets that only one of
+    them has is a word about the edition."""
+    a, b = _in_digits(a), _in_digits(b)
+    x, y = _numbers(a), _numbers(b)
+    if x == y:
+        return True
+    more, text = (x - y, a) if y < x else (y - x, b) if x < y else (set(), "")
+    return bool(more) and more <= {int(n) for said in re.findall(r"[(\[][^)\]]*[)\]]", text) for n in re.findall(rf"\b{_YEAR}\b", said)}
 
 
 def other_number(a: str, b: str) -> bool:
     """Each title has a number that the other one lacks. One more on one side alone can be a year that somebody added."""
-    x, y = numbers(a), numbers(b)
+    x, y = _numbers(_in_digits(a)), _numbers(_in_digits(b))
     return bool(x - y and y - x)
 
 
@@ -453,6 +481,7 @@ def start_background() -> None:
                 discogs.request_pass()  # a thread of its own: the albums MusicBrainz gave no Discogs link for
                 n = covers.run_auto_pass()  # after the info pass: it uses the MusicBrainz matches
                 if n:
+                    discogs.request_pass()  # for those where it found none
                     print(f"  covers: looked for {n} albums, {covers.auto_state()['found']} found")
             except Exception as e:  # noqa: BLE001 - keep the worker alive
                 print(f"  album info pass failed: {e}")

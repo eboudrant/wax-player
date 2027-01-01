@@ -4,18 +4,23 @@
 Prompts summary: for an album of a series, as "Office 97", the automatic search would have taken the cover of "Office 2007": nearly the same letters. And: "add Discogs" to that search.
 
 ## Design
-- A cover that nobody looks at is only taken when its title has the very same numbers.
-- A match at MusicBrainz or Discogs is left out when each title has a number that the other lacks. One more on one side alone can be a year that
-  somebody added, so that one stays good.
-- Once there is a token, Discogs is asked last: the album's own page, and its front. Its pictures are often scans, so the others go first. Nothing is
-  asked with a refused token; when Discogs does not answer, the album is tried again in the next pass.
-- What was matched or picked before stays as it is. An album where nothing was found is looked for again after 30 days, or at a re-sync.
+- A cover that nobody looks at is only taken when its title has the very same numbers, however they are written: "Volume II" is "Vol. 2", "85-92" is
+  "1985-1992". A year in brackets that only one of the two has is a word about the edition.
+- A match at MusicBrainz or Discogs is left out when each title has a number that the other lacks. One more on one side alone stays good there.
+- Discogs is asked last, once there is a token: for each album where the search at the other places found nothing, the front on its own page. Its pictures
+  are often scans. It is done in Discogs' own thread after the links, so new music never waits for it, and with no search of its own. The page's title is
+  looked at again, as an older match may be of another number.
+- So albums that had none get one without a re-sync, also when a token is set later. An album whose cover the owner took away is left alone.
+- Discogs failing three times, or refusing the token, ends the pass, and no album is given up for it.
 
 ## Changes
-- `metadata.numbers`, `metadata.other_number`; `covers._matches`, `metadata.find_release_group`, `discogs._best`; `discogs.cover_of`.
+- `metadata.same_numbers`, `metadata.other_number`; `covers._matches`, `covers.not_found`, `metadata.find_release_group`, `discogs._best`, `discogs.cover_of`,
+  `discogs.run_cover_pass`. The text in Settings > Services.
 
 ## Verification
-- Tests with an invented series at all three, and for the covers; Discogs as the last one, without a token, without a picture, out of order, and with a refused token.
+- Tests with invented albums: the numbers in sixteen pairs of titles; Discogs against a pretend one: a page from before of another number, no front, no
+  page, no token, out of order, a refused token.
+- Not tried: the real Discogs.
 
 ## Files modified
-`server/metadata.py`, `server/covers.py`, `server/discogs.py`, `docs/using.md`, `tests/test_discogs.py`, `tests/test_metadata.py`, `tests/test_covers.py`
+`server/metadata.py`, `server/covers.py`, `server/discogs.py`, `docs/using.md`, `static/index.html`, `tests/test_discogs.py`, `tests/test_metadata.py`, `tests/test_covers.py`

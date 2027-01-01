@@ -1,6 +1,6 @@
 """
-wax-player: Discogs, for the link on an album's page and as a source of covers (server/covers.py): in the picker, and last in the search
-for albums that have none
+wax-player: Discogs, for the link on an album's page and as a source of covers (server/covers.py): in the picker, and for an album where
+the other places had none
 
 The link: MusicBrainz often knows the album's Discogs page (server/metadata.py keeps it). For the other albums a
 background pass searches Discogs by artist and title, as strictly as the MusicBrainz lookup, and remembers the result
@@ -366,6 +366,41 @@ def run_pass() -> int:
     return _pass["done"]
 
 
+_had_none: set[tuple] = set()  # (album, its page) without a front: not asked for again until the server starts anew
+
+
+def run_cover_pass() -> int:
+    """A cover for each album that has a page here, and none at the other places. How many were found. Ends like `run_pass`."""
+    from server import covers, scanner
+
+    found = failures = 0
+    arriving = scanner.arriving_album_ids()
+    for album in covers.not_found():
+        at = (album["key"], *page(album["key"]))
+        if album["id"] in arriving or not at[1] or at in _had_none:
+            continue
+        if not enabled():
+            break
+        try:
+            url = cover_of(album)
+            if url and covers.choose(album["id"], url=url, source="discogs", auto=True):
+                found += 1
+                scanner.albums_changed()
+            elif not url:
+                _had_none.add(at)
+            failures = 0
+        except covers.CoverError:  # the picture could not be had: another time
+            continue
+        except KeyError:  # the album is gone
+            continue
+        except DiscogsError as e:
+            failures += 1
+            if e.status == 401 or failures >= 3:
+                print(f"  discogs: {e}")
+                break
+    return found
+
+
 def request_pass() -> None:
     _trigger.set()
 
@@ -383,6 +418,9 @@ def start_background() -> None:
                 n = run_pass()
                 if n:
                     print(f"  discogs: searched for {n} albums, {_pass['found']} found")
+                n = run_cover_pass()
+                if n:
+                    print(f"  discogs: a cover for {n} albums")
             except Exception as e:  # noqa: BLE001 - keep the worker alive
                 print(f"  discogs pass failed: {e}")
 
@@ -454,14 +492,13 @@ def covers(album: dict, query: str, limit: int) -> list[dict]:
 
 
 def cover_of(album: dict) -> str:
-    """The front of the album's own page, for the search that nobody looks at; "" when Discogs surely has none, or no token is set, or a refused one."""
-    if not enabled() or _refused:
-        return ""
+    """The front on the album's own page, for the search that nobody looks at; "" when there is none, or the page is of another one of a series."""
     kind, n = page(album["key"])
-    if not kind:
-        kind, n = find(album["title"], album["artist"], album.get("folder", ""), background=True)
-    images = _images(request(f"/{kind}s/{n}", background=True), "") if kind else []
-    return images[0]["url"] if images else ""
+    item = request(f"/{kind}s/{n}", background=True) if kind else {}
+    if not metadata.same_numbers(str(item.get("title", "")), album["title"]):
+        return ""
+    fronts = [i["uri"] for i in item.get("images") or [] if i.get("type") == "primary" and _has_image(i.get("uri", ""))]
+    return fronts[0] if fronts else ""
 
 
 def image_of(ref: str) -> str:

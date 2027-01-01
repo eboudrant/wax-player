@@ -3,7 +3,8 @@ wax-player: choose an album cover, one album at a time, on demand
 Candidates come from the album's own files (folder images, the embedded picture) and from open sources:
   - MusicBrainz / Cover Art Archive: the front of every release of the album's release group (CC0 data, free images);
   - Apple (iTunes Search API) and Deezer (public search API): no key needed;
-  - Discogs (server/discogs.py), once the owner gave a token: only in the picker, never for an automatic pick.
+  - Discogs (server/discogs.py), once the owner gave a token: in the picker, and for an album where the automatic search found nothing at
+    the others (discogs.run_cover_pass). Last, as its pictures are often scans.
 The owner can also send a picture of their own (upload): only the thumbnails made from it are kept.
 The browser never talks to those sites: thumbnails go through /api/covers/image, which only fetches from known image
 hosts. A chosen cover is stored as thumbnails like any other art (data/art/<hash>-<size>.jpg) and remembered in user.db
@@ -369,8 +370,8 @@ def auto_state() -> dict:
 
 
 def _matches(c: dict, album: dict) -> bool:
-    title, label = metadata.clean_title(album["title"]), metadata.clean_title(c.get("label", ""))
-    if metadata._similar(label, title) < 0.8 or metadata.numbers(label) != metadata.numbers(title):  # nobody looks at it: of a series, only the very one
+    title = metadata.clean_title(album["title"])
+    if metadata._similar(metadata.clean_title(c.get("label", "")), title) < 0.8 or not metadata.same_numbers(c.get("label", ""), album["title"]):
         return False
     various = album["artist"].casefold() in ("", "various artists", "various", "va")
     return various or metadata._similar(c.get("artist", ""), album["artist"]) >= 0.6
@@ -386,8 +387,7 @@ def _sure(search, album: dict, failed: list) -> str:
 
 
 def auto_candidates(album: dict, failed: list):
-    """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz, then Deezer, then Discogs once a token is set: its
-    pictures are often scans. (source, url)"""
+    """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz. (source, url)"""
     if url := _sure(_apple, album, failed):
         yield "apple", url
     info = metadata.get_info(album["key"]) or {}
@@ -395,13 +395,6 @@ def auto_candidates(album: dict, failed: list):
         yield "musicbrainz", f"https://coverartarchive.org/release-group/{info['mbid']}/front-1200"
     if url := _sure(_deezer, album, failed):
         yield "deezer", url
-    try:
-        url = discogs.cover_of(album)
-    except Exception as e:  # noqa: BLE001 - as for the others: tried again in the next pass
-        failed.append(e)
-        url = ""
-    if url:
-        yield "discogs", url
 
 
 def auto_pick(album: dict) -> str:
@@ -440,6 +433,14 @@ def albums_without_cover(retry: bool = False) -> list[dict]:
         (since,),
     )
     return [r for r in rows if r["id"] not in arriving]
+
+
+def not_found() -> list[dict]:
+    """Albums that the automatic search was through with, and found nothing: what is left for Discogs."""
+    return database.query(
+        "SELECT a.id, a.key, a.title, a.artist FROM albums a JOIN u.album_covers c ON c.album_key = a.key"
+        " WHERE a.art_hash = '' AND c.source = 'none' AND c.auto = 1 ORDER BY a.added_at DESC"
+    )
 
 
 def run_auto_pass() -> int:

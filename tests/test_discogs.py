@@ -287,31 +287,66 @@ class DiscogsTest(unittest.TestCase):
                 covers.choose(a["id"], url="discogs:../oauth", source="discogs")
         self.assertEqual(database.get_album(a["id"])["cover_source"], "discogs")
 
-    def test_the_automatic_search_asks_it_last(self):
-        a = self.album(title="Desk Lamp Office 97", artist="Various Artists", info={"status": "not_found"})
-        nothing = {"return_value": []}
-        with mock.patch.object(covers, "_apple", **nothing), mock.patch.object(covers, "_deezer", **nothing) as deezer:
+    def without_a_cover(self, title, link=0, **more):
+        """An album that the search at the other places was through with."""
+        a = self.album(title=title, **{"artist": "Various Artists", "info": {"status": "not_found"}, **more})
+        covers._store(a["key"], "", "none", auto=True)
+        if link:
+            self.c.execute("INSERT INTO u.album_discogs VALUES (?, 'master', ?, ?)", (a["key"], link, time.time()))
+            self.c.commit()
+        return a
 
-            def search():
-                failed = []
-                return list(covers.auto_candidates(a, failed)), len(failed)
+    def cover_pass(self):
+        def fetch(url):
+            return "image/jpeg", url.encode()
 
-            self.assertEqual(search(), ([], 0))
-            self.assertEqual(self.d["asked"], [], "nothing without a token")
-            self.connect()
-            self.d["search"] = lambda q: [{"id": n, "title": f"Various - Desk Lamp Office {y}"} for n, y in ((1, "2007"), (2, "97"), (3, "98"))]
-            self.d["pages"] = {f"/masters/{n}": {"images": [{"type": "primary", "uri": f"{IMG}/{n}.jpeg"}]} for n in (1, 2, 3)}
-            self.assertEqual(search(), ([("discogs", f"{IMG}/2.jpeg")], 0))
-            deezer.return_value = [{"label": "Desk Lamp Office 97", "artist": "Various Artists", "url": "https://x.dzcdn.net/1.jpg"}]
-            self.assertEqual([source for source, _ in search()[0]], ["deezer", "discogs"])
-            deezer.return_value = []
-            self.d["pages"] = {}
-            self.assertEqual(search(), ([], 0), "a page without a picture")
-            self.d["status"] = 500
-            self.assertEqual(search(), ([], 1), "looked for again in the next pass")
-            self.d["status"] = 401
-            self.assertEqual(search(), ([], 1))
-            self.assertEqual(search(), ([], 0), "a refused token is not asked with for each album")
+        discogs._had_none.clear()
+        self.d["asked"].clear()
+        with mock.patch.object(covers, "fetch_image", fetch), mock.patch.object(covers, "thumbnails_of", lambda data, *a: data.decode().rpartition("/")[2]):
+            return discogs.run_cover_pass()
+
+    def art(self, album):
+        return database.query("SELECT art_hash FROM albums WHERE id = ?", (album["id"],))[0]["art_hash"]
+
+    def page(self, title, *kinds):
+        return {"title": title, "images": [{"type": kind, "uri": f"{IMG}/{title}-{kind}.jpeg"} for kind in kinds]}
+
+    def test_a_cover_where_the_others_had_none(self):
+        a = self.without_a_cover("Desk Lamp Office 97", 7)
+        another_one = self.without_a_cover("Desk Lamp Office 98", 8)  # its page was found before the number counted
+        no_front = self.without_a_cover("Night Bus", 9)
+        no_page = self.without_a_cover("Nowhere")
+        not_yet = self.album("Not looked for yet", info={"status": "not_found"})
+        mine = self.without_a_cover("Mine", 7)
+        covers._store(mine["key"], "", "files")  # the owner wants none
+        self.d["pages"] = {
+            "/masters/7": self.page("Desk Lamp Office 97", "secondary", "primary"),
+            "/masters/8": self.page("Desk Lamp Office 2007", "primary"),
+            "/masters/9": self.page("Night Bus", "secondary"),
+        }
+        self.assertEqual(self.cover_pass(), 0)
+        self.assertEqual(self.d["asked"], [], "nothing without a token")
+        self.connect()
+        self.assertEqual(self.cover_pass(), 1)
+        self.assertEqual(self.art(a), "Desk Lamp Office 97-primary.jpeg")
+        self.assertEqual(database.get_album(a["id"])["cover_source"], "discogs")
+        self.assertEqual([self.art(x) for x in (another_one, no_front, no_page, not_yet, mine)], [""] * 5)
+        self.assertEqual(len(self.d["asked"]), 3, "one request for each page, and no search")
+        self.d["asked"].clear()
+        self.assertEqual(discogs.run_cover_pass(), 0)
+        self.assertEqual(self.d["asked"], [], "not at every scan")
+
+    def test_the_cover_pass_ends_when_discogs_fails(self):
+        for n in range(6):
+            self.without_a_cover(f"Album of Ada {n}", 10 + n)
+        self.connect()
+        for status, asked in ((500, 3), (401, 1)):
+            self.d["status"] = status
+            self.cover_pass()
+            self.assertEqual(len(self.d["asked"]), asked)
+        self.d["status"] = None
+        self.d["pages"] = {f"/masters/{10 + n}": self.page(f"Album of Ada {n}", "primary") for n in range(6)}
+        self.assertEqual(self.cover_pass(), 6, "none was given up")
 
     def test_covers_by_words_or_without_a_link(self):
         a = self.album(title="Rare", info={"status": "not_found"})

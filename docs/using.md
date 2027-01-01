@@ -40,7 +40,7 @@ It does not search for podcasts, download episodes or tell you about new ones: a
 ## Discogs
 
 With a [personal access token](https://www.discogs.com/settings/developers) of your Discogs account, pasted in Settings >
-Services, Wax Player finds more Discogs links and offers Discogs covers in **Change cover**. An album without a cover is looked for there too, after Apple, MusicBrainz and Deezer. The token is never in a backup.
+Services, Wax Player finds more Discogs links and offers Discogs covers in **Change cover**. It also looks there for an album's cover when Apple, MusicBrainz and Deezer have none. The token is never in a backup.
 Discogs' images are for personal use: see its [API terms](https://support.discogs.com/hc/en-us/articles/360009334593).
 
 ## Fixing duplicate copies
