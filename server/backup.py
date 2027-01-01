@@ -37,13 +37,17 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from server import config, database, episodewave, gdrive, renderers, streamed, versions
+from server import config, database, episodewave, gdrive, profiles, renderers, streamed, versions
 
 PREFIX = "wax-player-backup-"
 SAFETY_PREFIX = "wax-player-before-restore-"
 UPDATE_PREFIX = "wax-player-before-update-"
 NAME = re.compile(r"^wax-player-(?:backup|before-restore|before-update)-\d{8}-\d{6}\.zip$")
 KEEP_CHOICES = (5, 10, 30, 90)
+# The oldest version that understands the data as this one keeps it: an older one refuses the backup, a later one takes it, also when this version is
+# newer than it is, for who goes back. Raise it to the version that is being made when data is kept in another way, or means something else
+# (tests/test_backup.py has the shape of the data, and asks).
+READS_FROM = "27.4.0"
 RESTORE_WORD = "RESTORE"
 DEFAULTS = {"local_on": True, "dir": "", "keep": 30, "time": "03:30", "include_library": False, "drive_on": False, "drive_keep": 30}
 DRIVE_CACHE_S = 60  # the Drive's list, read again after a minute or a change
@@ -243,7 +247,7 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
             for p in _chosen_cover_files(w / "user.db"):
                 z.write(p, f"covers/{p.name}")
                 files.append(f"covers/{p.name}")
-            manifest = {"app": "wax-player", "version": config.VERSION, "created": time.time(), "files": files}
+            manifest = {"app": "wax-player", "version": config.VERSION, "reads_from": READS_FROM, "created": time.time(), "files": files}
             now = time.localtime()
             about = zipfile.ZipInfo("manifest.json", now[:6] if 1980 <= now.tm_year <= 2107 else (1980, 1, 1, 0, 0, 0))
             about.external_attr = 0o600 << 16
@@ -386,6 +390,13 @@ def local_file(name: str) -> Path:
 # ── restoring ─────────────────────────────────────────────
 
 
+def _understood(oldest, version: str) -> bool:
+    """A backup of a newer `version`: does this one understand its data? Only the one that made it can know that, and says it ("reads_from").
+    Anything but a version that is not later than either of the two: no."""
+    whole = isinstance(oldest, str) and re.fullmatch(r"\d{1,3}(\.\d{1,3}){2}", oldest)
+    return bool(whole) and not _newer(oldest, config.VERSION) and not _newer(oldest, version)
+
+
 def _check(zip_path: Path, into: Path) -> dict:
     """Unpack a backup into `into` and check it: a wax-player manifest, a user.db that SQLite finds intact."""
     try:
@@ -403,11 +414,13 @@ def _check(zip_path: Path, into: Path) -> dict:
     if not isinstance(manifest, dict) or manifest.get("app") != "wax-player":
         raise BackupError("not a Wax Player backup", 409)
     version = str(manifest.get("version") or "")
-    if _newer(version, config.VERSION):  # its data may be kept in ways this version does not know
+    if _newer(version, config.VERSION) and not _understood(manifest.get("reads_from"), version):
         raise BackupError(f"this backup was made by {versions.name(version)}, newer than this Wax Player: update first", 409)
     c = sqlite3.connect(str(into / "user.db"))
     try:
         ok = c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        if ok and c.execute("PRAGMA user_version").fetchone()[0] > profiles.VERSION:  # whatever its manifest says
+            raise BackupError("this backup keeps its data in a way that this Wax Player does not know: update first", 409)
     except sqlite3.DatabaseError:
         ok = False
     finally:
