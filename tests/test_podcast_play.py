@@ -697,9 +697,6 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.assertEqual(self.pl.state()["position"], 293)
         self.dev.uri = self.pl._item(0)[0]
         self.assertEqual(self.poll("PAUSED_PLAYBACK", 0)["position"], 0, "Play alone goes on from there")
-        self.pl.standby = True
-        self.assertEqual(self.pl.state()["position"], 293, "it sleeps: Play wakes it, and gives it the episode anew")
-        self.pl.standby = False
         for transport, ours in (("STOPPED", True), ("NO_MEDIA_PRESENT", False), ("STOPPED", False)):
             self.dev.uri = self.pl._item(0)[0] if ours else ""
             self.assertEqual(self.poll(transport, 0)["position"], 293, transport)
@@ -714,6 +711,17 @@ class EpisodeTest(test_podcastrelay.Publisher):
         self.poll("PLAYING", 1)
         self.until(lambda: self.sought)
         self.assertEqual(self.sought, [player.hms(1195)], "Play goes where it is now, not where it was at the start")
+
+    def test_its_place_is_shown_while_the_device_sleeps(self):
+        """It has forgotten our episode, and still says that it is paused in it, some with a position: Play wakes it, and goes to the place."""
+        real = player.streammagic.zone
+        for says in (0, 310):
+            self.started()
+            self.dev.uri = self.pl._item(0)[0]
+            with mock.patch.object(player.streammagic, "zone", lambda dev: {**real(dev), "standby": True}):
+                self.assertEqual(self.poll("PAUSED_PLAYBACK", says)["position"], 293)
+            self.assertTrue(self.pl.standby)
+            self.assertEqual(self.poll("PAUSED_PLAYBACK", says)["position"], 293, "just awake")
 
     def test_the_device_knows_better_than_what_is_shown(self):
         for transport in ("PLAYING", "PAUSED_PLAYBACK"):

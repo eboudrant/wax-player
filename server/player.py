@@ -2470,7 +2470,7 @@ class Player:
                 vol = volume_db = None  # changed while we asked: the next reading tells
             qpos = self._queue_pos(pos.get("TrackURI", ""))
             ours = qpos is not None and qpos < len(self.queue) and self._is_our_host(pos.get("TrackURI", ""))
-            if ours and (self.position > 0 or self.transport == "PLAYING"):
+            if ours and (self.transport == "PLAYING" or (self.position > 0 and not self._slept)):  # what one says that slept is not where it is
                 self._unheard = None
             held = self._held_position(self.position, self.transport == "PLAYING", qpos if ours else _theirs(elsewhere) if elsewhere else None)
             if held is not None:
