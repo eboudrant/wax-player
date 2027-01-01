@@ -386,7 +386,8 @@ def _sure(search, album: dict, failed: list) -> str:
 
 
 def auto_candidates(album: dict, failed: list):
-    """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz, then Deezer. (source, url)"""
+    """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz, then Deezer, then Discogs once a token is set: its
+    pictures are often scans. (source, url)"""
     if url := _sure(_apple, album, failed):
         yield "apple", url
     info = metadata.get_info(album["key"]) or {}
@@ -394,6 +395,13 @@ def auto_candidates(album: dict, failed: list):
         yield "musicbrainz", f"https://coverartarchive.org/release-group/{info['mbid']}/front-1200"
     if url := _sure(_deezer, album, failed):
         yield "deezer", url
+    try:
+        url = discogs.cover_of(album)
+    except Exception as e:  # noqa: BLE001 - as for the others: tried again in the next pass
+        failed.append(e)
+        url = ""
+    if url:
+        yield "discogs", url
 
 
 def auto_pick(album: dict) -> str:

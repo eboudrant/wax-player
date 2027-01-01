@@ -287,6 +287,32 @@ class DiscogsTest(unittest.TestCase):
                 covers.choose(a["id"], url="discogs:../oauth", source="discogs")
         self.assertEqual(database.get_album(a["id"])["cover_source"], "discogs")
 
+    def test_the_automatic_search_asks_it_last(self):
+        a = self.album(title="Desk Lamp Office 97", artist="Various Artists", info={"status": "not_found"})
+        nothing = {"return_value": []}
+        with mock.patch.object(covers, "_apple", **nothing), mock.patch.object(covers, "_deezer", **nothing) as deezer:
+
+            def search():
+                failed = []
+                return list(covers.auto_candidates(a, failed)), len(failed)
+
+            self.assertEqual(search(), ([], 0))
+            self.assertEqual(self.d["asked"], [], "nothing without a token")
+            self.connect()
+            self.d["search"] = lambda q: [{"id": n, "title": f"Various - Desk Lamp Office {y}"} for n, y in ((1, "2007"), (2, "97"), (3, "98"))]
+            self.d["pages"] = {f"/masters/{n}": {"images": [{"type": "primary", "uri": f"{IMG}/{n}.jpeg"}]} for n in (1, 2, 3)}
+            self.assertEqual(search(), ([("discogs", f"{IMG}/2.jpeg")], 0))
+            deezer.return_value = [{"label": "Desk Lamp Office 97", "artist": "Various Artists", "url": "https://x.dzcdn.net/1.jpg"}]
+            self.assertEqual([source for source, _ in search()[0]], ["deezer", "discogs"])
+            deezer.return_value = []
+            self.d["pages"] = {}
+            self.assertEqual(search(), ([], 0), "a page without a picture")
+            self.d["status"] = 500
+            self.assertEqual(search(), ([], 1), "looked for again in the next pass")
+            self.d["status"] = 401
+            self.assertEqual(search(), ([], 1))
+            self.assertEqual(search(), ([], 0), "a refused token is not asked with for each album")
+
     def test_covers_by_words_or_without_a_link(self):
         a = self.album(title="Rare", info={"status": "not_found"})
         self.connect()

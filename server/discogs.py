@@ -1,5 +1,6 @@
 """
-wax-player: Discogs, for the link on an album's page and as a source of covers (server/covers.py)
+wax-player: Discogs, for the link on an album's page and as a source of covers (server/covers.py): in the picker, and last in the search
+for albums that have none
 
 The link: MusicBrainz often knows the album's Discogs page (server/metadata.py keeps it). For the other albums a
 background pass searches Discogs by artist and title, as strictly as the MusicBrainz lookup, and remembers the result
@@ -450,6 +451,17 @@ def covers(album: dict, query: str, limit: int) -> list[dict]:
                 }
             )
     return out[:limit]
+
+
+def cover_of(album: dict) -> str:
+    """The front of the album's own page, for the search that nobody looks at; "" when Discogs surely has none, or no token is set, or a refused one."""
+    if not enabled() or _refused:
+        return ""
+    kind, n = page(album["key"])
+    if not kind:
+        kind, n = find(album["title"], album["artist"], album.get("folder", ""), background=True)
+    images = _images(request(f"/{kind}s/{n}", background=True), "") if kind else []
+    return images[0]["url"] if images else ""
 
 
 def image_of(ref: str) -> str:
