@@ -187,6 +187,15 @@ class SonosTest(unittest.TestCase):
         player.choose(PAGE, self.on("D"), "uuid:RINCON_A1400")
         self.assertEqual(self.on("A").zone_udn(), "uuid:RINCON_A1400")
 
+    def test_two_looks_that_find_the_new_leader_at_once_lose_nothing(self):
+        """The second has found it too, and the queue is there already."""
+        self.house()
+        pl = self.play_on("A")
+        uri, heir = self.speaker("A").uri, renderers.get("uuid:RINCON_B1400")
+        self.assertTrue(player._music_moved(pl, heir, uri))
+        self.assertFalse(player._music_moved(pl, heir, uri))
+        self.assertEqual((len(pl.queue), len(player.zone(heir.udn).queue)), (0, 3))
+
     def test_the_old_leader_can_stay_as_a_follower(self):
         self.house()
         pl = self.play_on("A")

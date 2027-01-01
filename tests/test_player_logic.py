@@ -879,7 +879,7 @@ class PlayerLogicTest(unittest.TestCase):
             self.dev.transport = self.pl.transport = "PLAYING"
             with mock.patch.object(self.pl, "_seek_to") as seek:
                 goes_on()
-            seek.assert_called_once_with(160, by_itself=True)
+            seek.assert_called_once_with(160, by_itself=True, only=mock.ANY)
             self.pl.seek(10)  # a tap on the bar meanwhile: that is the last word
             with mock.patch.object(self.pl, "_seek_to") as seek:
                 goes_on()
@@ -1418,6 +1418,71 @@ class PlayerLogicTest(unittest.TestCase):
         ):
             pl._loop()
         self.assertEqual(step.call_count, 2)
+
+    def then(self, name, act):
+        """`name` of the player does what it does, and in that very moment `act` comes, as from another request. Once."""
+        real, done = getattr(self.pl, name), []
+
+        def both(*args, **more):
+            out = real(*args, **more)
+            if not done:
+                done.append(1)
+                act()
+            return out
+
+        return mock.patch.object(self.pl, name, both)
+
+    def test_another_track_is_chosen_just_before_the_last_one_goes_on_at_its_place(self):
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+            goes_on, real = thread.call_args.kwargs["target"], self.pl._seek_to
+            self.dev.transport = self.pl.transport = "PLAYING"
+
+            def seek(*args, **more):
+                self.pl.play_tracks([2], 0)
+                real(*args, **more)
+
+            with mock.patch.object(self.pl, "_seek_to", seek):
+                goes_on()
+        self.assertNotIn("Seek", self.dev.calls, "it begins at its start")
+        self.assertIn("/media/2.", self.dev.uri)
+
+    def test_music_chosen_in_the_moment_of_a_stop_plays(self):
+        self.poll("PLAYING", 20)
+        with self.then("_hold", lambda: self.pl.play_tracks([2], 0)):
+            self.pl.stop()
+        self.assertNotIn("Stop", self.dev.calls)
+        self.assertEqual((self.dev.transport, self.pl.user_stopped), ("PLAYING", False))
+
+    def test_music_chosen_in_the_moment_in_which_it_goes_to_sleep_plays(self):
+        for name in ("_new_command", "_poll"):
+            with self.subTest(name), mock.patch.object(streammagic, "supported", return_value=True), mock.patch.object(streammagic, "set_power") as power:
+                self.pl.play_tracks([1], 0)
+                self.poll("PLAYING", 20)
+                self.pl.sleep.set(30)
+                with self.then(name, lambda: self.pl.play_tracks([2], 0)):
+                    self.pl.go_to_sleep()
+                power.assert_not_called()
+                self.assertEqual((self.dev.transport, self.pl.standby, self.pl.sleep.armed), ("PLAYING", False, False))
+
+    def test_a_look_that_began_earlier_and_ends_later_says_nothing(self):
+        """The device goes on to its next track between the two."""
+        self.poll("PLAYING", 199)
+        real, first = self.dev.call, self.dev.uri
+        self.dev.dur = 200
+
+        def call(service, action, **args):
+            if action == "GetVolume" and self.dev.uri == first:
+                e = self.pl.queue[1]
+                self.dev.uri, self.dev.rel = first.split("/media/")[0] + f"/media/{e.track}.flac?e={e.entry}", 1
+                self.pl._poll()
+                self.assertEqual(self.pl.index, 1)
+            return real(service, action, **args)
+
+        self.dev.call = call
+        self.pl._poll()
+        self.assertEqual((self.pl.index, self.pl.position), (1, 1.0))
 
     def test_what_is_turned_off_or_taken_while_it_is_looked_at(self):
         pl = self.pl

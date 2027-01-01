@@ -96,6 +96,19 @@ class ZonesTest(Zones):
         self.assertEqual(mac.state()["queue_length"], 0)
         self.assertEqual(player.default_udn(PHONE), self.evo.udn, "a new page starts on the last network device")
 
+    def test_a_tap_put_right_at_once_takes_the_music_along(self):
+        """The page still names the device it was on: its queue has gone to the one of the first tap."""
+        room = self._room("uuid:room", "Kitchen")
+        mac = player.zone(browser.udn_of(MAC))
+        player.choose(MAC, mac, browser.udn_of(MAC))
+        mac.play_tracks([1, 2, 3], 1)
+        self.mac.sync("tab", {"cmd": self.mac.cmd, "uri": self.mac.uri, "state": "PLAYING", "position": 42, "duration": 200})
+        mac._poll()
+        player.choose(MAC, mac, self.evo.udn)
+        s = player.choose(MAC, mac, room.udn)
+        self.assertEqual((s["zone"], s["track"]["title"], s["queue_length"]), (room.udn, "Song 2", 3))
+        self.assertEqual((room.transport, self.evo.transport), ("PLAYING", "STOPPED"))
+
     def test_a_device_that_plays_keeps_its_music(self):
         evo = player.zone(self.evo.udn)
         player.choose(PHONE, evo, self.evo.udn)

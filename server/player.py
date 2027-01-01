@@ -14,6 +14,7 @@ import collections
 import concurrent.futures
 import contextlib
 import hashlib
+import itertools
 import json
 import math
 import random
@@ -336,6 +337,7 @@ class Player:
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.times = PauseTimes()
+        self._looks, self._last_look = itertools.count(1), 0  # several ask the device at once: its own thread, and who pressed a button
         self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
         self._waiting: set[int] = set()  # those that wait for the device to wake up, before their music starts
         self._starts = 0  # the last one of them that starts music, if it can
@@ -699,7 +701,8 @@ class Player:
         self.repeat, self.shuffle, self._original = moved.get("repeat", "off"), moved.get("shuffle", False), moved.get("original")
         self.ended = moved.get("ended", False)
         self._ran_out, self._silenced = moved.get("ran_out", 0.0), moved.get("quiet", 0.0)
-        self.turns, self._left, self._modes, self.turns_of = moved.get("turns", (None, set(), ("off", False), None))
+        turns_, left, modes, self.turns_of = moved.get("turns", (None, set(), ("off", False), None))  # whose they are first: a jam looks without the lock
+        self.turns, self._left, self._modes = turns_, left, modes
         if staying:
             self._in_turn()
         if moved.get("sleep"):
@@ -2049,14 +2052,12 @@ class Player:
         self.version += 1  # saved with the queue
 
     def stop(self) -> dict:
-        if not self._hold():
-            return self.state()
+        number = self._hold()
         with self.lock:
-            if self._unasked():
+            if number != self._commands or self._unasked():  # something else was asked for since: that is the last word
                 return self.state()
             self._halt()
-        self._tell(self._dev(), "Stop")
-        with self.lock:
+            self._tell(self._dev(), "Stop")
             self._halt()  # from now on: the device may have taken long
         return self._refresh()
 
@@ -2164,7 +2165,7 @@ class Player:
                 self._goes_on = None  # also when it never played: from now on a jump is a seek again
                 if self._started == started and self.transport == "PLAYING":
                     with contextlib.suppress(UpnpError):
-                        self._seek_to(mine[1], by_itself=True)
+                        self._seek_to(mine[1], by_itself=True, only=started)
                         self._refresh()
 
         threading.Thread(target=run, name="resume-seek", daemon=True).start()
@@ -2216,12 +2217,12 @@ class Player:
                 length = (track and track["duration"]) or 0
             return Place(max(0.0, min(at, length) if length else at), length or 0, self.transport == "PAUSED_PLAYBACK", entry, elsewhere, goes_on)
 
-    def _seek_to(self, position: float, entry: Entry | None = None, by_itself: bool = False) -> None:
-        """`entry`: only while that one is on. `by_itself`: nobody asked for this place just now."""
+    def _seek_to(self, position: float, entry: Entry | None = None, by_itself: bool = False, only: int | None = None) -> None:
+        """`entry`, `only`: only while that one is on, or no other track was started since. `by_itself`: nobody asked for this place just now."""
         dev = self._dev()
         with self.lock:
             index, started, told = self.index, self._started, self._told  # another track may begin while the device answers
-            if entry and not (0 <= index < len(self.queue) and self.queue[index] is entry):
+            if entry and not (0 <= index < len(self.queue) and self.queue[index] is entry) or only not in (None, started):
                 return
             if self._asking:
                 self._asking.at = self.position = float(position)
@@ -2356,28 +2357,38 @@ class Player:
     def go_to_sleep(self) -> dict:
         """Our music pauses, its place kept, and the device goes to its standby if it has one."""
         self._hold()  # nor one that waits for the device to wake up
-        self._new_command(quiet=True)  # a Play that is still being tried again does not start the music after it
+        number = self._new_command(quiet=True)  # a Play that is still being tried again does not start the music after it
         dev = self._dev()
         with self.lock:
+            if number != self._commands:
+                return self._wanted_awake()
             self._unasked()
             ours = 0 <= self.index < len(self.queue) and not self.external
             playing = self._playing_ours()
+            if playing:
+                self._tell(dev, "Pause")
         if playing:
-            self._tell(dev, "Pause")
             self._poll()  # the exact place
         has_standby = streammagic.supported(dev)
         with self.lock:
+            if number != self._commands:
+                return self._wanted_awake()
             if ours and has_standby:
                 if not self._slept:
                     stopped = self.transport in ("STOPPED", "NO_MEDIA_PRESENT")  # then the history says where, if part way
                     self._slept = (self.queue[self.index].entry, 0.0 if stopped else self.goes_on_from())
                 self._close_listen("stopped")  # the history has the place too
-        if has_standby:
-            streammagic.set_power(dev, False)
-        with self.lock:
+            if has_standby:
+                streammagic.set_power(dev, False)
             self.sleep.cancel()
             self.version += 1
         return self._refresh()
+
+    def _wanted_awake(self) -> dict:
+        """(lock held) Somebody plays something in the moment in which it was to go to sleep: it stays awake, and the timer is over."""
+        self.sleep.cancel()
+        self.version += 1
+        return self.state()
 
     def wake(self) -> bool:
         """A device in standby wakes up before music starts. No lock held: it takes a few seconds. True when it was asleep."""
@@ -2438,6 +2449,7 @@ class Player:
         if sonos.is_sonos(dev) and self._follows_a_group(dev):
             return
         capabilities.look(dev)  # once per device
+        look = next(self._looks)
         started, told, volume_told = self._started, self._told, self._volume_told
         began = time.time()
         info = dev.call(AVT, "GetTransportInfo", InstanceID=0)
@@ -2476,6 +2488,9 @@ class Player:
         with self.lock:
             if started != self._started or told != self._told:
                 return  # a track was started, or the device told to do something, while we asked: this answer describes what was before
+            if look < self._last_look:
+                return  # another look that began later has answered already
+            self._last_look = look
             if self._asking:  # it has nothing of ours yet, and says how it was left
                 if standby and self._unasked():
                     self.standby = True  # sent to sleep meanwhile, by its remote or its app
@@ -2713,10 +2728,7 @@ class Player:
                 there = heir.call(AVT, "GetPositionInfo", InstanceID=0).get("TrackURI", "")
             except UpnpError:
                 continue
-            with self.lock:
-                pos = self._queue_pos(there) if playing and self._is_our_host(there) else None
-            if pos is not None:
-                _music_moved(self, heir, pos)
+            if playing and self._is_our_host(there) and _music_moved(self, heir, there):
                 return True
         return False
 
@@ -3487,8 +3499,33 @@ def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
     return zone(wanted if ok else default_udn(client))
 
 
+_choosing = threading.Lock()
+_chosen: collections.OrderedDict[str, tuple[str, str, float]] = collections.OrderedDict()  # page -> what it chose last: from which device, to which, when
+CHOSEN_LATELY = 15.0  # seconds: a tap put right at once still names the device the page was on
+
+
 def choose(client: str, current: Player, udn: str) -> dict:
-    """A page chooses the device to play on (see the modes above); returns that device's state."""
+    """A page chooses the device to play on (see the modes above); returns that device's state. One choice after the other: two taps in a row would
+    each move the queue from the same device, and the second would find none there."""
+    got = _choosing.acquire(timeout=20)  # a silent device does not hold the others for longer
+    try:
+        was, to, at = _chosen.get(client, ("", "", 0.0))
+        if client and was == current.zone_udn() and time.monotonic() - at < CHOSEN_LATELY and to in _zones and not current.queue:
+            current = zone(to)  # the music went there a moment ago
+        here = current.zone_udn()
+        state = _choose(client, current, udn)
+        if client and (target := renderers.plays_for(udn)) != here:
+            _chosen[client] = here, target, time.monotonic()
+            _chosen.move_to_end(client)
+            while len(_chosen) > 50:
+                _chosen.popitem(last=False)
+        return state
+    finally:
+        if got:
+            _choosing.release()
+
+
+def _choose(client: str, current: Player, udn: str) -> dict:
     udn = renderers.plays_for(udn)
     dev = renderers.get(udn)
     if not dev or browser.is_outside(udn):
@@ -3567,10 +3604,13 @@ def transfer(src: Player, dst: Player, everything: bool) -> bool:
     return True
 
 
-def _music_moved(src: Player, heir: Device, pos: int) -> None:
-    """The music of a Sonos group goes on with another of its speakers, by itself: the queue follows, nothing is played again."""
+def _music_moved(src: Player, heir: Device, uri: str) -> bool:
+    """The music of a Sonos group goes on with another of its speakers, by itself: the queue follows, nothing is played again. False: what plays
+    there is not in this queue, or not any more: another look at the same moment has moved it."""
     dst = zone(heir.udn)
     with src.lock:
+        if (pos := src._queue_pos(uri)) is None:
+            return False
         duration, position = src.duration, src.last_playing_position
         moved = src._hand_over(stop=False)
     with dst.lock:
@@ -3581,6 +3621,7 @@ def _music_moved(src: Player, heir: Device, pos: int) -> None:
     if renderers.load_settings().get("renderer_udn") == src.zone_udn():
         renderers.save_settings(renderer_udn=heir.udn, renderer_location=heir.location)
     dst._wake.set()
+    return True
 
 
 def _played_by_hand(pl: Player, uri: str, position: float) -> bool:
