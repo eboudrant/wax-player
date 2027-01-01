@@ -86,6 +86,7 @@ class UpnpTest(unittest.TestCase):
 
             def do_GET(self):
                 asked.append(self.path)
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))  # closed with something unread, the answer may be lost on its way
                 self.wfile.write(says[self.path])
 
             do_POST = do_GET

@@ -378,6 +378,13 @@ class TrashTest(unittest.TestCase):
             trash.plan(dup, keep)
         self.assertEqual(e.exception.status, 409)
 
+    def test_an_album_without_a_title_is_not_removed_with_nothing_typed(self):
+        for title in ("", "  "):
+            for typed in ("", " ", None):
+                with self.subTest(title=title, typed=typed), self.assertRaisesRegex(trash.RemoveError, "does not match"):
+                    trash._check(self.lan, typed, title)
+        trash._check(self.lan, "blue", "Blue")
+
     def test_the_typed_title_must_match(self):
         keep, _, dup, _ = self.pair()
         with self.assertRaises(trash.RemoveError):
