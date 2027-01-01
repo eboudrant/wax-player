@@ -1,0 +1,124 @@
+"""That the library changed, told with what plays (server/news.py)."""
+
+import http.client
+import json
+import unittest
+from unittest import mock
+
+import test_events
+
+from server import database, hello, news, player, scanner
+
+
+class News(unittest.TestCase):
+    def setUp(self):
+        self.clock = 1000.0
+        for p in (
+            mock.patch.multiple(news, _told={}, _told_at=0.0),
+            mock.patch.object(news.time, "monotonic", lambda: self.clock),
+            mock.patch.object(scanner, "_state", {**scanner._state, "running": False}),
+            mock.patch.object(scanner, "arriving_folders", lambda: self.arriving),
+            mock.patch.object(database, "query", side_effect=AssertionError("a table was read")),
+            mock.patch.object(database, "counts", side_effect=AssertionError("a table was read")),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.arriving = set()
+
+    def turn(self):
+        return news.now()["library_turn"]
+
+    def test_one_change_is_told_at_once_and_many_now_and_then(self):
+        was = self.turn()
+        self.assertEqual(self.turn(), was)
+        self.clock += 60
+        scanner.albums_changed()
+        first = self.turn()
+        self.assertNotEqual(first, was)
+        said = set()
+        for _ in range(40):  # four a second, for ten seconds
+            self.clock += 0.25
+            scanner.albums_changed()
+            said.add(self.turn())
+        self.assertEqual(len(said - {first}), 2)
+        last = self.turn()
+        scanner.albums_changed()
+        self.assertEqual(self.turn(), last)
+        self.clock += news.GAP
+        self.assertNotEqual(self.turn(), last, "the last one is never left out")
+
+    def test_music_that_arrives(self):
+        was = self.turn()
+        self.clock += 60
+        self.arriving = {"New/\udce9"}
+        here = self.turn()
+        self.assertNotEqual(here, was)
+        self.clock += 60
+        self.arriving = set()
+        self.assertEqual(self.turn(), was)
+
+    def test_a_scan_tells_how_far_it_is(self):
+        self.assertIsNone(news.now()["scan"])
+        scanner._set(running=True, phase="reading tags", total=900, done=0)
+        self.assertEqual(news.now()["scan"], {"phase": "reading tags", "done": 0, "total": 900}, "its beginning at once")
+        for n in range(1, 400):
+            self.clock += 0.01
+            scanner._set(done=n)
+            self.assertEqual(news.now()["scan"]["done"], 0)
+        self.clock += 2
+        scanner._set(done=500)
+        self.assertEqual(news.now()["scan"]["done"], 500)
+        was = self.turn()
+        scanner.albums_changed()
+        scanner._set(running=False)
+        self.assertIsNone(news.now()["scan"], "its end too")
+        self.assertNotEqual(self.turn(), was)
+
+    def test_a_server_that_started_anew_says_another_number(self):
+        was = self.turn()
+        with mock.patch.multiple(news, _told={}, _start=news._start + 9):
+            self.assertNotEqual(self.turn(), was)
+
+
+class Route(test_events.RouteTest):
+    """Its own tests run in test_events.py."""
+
+    test_the_state_then_each_change_until_the_app_hangs_up = None
+    test_one_too_many_is_refused = None
+
+
+class Sent(Route):
+    """Over the open connection, whatever plays."""
+
+    def test_a_change_of_the_library_and_nothing_else(self):
+        with mock.patch.object(news, "GAP", 0.0):
+            c, r = self.listen()
+            self.addCleanup(c.close)
+            before = self.event(r)
+            scanner.albums_changed()
+            after = self.event(r)
+        self.assertNotEqual(after.pop("library_turn"), before.pop("library_turn"))
+        self.assertEqual(after, before)
+        self.assertIn("library_news", hello.CAN)
+
+
+class NoDevice(Route):
+    """Nothing is chosen that could play."""
+
+    def test_it_comes_all_the_same(self):
+        self.zone.glance.side_effect = player.Player(poll=False, udn="").state
+        self.zone.other = None
+        c, r = self.listen()
+        self.addCleanup(c.close)
+        open_line = self.event(r)
+        c = http.client.HTTPConnection(*self.httpd.server_address, timeout=5)
+        self.addCleanup(c.close)
+        c.request("GET", "/api/player")
+        for said in (open_line, json.loads(c.getresponse().read())):
+            self.assertIsNone(said["renderer"])
+            self.assertGreater(said["library_turn"], 0)
+            self.assertIsNone(said["scan"])
+
+
+if __name__ == "__main__":
+    unittest.main()

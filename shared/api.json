@@ -176,6 +176,7 @@
     "PlayingDevice": { "udn": "string", "name": "string", "playing": "boolean", "ours": "boolean" },
     "LikeSaid": { "n": "number", "kind": "string", "id": "number", "liked": "boolean" },
     "Player": {
+      "library_turn": "number", "scan": "ScanPart?",
       "zone": "string", "renderer": "Renderer?", "playing": "boolean", "external": "boolean", "now": "Source?", "track": "PlayingTrack?",
       "position": "number", "index": "number", "queue_length": "number", "has_next": "boolean", "has_previous": "boolean",
       "connected": "boolean", "standby": "boolean", "queue_version": "number", "repeat": "string", "shuffle": "boolean", "incognito": "boolean", "profile": "string", "by": "string", "likes": ["LikeSaid"],
@@ -183,6 +184,7 @@
       "can_sleep": "boolean", "sleep": "SleepTimer?",
       "clock": "PreciseTime?", "server_time": "number", "meters": "MeterSettings"
     },
+    "ScanPart": { "phase": "string", "done": "number", "total": "number" },
     "PreciseTime": { "position": "number", "at": "number" },
     "MeterSettings": { "delay_ms": "number", "power_w": "number", "sensitivity": "number" },
     "SleepTimer": { "after": "string", "left": "number?" },

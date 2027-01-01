@@ -1,4 +1,6 @@
 {
+ "library_turn": 1,
+ "scan": null,
  "zone": "uuid:fake-1",
  "renderer": {
   "udn": "uuid:fake-1",

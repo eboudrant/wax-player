@@ -38,6 +38,10 @@ the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/play
 **A client that plays is a device for itself only.** Nobody else is shown it, can choose it or plays on it, also with one queue for every device; who plays on it has a
 queue of their own there. A client goes by the `zone` of the answers, as before: `cases/own-device.json`.
 
+**The library changed** (`"library_news"` in `can`): `library_turn` in `/api/player` and `/api/events` is another number when the albums changed, when music began or ended to arrive, and
+after a start of the server: read the library again then, and never ask on a timer. `scan` is `{"phase", "done", "total"}` while a scan goes on, else null. While much happens both change every
+five seconds at most, and the last change is never left out. They come with or without a device. Not in the answers to a command: there a missing one means nothing.
+
 **A jump** (`"jump"` in `can`): `POST /api/player/jump` `{"seconds": 30}` or `-30`, 600 at most each way, counted by the server from where the device is at that moment, not from what
 a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.
 

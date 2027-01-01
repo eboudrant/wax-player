@@ -46,6 +46,12 @@ def state() -> dict:
     return out
 
 
+def progress() -> dict | None:
+    """Of a scan that goes on, from memory: its part, and how far that is."""
+    with _state_lock:
+        return {k: _state[k] for k in ("phase", "done", "total")} if _state["running"] else None
+
+
 def _set(**kw):
     with _state_lock:
         _state.update(kw)
@@ -416,6 +422,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         playlists.follow()
         _set(phase="cover art")
         arts = refresh_art(libs)
+        if arts:
+            albums_changed()
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}
         warning = f"not available, kept as is: {', '.join(str(r.path) for r in missing)}" if missing else ""
         if odd:

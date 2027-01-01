@@ -192,6 +192,7 @@ from server import (
     metadata,
     meters,
     moved,
+    news,
     otherserver,
     outbox,
     outsidecheck,
@@ -619,7 +620,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             state = pl.glance()
             if self.headers.get(otherserver.FROM) and pl.other:  # another server asks what is ours: not what a third one plays
                 state = {**state, "external": pl.external}
-            return self.send_json(state)
+            return self.send_json(state | news.now())
         if p == "/api/events":
             return self._events()
         if p == "/api/player/art":
@@ -1518,7 +1519,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _glance(self) -> dict:
         if not self.at_door and access.elsewhere(self.headers):  # since it began, outside has a port of its own
             raise player.NoPlace("closed")
-        return self._zone().glance()
+        return self._zone().glance() | news.now()
 
     def _renderers(self) -> dict:
         client = self._client()

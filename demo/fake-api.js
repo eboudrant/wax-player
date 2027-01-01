@@ -996,6 +996,7 @@
       const t = s.stopped ? null : current();
       const a = !t ? null : isEpisode(t.id) ? { id: 0, title: t.of.title, art_hash: t.of.art_hash, cover_color: t.of.cover_color } : albumNow(t.album_id);
       return {
+        library_turn: s.regrouped + 1, scan: null,
         zone: s.selected,
         renderer: dev,
         transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
