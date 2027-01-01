@@ -721,6 +721,8 @@
     }
     /** The bookmarks of a profile; one that was taken away keeps its id, and nothing else. */
     const marksOf = (id = who) => (podcastsOf(id).marks ||= []);
+    /** Another number after each change (server/podcastmarks.py, turn). */
+    const marksTurn = id => [...JSON.stringify(marksOf().filter(m => m.episode === id))].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 4294967291, 0) * !!marksOf().some(m => m.episode === id);
     const markOut = ({ id, episode, position, color, comment }) => ({ id, episode, position, color, comment });
     const MARK_COLORS = ['', 'yellow', 'green', 'blue', 'pink'];
 
@@ -1007,7 +1009,7 @@
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: isEpisode(t.id) ? !!likedOf()[t.id] : mine().likedTracks.includes(t.id),
-          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, published: t.published, waveform: true, meters: true, meters_coming: false, ...soundOf(t) } : {}) },
+          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, published: t.published, waveform: true, meters: true, meters_coming: false, marks_turn: marksTurn(t.id), ...soundOf(t) } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
