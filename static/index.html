@@ -431,6 +431,7 @@
         <p class="text-sm text-outline mb-3">With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz
           has no Discogs link for are looked up by artist and title.</p>
         <div id="discogs-settings"></div>
+        <p class="text-xs text-outline mt-3">This application uses Discogs' API but is not affiliated with, sponsored or endorsed by Discogs. 'Discogs' is a trademark of Zink Media, LLC.</p>
       </section>
 
       <!-- the port for outside (server/door.py, outside.js): hidden in the demo, and away from home -->
@@ -647,6 +648,7 @@
             <button id="edit-cover-change" type="button" class="btn-ghost-new" data-on-click="openCoverPicker()">Change cover</button>
           </div>
           <div id="edit-fields"></div>
+          <div id="edit-titles" class="edit-field"></div>
           <div id="edit-twin" class="edit-twin hidden" aria-live="polite"></div>
           <datalist id="artist-suggestions"></datalist>
         </div>
@@ -689,6 +691,21 @@
       </div>
       <div id="cover-results" class="p-5 space-y-5 overflow-y-auto"></div>
     </div>
+  </div>
+</div>
+
+<!-- ── TRACK TITLES ONLINE (albumtitles.js), over the form "Edit album" ── -->
+<div class="app-modal" id="titles-modal">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <form class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col" data-on-submit="event.preventDefault(); AlbumTitles.submit()">
+      <div class="p-5 pb-3 flex items-center gap-3">
+        <button id="titles-step-back" type="button" class="detail-overlay-btn shrink-0 hidden" aria-label="Back" data-on-click="AlbumTitles.list()"><i class="bi bi-arrow-left text-sm"></i></button>
+        <h3 id="titles-title" class="font-headline font-bold text-2xl text-on-surface flex-1 min-w-0"></h3>
+        <button type="button" data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <div id="titles-body" class="px-5 pb-4 overflow-y-auto flex-1 min-h-0"></div>
+      <div id="titles-foot" class="set-footer px-5 pt-4 space-y-3 hidden"></div>
+    </form>
   </div>
 </div>
 
@@ -1063,6 +1080,7 @@
 <script src="/static/js/onedisc.js"></script>
 <script src="/static/js/albumsets.js"></script>
 <script src="/static/js/albumedit.js"></script>
+<script src="/static/js/albumtitles.js"></script>
 <script src="/static/js/covers.js"></script>
 <script src="/static/js/devicekinds.js"></script>
 <script src="/static/js/volume-swipe.js"></script>

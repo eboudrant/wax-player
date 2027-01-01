@@ -45,6 +45,12 @@ def state() -> dict:
     return out
 
 
+def progress() -> dict | None:
+    """Of a scan that goes on, from memory: its part, and how far that is."""
+    with _state_lock:
+        return {k: _state[k] for k in ("phase", "done", "total")} if _state["running"] else None
+
+
 def _set(**kw):
     with _state_lock:
         _state.update(kw)
@@ -599,6 +605,18 @@ def grouping_count() -> int:
     return _grouped
 
 
+_covers = 0  # covers that are another one now, since the server started, whoever changed them (server/news.py)
+
+
+def covers_count() -> int:
+    return _covers
+
+
+def cover_changed() -> None:
+    global _covers
+    _covers += 1
+
+
 def albums_changed() -> None:
     """The album list changed (a regroup, a cover made or found in the background): open pages reload it."""
     global _grouped
@@ -761,9 +779,9 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     announce: open pages reload the list now; False when the caller does once the covers are made too (the folder check).
     only: the owner changed a set or a correction, and these are the albums (their keys before the sets; all of a set's) it is about: no
     file was read since, so nothing else can change. When their tracks turn out to be grouped in another way than before, all is done anew."""
-    from server import albumedits, albumsets, boxsets
+    from server import albumedits, albumsets, boxsets, tracktitles
 
-    written = ("album_id", "album_disc", "home_key", "home_disc", "disc_name", "set_no", *albumedits.TRACK_COLUMNS)
+    written = ("album_id", "album_disc", "home_key", "home_disc", "disc_name", "set_no", *albumedits.TRACK_COLUMNS, "edit_title")
     with database.lock():
         c = database.conn()
         only = albumsets.whole_sets(c, only) if only is not None else None
@@ -828,10 +846,12 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
         alive = set(groups)
         if only is None:
             albumedits.follow(c, moves, alive)
-        edits, files = albumedits.load(c), {}
+        edits, files, titles = albumedits.load(c), {}, tracktitles.load(c)
         for key, tracks in groups.items():
             for t in tracks:
                 t.update(dict.fromkeys(albumedits.TRACK_COLUMNS))
+                title = titles.get(t["path"])
+                t["edit_title"] = title if title != t["title"] else None
             if key in edits:
                 from_tags = _album_values(tracks)
                 files[key] = albumedits.file_values(from_tags)
@@ -918,11 +938,14 @@ def _store_art(album: dict, digest: str, src: str | None = None, mtime: float = 
     with database.lock():
         c = database.conn()
         # SQL is safe here: the table and column are the constants above
+        was = c.execute(f"SELECT art_hash FROM {table} WHERE {col}=?", (arg,)).fetchone()  # nosec B608
         if src is None:
             c.execute(f"UPDATE {table} SET art_hash=? WHERE {col}=?", (digest, arg))  # nosec B608
         else:
             c.execute(f"UPDATE {table} SET art_hash=?, art_src=?, art_src_mtime=? WHERE {col}=?", (digest, src, mtime, arg))  # nosec B608
         c.commit()
+    if was and was[0] != digest:
+        cover_changed()
 
 
 def set_covers() -> None:
@@ -1353,10 +1376,11 @@ def _around_arrivals(libs: list) -> set[str]:
                 vd = _virtual_dir(r, d.relative_to(r.path).as_posix())
                 look.add(vd)
                 try:
-                    with _watch_lock:
-                        _dirs[vd] = d.stat().st_mtime
+                    date = d.stat().st_mtime  # before the lock: a share that hangs would hold up who asks what arrives
                 except OSError:
-                    pass
+                    continue
+                with _watch_lock:
+                    _dirs[vd] = date
     return look
 
 
