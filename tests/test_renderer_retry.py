@@ -133,7 +133,8 @@ class RendererRetryTest(unittest.TestCase):
         good = ("http://192.168.1.5:8050/d.xml", "http://10.0.0.7/d", "http://172.20.1.1:80/x", "http://169.254.3.4/x", "http://[fd00::5]:80/x")
         bad = ("http://127.0.0.1:8780/x", "http://localhost/x", "http://[::1]/x", "http://0.0.0.0/x", "http://8.8.8.8/x", "http://player.example.com/x", "http://nas.local/x",
                "http://2130706433/x", "https://192.168.1.5/x", "file:///etc/hosts", "http://[bad/x", "http://[::ffff:127.0.0.1]/x",
-               "http://224.0.0.1/x", "", "http://")  # fmt: skip
+               "http://224.0.0.1/x", "", "http://", "http://192.168.1.5:99999/x", "http://192.168.1.5:abc/x",
+               "http://192.168.1.5:0/x", "http://x@192.168.1.9/", "http://192.168.1.5/a b", "http://192.168.1.5/\n", " http://192.168.1.5/")  # fmt: skip
         with mock.patch.object(renderers, "load", side_effect=OSError("off")) as load:
             for location in (*good, *bad):
                 renderers._on_notify(location, "upnp:rootdevice")
@@ -143,6 +144,14 @@ class RendererRetryTest(unittest.TestCase):
             with found, mock.patch.object(renderers, "streammagic_location", return_value=None):
                 renderers.search(sweep=False)
             self.assertEqual({c.args[0] for c in load.call_args_list}, {*good, LOCATION}, "the saved one is the owner's, wherever it is")
+
+    def test_a_player_on_this_very_machine_is_found(self):
+        mine = renderers.ssdp.local_ip_towards()
+        if renderers.ssdp.ipaddress.ip_address(mine).is_loopback:
+            self.skipTest("this machine has no network")
+        with mock.patch.object(renderers, "load", return_value=_device(location=f"http://{mine}:49152/d.xml")):
+            renderers._on_notify(f"http://{mine}:49152/d.xml", "upnp:rootdevice")
+        self.assertIsNotNone(renderers.get(UDN))
 
     def test_what_was_refused_is_not_kept_for_ever(self):
         with mock.patch.object(renderers, "load", side_effect=OSError("off")), mock.patch.object(renderers, "MOST_REJECTED", 20):

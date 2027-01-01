@@ -123,6 +123,9 @@ class SonosTest(unittest.TestCase):
         self.assertEqual([s.calls.count("GetZoneGroupState") for s in self.home.speakers.values()], asked, "not asked again at once")
 
     def test_a_leader_the_search_missed_is_found_through_its_group(self):
+        home = mock.patch.object(sonos.ssdp, "is_at_home", lambda location: location.startswith("http://127.0.0.1:"))  # where the pretend ones are
+        home.start()
+        self.addCleanup(home.stop)
         self.home.add("RINCON_A1400", "One")
         self.home.add("RINCON_B1400", "Kitchen")
         self.home.join("RINCON_A1400", "RINCON_B1400")

@@ -79,10 +79,15 @@ def own_ips() -> set[str]:
 
 
 def is_at_home(location: str) -> bool:
-    """An address that anybody may have announced: asked only when it is that of a device in a home network, in numbers, and not this machine's own."""
+    """An address that anybody may have announced: asked only when it is that of a device in a home network, in numbers, and not loopback. A player on
+    this very machine, under its address at home, is one like the others."""
+    if not location.isprintable() or " " in location:
+        return False
     try:
         url = urllib.parse.urlsplit(location)
         ip = ipaddress.ip_address(url.hostname or "")
+        if url.port == 0 or "@" in url.netloc:  # a port that is none is a ValueError
+            return False
     except ValueError:
         return False
     return url.scheme == "http" and ip.is_private and not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved)
