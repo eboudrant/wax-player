@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import Iterator
 from pathlib import Path
 
 DAYS = 7
@@ -154,6 +155,13 @@ def everything() -> bytes:
         with contextlib.suppress(OSError):
             out.append(f.read_bytes())
     return b"".join(out)
+
+
+def backwards() -> Iterator[str]:
+    """Each line, the newest first, a day's file at a time."""
+    for f in reversed(_days()):
+        with contextlib.suppress(OSError):
+            yield from reversed(f.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
 def last(lines: int = 6) -> dict:

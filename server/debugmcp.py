@@ -23,6 +23,7 @@ import contextlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import platform
 import re
@@ -75,6 +76,8 @@ _URL = re.compile(r"\b[a-z][a-z0-9+.-]{1,9}://\S+", re.I)
 _NUMBERS = re.compile(r"[0-9a-fA-F:.]*[0-9a-fA-F:](?:%\w+)?")
 _AT_HOME = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|home|arpa|internal|localdomain|localhost|ts\.net)\b\.?", re.I)
 _PLACE = re.compile(r"(?<![\w)/.])/(?!api/|media/|art/)[^\s/'\",;:)]+(?:/[^'\",;:)]*|(?=[\s'\",;:)]|$))")  # a folder that is none of those below
+_PERSON = re.compile(r"[^\s@＠<>(),;:]+[@＠][^\s@＠<>(),;:]+")  # also as a mail program may write it
+_WINDOWS = re.compile(r"(?:\b[A-Za-z]:\\|\\\\)[^'\",;)]*")  # a folder on a PC, or on a share
 _BROWSER = re.compile(r"^.*?(?=: (?:its page closed|no sync for) )")  # server/browser.py: what somebody calls it can be a name
 
 _turn = threading.Lock()
@@ -98,8 +101,8 @@ def start() -> None:
             continue
         try:
             key = _kept(config.DATA_DIR / name)
-        except OSError as e:
-            print(f"  debug access stays shut: {name} could not be read or made ({e.strerror})")
+        except (OSError, ValueError) as e:  # ValueError: it is no text
+            print(f"  debug access stays shut: {name} could not be read or made ({type(e).__name__})")
             continue
         if len(key) < 32:
             print(f"  debug access stays shut: {name} holds no key. Delete it, and the next start makes one")
@@ -170,27 +173,35 @@ def _no_page(headers) -> bool:
 # ── words ─────────────────────────────────────────────────
 
 
-def said(text) -> str:
+def said(text, folders: list[tuple[str, str]] | None = None) -> str:
     """Somebody else's words, or the log's: one line, cut short, without an address or a folder above the music."""
     text = "".join(c if c.isprintable() else " " for c in str(text or "")[: LONGEST * 5])
-    for folder, word in _folders():
+    for folder, word in _folders() if folders is None else folders:
         text = text.replace(folder, word)
-    text = _AT_HOME.sub("(address)", _URL.sub("(address)", text))
+    text = _AT_HOME.sub("(address)", _PERSON.sub("(address)", _WINDOWS.sub("(folder)", _URL.sub("(address)", text))))
     return _PLACE.sub("(folder)", _NUMBERS.sub(_hidden, text))[:LONGEST]
 
 
 def _hidden(found: re.Match) -> str:
-    try:
-        ipaddress.ip_address(found[0].partition("%")[0].strip("."))
-    except ValueError:
-        return found[0]
-    return "(address)"
+    text = found[0].partition("%")[0].strip(".")
+    for address, port in ((text, ""), text.rpartition(":")[::2]):
+        with contextlib.suppress(ValueError):
+            ipaddress.ip_address(address)
+            return f"(address):{port}" if port else "(address)"
+    return found[0]
 
 
 def _folders() -> list[tuple[str, str]]:
     found = [(str(config.DATA_DIR), "(data)"), (str(config.BACKUP_DIR), "(backups)"), (str(backup.local_dir()), "(backups)")]
     found += [(str(r.path), "(music)") for r in libraries.roots()] + [(r.display, "(music)") for r in libraries.roots()]
     return sorted({(f, w) for f, w in found if len(f) > 1}, key=lambda x: -len(x[0]))
+
+
+def _plainly(v):
+    """A value of somebody else's: words cut short, a number that is one, else None."""
+    if isinstance(v, str):
+        return said(v)
+    return v if isinstance(v, (bool, int)) and abs(v) < 1e15 or isinstance(v, float) and math.isfinite(v) else None
 
 
 def _plain(state: dict) -> dict:
@@ -203,13 +214,14 @@ def _plain(state: dict) -> dict:
 
 def log(word: str = "", since: str = "", lines: int = 50) -> dict:
     since, word, found, ends = since.replace("T", " "), word.casefold(), [], time.monotonic() + TIME
-    for line in reversed(serverlog.everything().decode(errors="replace").splitlines()):  # the newest first: what is left out is old
+    folders = _folders()
+    for line in serverlog.backwards():  # the newest first: what is left out is old
         if line[:19] < since or len(found) >= lines or time.monotonic() > ends:
             break
         text = line[21:]
         if text.startswith("sign-in:") or "***@" in text:  # somebody came in
             continue
-        text = said(_BROWSER.sub("a browser", text))
+        text = said(_BROWSER.sub("a browser", text), folders)
         if word in text.casefold():  # in what is told: what was taken out cannot be guessed
             found.append({"at": line[:19], "text": text})
     return {"lines": found[::-1]}
@@ -264,7 +276,7 @@ def _page(dev) -> dict:
     last = dev.last
     return {
         "wanted": {"state": dev.want, "volume": dev.volume, "command": dev.cmd, "track_set": dev.load},
-        "last_said": {k: last.get(k) for k in ("state", "volume", "cmd", "load", "position")} if last else None,
+        "last_said": {k: _plainly(last.get(k)) for k in browser.SAID[:-1]} if last else None,
         "seconds_since": round(time.time() - dev.heard, 1) if dev.heard else None,
         "error": said(last.get("error")) if last else "",
         "closed": dev.closed,
@@ -326,9 +338,15 @@ def update(version: str) -> dict:
     why = _why_no_update(version)
     if why:
         return {"started": False, "why": why}
-    renderers.save_settings(**{TRIED: {"to": version, "at": time.time()}})  # on the disk: the server starts anew
+    before = tried()
+    renderers.save_settings(**{TRIED: {"to": version, "at": time.time()}})  # on the disk, and before: the server starts anew
     print(f"  installing {version}: asked for by the debug access", flush=True)
-    updates.request_update(version, version)
+    try:
+        updates.request_update(version, version)
+    except updates.UpdateError as e:  # nothing was begun: it was no try
+        renderers.save_settings(**{TRIED: before})
+        print("  it was not begun", flush=True)
+        return {"started": False, "why": str(e)}
     return {"started": True, "version": version, "then": "the server starts anew in some minutes, and comes back by itself if that fails"}
 
 

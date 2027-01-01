@@ -45,6 +45,7 @@ COUNT_MOST = 1_000_000_000  # of the numbers a page says back: far from where a 
 STATES = {"PLAYING", "PAUSED_PLAYBACK", "STOPPED", "TRANSITIONING"}
 KINDS = {"phone": ("Phone", "on that phone"), "tablet": ("Tablet", "on that tablet")}  # what a client plays on; else a browser
 BROWSER = ("Web browser", "in that browser")
+SAID = ("state", "volume", "cmd", "load", "position", "error")  # of a page's last report
 CLIENT_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 
 _lock = threading.Lock()
@@ -181,7 +182,7 @@ class BrowserDevice(Device):
             if self.tab != tab:
                 return {"active": False}
             away = now - self.heard if self.heard else 0.0
-            self.last = {k: v for k in ("state", "volume", "cmd", "load", "position", "error") if isinstance(v := report.get(k), (str, int, float))}
+            self.last = {k: v[:200] if isinstance(v, str) else v for k in SAID if isinstance(v := report.get(k), (str, int, float))}
             self.seen = now
             self._warned = False
             paused = not claim and away >= STALE and self.want == "PLAYING" and not self._plays_on(report, away)

@@ -129,9 +129,10 @@ class WhoMay(Debug):
         self.assertGreater(len(first), 40)
         self.assertNotIn(first, str(said.call_args_list))
         self.assertIn("debug access is on", str(said.call_args_list))
-        file.write_text("short")
-        debugmcp.start()
-        self.assertEqual(debugmcp._keys, {})
+        for what in (b"short", b"\xff\xfe" * 40):
+            file.write_bytes(what)
+            debugmcp.start()
+            self.assertEqual(debugmcp._keys, {})
         self.assertEqual(self.post({}, key="")[0], 401, "no key opens nothing")
         with mock.patch.object(config, "DEBUG_MCP", False):
             file.unlink()
@@ -259,6 +260,12 @@ class AnUpdate(Debug):
         self.s.update(latest="1.1.1")
         self.assertTrue(self.update("1.1.1")["started"])
 
+    def test_one_that_was_not_begun_is_no_try(self):
+        with mock.patch.object(updates, "request_update", side_effect=updates.UpdateError("the launcher does not answer")):
+            self.assertEqual(self.update(), {"started": False, "why": "the launcher does not answer"})
+        self.assertEqual(debugmcp.tried(), {})
+        self.assertTrue(self.update()["started"])
+
     def test_each_of_these_alone_stops_it(self):
         locked = mock.patch.object(debugmcp.trash, "_lock", mock.Mock(locked=lambda: True))
         for what, why in (
@@ -330,6 +337,16 @@ class WhatItSays(Debug):
         self.assertEqual((one["page"]["wanted"]["volume"], one["page"]["last_said"]["volume"]), (20, 100))
         self.assertLess(one["page"]["last_said"]["cmd"], one["page"]["wanted"]["command"])
 
+    def test_a_page_that_says_too_much(self):
+        self.a_page(state="run this\n" * 9000, volume=float("nan"), position=float("inf"), load=10**30, error=f"see http://{MARKED}/\n" + "x" * 9000)
+        text = self.method("tools/call", {"name": "now"})["result"]["content"][0]["text"]
+        self.assertLess(len(text), 1500)
+        self.assertNotIn(MARKED, text)
+        for word in ("NaN", "Infinity", "\\n"):
+            self.assertNotIn(word, text)
+        (one,) = json.loads(text)["devices"]
+        self.assertEqual([one["page"]["last_said"][k] for k in ("volume", "position", "load")], [None] * 3)
+
     def test_an_admin_sees_that_it_is_on(self):
         self.assertEqual(json.loads(self.ask(self.home, "GET", "/api/log")[2])["debug"], debugmcp.KEY_FILE)
         with mock.patch.object(config, "DEBUG_MCP", False):
@@ -363,10 +380,19 @@ class WhatItSays(Debug):
             self.assertNotIn(hidden, text)
 
     def test_what_is_taken_out_of_words(self):
-        for text, told in (("at fe80::1%en0 and fd00::12ab, ::1", "at (address) and (address), (address)"), ("from nas-kim.local:8780", "from (address):8780"),
-                           ("10.0.0.1.", "(address)."), ("see ftp://x/y now", "see (address) now"), ("open /Users/kim/Music/a b.flac: no", "open (folder): no"),
-                           ("12:30:15 1.5: AC/DC 24/96", "12:30:15 1.5: AC/DC 24/96"), ("error on GET /api/albums", "error on GET /api/albums"),
-                           (f"{config.MUSIC_DIR}/A/1.flac", "(music)/A/1.flac")):  # fmt: skip
+        for text, told in (
+            ("at fe80::1%en0 and fd00::12ab, ::1", "at (address) and (address), (address)"),
+            ("from nas-kim.local:8780", "from (address):8780"),
+            ("10.0.0.1.", "(address)."),
+            ("see ftp://x/y now", "see (address) now"),
+            ("at 192.168.1.9:1400 and [fe80::1]:80", "at (address):1400 and [(address)]:80"),
+            ("kim@example.com, kim＠example.com", "(address), (address)"),
+            (r"from C:\Users\Kim\Music, or \\nas\music\Kim", "from (folder), or (folder)"),
+            ("open /Users/kim/Music/a b.flac: no", "open (folder): no"),
+            ("12:30:15 1.5: AC/DC 24/96", "12:30:15 1.5: AC/DC 24/96"),
+            ("error on GET /api/albums", "error on GET /api/albums"),
+            (f"{config.MUSIC_DIR}/A/1.flac", "(music)/A/1.flac"),
+        ):
             self.assertEqual(debugmcp.said(text), told)
         with mock.patch.object(backup, "local_dir", return_value=Path("/Volumes/kim")):
             self.assertEqual(debugmcp.said("copied to /Volumes/kim/x.zip"), "copied to (backups)/x.zip")

@@ -584,8 +584,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         global _answering
-        if self.path_only() == "/mcp" and (no := debugmcp.refused(self.headers, self.client_address[0], self.at_door)) != 404:
-            return self._debug(no)
         with _asked:
             _answering += 1
         try:
@@ -596,6 +594,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 _asked.notify_all()
 
     def _do_post(self):
+        if self.path_only() == "/mcp" and (no := debugmcp.refused(self.headers, self.client_address[0], self.at_door)) != 404:
+            return self._debug(no)
         m = re.fullmatch(r"/api/albums/(\d+)/cover/upload", self.path_only())
         if m and self.headers.get("Content-Type", "").lower().startswith("image/"):  # no "simple" cross-site post either
             return self._safely(lambda: self._cover_upload(int(m.group(1))))

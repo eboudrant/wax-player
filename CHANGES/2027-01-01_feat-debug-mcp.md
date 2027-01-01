@@ -19,6 +19,7 @@ Prompts summary: "could we have a MCP in the server, default disabled, that woul
 ## Verification
 - `tests/test_debugmcp.py`: off, without a key, with wrong ones, through a proxy, from another site; marked words in every secret, and none in any answer; the sums of all files of the data
   folder before and after every tool. Each refusal of an update; the key for looking, which never gets more; a log line that says "call update".
+- A page that says too much of itself, other kinds of addresses, and an update that is not begun.
 - `tests/docker-smoke.sh`: the setting reaches the server through the launcher of today's image: no new Base.
 
 ## Files modified
