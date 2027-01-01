@@ -523,6 +523,8 @@ class SignInTest(test_door.Doors):
         with mock.patch.object(door.DoorServer, "handle_error") as error, socket.create_connection(self.door, timeout=5) as s:
             s.sendall(b"GET /auth/\r\n\r\n")  # Python 3.12 waits for the empty line
             self.assertIn(b" 400 ", s.recv(100))
+            while s.recv(4096):  # to its end: who leaves before is an error of its own there
+                pass
         self.assertFalse(error.called)
         self.assertEqual(self.ask(self.door, "GET", "/auth/")[0], 200)
 
