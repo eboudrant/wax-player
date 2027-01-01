@@ -11,7 +11,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from server import backup, config, database, gdrive, renderers
+from server import backup, config, database, fetching, gdrive, renderers
 
 CLIENT = "123-abc.apps.googleusercontent.com"
 
@@ -277,6 +277,18 @@ class DriveTest(unittest.TestCase):
         self.assertEqual([r[0] for r in self.c.execute("SELECT key FROM u.likes")], ["saved-on-drive"])
         with self.assertRaises(backup.BackupError):
             backup.restore_drive("no-such-file", exit_after=None)
+
+    def test_a_large_backup_comes_back_whole(self):
+        self.connect()
+        data = b"0123456789" * 900_000
+        self.assertGreater(len(data), fetching.MOST)
+        self.g["files"]["big"] = {"id": "big", "name": "wax-player-backup-20300101-030000.zip", "parents": [], "data": data}
+        there = self.data / "big.zip"
+        self.assertEqual(gdrive.download("big", there, len(data)).read_bytes(), data)
+        with self.assertRaisesRegex(gdrive.DriveError, "more than it should"):
+            gdrive.download("big", there, len(data) - 1)
+        with self.assertRaisesRegex(gdrive.DriveError, "File not found"):
+            gdrive.download("gone", there)
 
     def test_tokens_are_never_in_a_backup_and_disconnect_forgets_them(self):
         self.connect()

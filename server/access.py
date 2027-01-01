@@ -15,7 +15,6 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import threading
-from email.errors import MissingHeaderBodySeparatorDefect
 from urllib.parse import urlsplit
 
 from server import config
@@ -111,13 +110,15 @@ def opened_by(headers, name: str) -> bool:
     return bool(name) and name in found
 
 
+def broken(headers) -> bool:
+    """They ended early or cannot be read: what a proxy wrote below that line is lost."""
+    return bool(headers.defects or headers.get_payload())
+
+
 def elsewhere(headers) -> bool:
     """Home's port, asked by somebody whom the port for outside is made for."""
     if not own_door:
         return False
-    below = headers.get_payload()
-    if any(isinstance(d, MissingHeaderBodySeparatorDefect) for d in headers.defects) or (below and isinstance(below, str)):
-        return True  # the headers ended early: what a proxy wrote below that line is lost
     if from_outside(headers):
         return True
     return opened_by(headers, own_name)
@@ -145,6 +146,6 @@ def _forwarded_for(headers) -> list[str]:
 
 def from_outside(headers) -> bool:
     """Through Cloudflare, or through another proxy for someone on another network."""
-    if any(headers.get(h) for h in CLOUDFLARE_HEADERS):
+    if any(headers.get(h) for h in CLOUDFLARE_HEADERS) or broken(headers):
         return True
     return any(not _is_address(a) or _elsewhere(a) for a in _forwarded_for(headers))

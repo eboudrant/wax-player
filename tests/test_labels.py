@@ -13,7 +13,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, labels, metadata, scanner, userdata
+from server import config, database, fetching, labels, metadata, scanner, userdata
 
 
 def number(n: int) -> str:
@@ -103,7 +103,7 @@ class LabelsTest(unittest.TestCase):
             (config, "METADATA_ONLINE", True),
             (labels, "PAUSE", 0),
             (labels, "_failed", {}),
-            (metadata.urllib.request, "urlopen", self.musicbrainz),
+            (fetching, "_open", self.musicbrainz),
             (metadata.time, "sleep", lambda s: None),
         ):
             p = mock.patch.object(target, name, value)
@@ -111,7 +111,7 @@ class LabelsTest(unittest.TestCase):
             self.addCleanup(p.stop)
         self.c = database.connect(Path(self.tmp.name) / "library.db")
 
-    def musicbrainz(self, request, timeout=0):
+    def musicbrainz(self, request, *_):
         self.asked.append(request)
         if error := self.trouble(len(self.asked)):
             raise error
@@ -299,7 +299,7 @@ class LabelsTest(unittest.TestCase):
         self.album("First", 7, added=2)
         second = self.album("Second", 8, added=1)
         real = self.musicbrainz
-        with mock.patch.object(metadata.urllib.request, "urlopen", lambda r, timeout=0: io.BytesIO(b"[1]") if number(7) in r.full_url else real(r)):
+        with mock.patch.object(fetching, "_open", lambda r, *_: io.BytesIO(b"[1]") if number(7) in r.full_url else real(r)):
             with mock.patch("builtins.print") as said:
                 self.assertEqual(labels.run_pass(), (1, 1, False))
         self.assertRegex(said.call_args.args[0], r"^  labels: no answer for album \d+ \(\w+\), asked again later$")  # its number, not its name

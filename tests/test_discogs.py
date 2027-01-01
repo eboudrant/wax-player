@@ -139,8 +139,9 @@ class DiscogsTest(unittest.TestCase):
     def test_token_does_not_follow_a_redirect(self):
         self.connect()
         self.d["redirect"] = True
-        discogs.request("/masters/1")
-        self.assertIsNone(self.d["elsewhere_auth"])
+        with self.assertRaises(discogs.DiscogsError):
+            discogs.request("/masters/1")
+        self.assertNotIn("/elsewhere", [path for path, _ in self.d["asked"]])
 
     def test_token_revoked_later(self):
         self.connect()

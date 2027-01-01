@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from server import art, config, database, discogs, libraries, metadata
+from server import art, config, database, discogs, fetching, libraries, metadata
 
 COVERS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.album_covers (
@@ -63,12 +63,7 @@ class CoverError(ValueError):
 
 
 def allowed_image_url(url: str) -> bool:
-    try:
-        u = urllib.parse.urlparse(url)
-    except ValueError:
-        return False
-    host = (u.hostname or "").lower()
-    return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in IMAGE_HOSTS)
+    return fetching.allowed(url, IMAGE_HOSTS)
 
 
 def fetch_image(url: str) -> tuple[str, bytes]:
@@ -77,15 +72,13 @@ def fetch_image(url: str) -> tuple[str, bytes]:
         raise CoverError("not an image source Wax Player knows")
     req = urllib.request.Request(url, headers={"User-Agent": metadata.USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:  # nosec B310 - https and known hosts only, checked above
-            if not allowed_image_url(r.geturl()):
-                raise CoverError("redirected to an unknown host")
-            ctype = r.headers.get("Content-Type", "")
-            data = r.read(MAX_IMAGE_BYTES + 1)
+        _, headers, data = fetching.ask(req, most=MAX_IMAGE_BYTES, hosts=IMAGE_HOSTS)
+    except fetching.TooLong:
+        raise CoverError("not an image, or too big") from None
     except OSError as e:
         raise CoverError(f"download failed: {e}") from e
     kind = picture_type(data)[0]
-    if not ctype.startswith("image/") or not kind or len(data) > MAX_IMAGE_BYTES:
+    if not headers.get("Content-Type", "").startswith("image/") or not kind:
         raise CoverError("not an image, or too big")
     return kind, data
 

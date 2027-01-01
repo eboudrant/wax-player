@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import autoupdate, backup, config, launch, renderers, updates, versions
+from server import autoupdate, backup, config, fetching, launch, renderers, updates, versions
 from server.handler import Handler
 
 
@@ -138,7 +138,7 @@ class UpdatesTest(unittest.TestCase):
 
     def test_an_answer_cut_short_is_a_failed_check(self):
         """Not an OSError: it ended the thread, and the checks with it."""
-        with mock.patch.object(updates.urllib.request, "urlopen", side_effect=http.client.IncompleteRead(b"{")):
+        with mock.patch.object(fetching, "_open", side_effect=http.client.IncompleteRead(b"{")):
             self.assertTrue(updates.check(force=True)["error"])
             self.assertIsNone(updates.about("0.9.9"))
 

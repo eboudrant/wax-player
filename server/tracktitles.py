@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 from collections import Counter
 
-from server import config, database
+from server import config, database, fetching
 
 TITLES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.track_edits (
@@ -88,7 +88,7 @@ def _ask(what: str, **params) -> dict:
         answer = metadata.http_json(f"{metadata.MB}/{what}?{urllib.parse.urlencode({**params, 'fmt': 'json'})}", tries=3, most=MAX_ANSWER)
     except urllib.error.HTTPError as e:
         raise TitlesError("MusicBrainz is busy", "busy") from e
-    except http.client.HTTPException as e:  # the line went in the middle of the answer
+    except (http.client.HTTPException, fetching.Broken) as e:  # the line went in the middle of the answer
         raise TitlesError("MusicBrainz is busy", "busy") from e
     except OSError as e:
         raise TitlesError("No internet", "offline") from e

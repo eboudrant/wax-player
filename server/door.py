@@ -388,8 +388,6 @@ class DoorHandler(Handler):
         finally:
             self.rfile = rest
         self.close_connection = True
-        if self.request_version == "HTTP/0.9":  # no headers, no way to say who one is
-            return False
         key = self.headers.get(KEY)
         for name in {n.lower() for n in self.headers if n.lower().startswith("x-wax-")} - set(THEIRS):
             del self.headers[name]

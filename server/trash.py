@@ -295,7 +295,7 @@ def plan_many(items: list[dict]) -> list[dict]:
         raise RemoveError("nothing selected", 400)
     if len(items) > 1000:
         raise RemoveError("too many at once", 400)
-    pairs = [(int(i["album_id"]), int(i["keep_id"])) for i in items]
+    pairs = [(int(i.get("album_id", 0)), int(i.get("keep_id", 0))) for i in items]
     removed = [a for a, _ in pairs]
     if len(set(removed)) != len(removed):
         raise RemoveError("a copy is selected twice", 400)

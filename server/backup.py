@@ -370,7 +370,7 @@ def restore_drive(file_id: str, exit_after: float | None = 1.5) -> dict:
         raise BackupError("no such backup on Google Drive", 404)
     with tempfile.TemporaryDirectory() as work:
         try:
-            p = gdrive.download(file_id, Path(work) / match["name"])
+            p = gdrive.download(file_id, Path(work) / match["name"], int(match.get("size") or gdrive.LARGEST))
         except gdrive.DriveError as e:
             raise BackupError(str(e), e.status) from e
         return restore(p, exit_after)

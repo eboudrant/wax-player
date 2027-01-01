@@ -24,7 +24,6 @@ import collections
 import contextlib
 import hashlib
 import hmac
-import http.client
 import json
 import os
 import re
@@ -36,7 +35,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from server import access, admins, config, profiles
+from server import access, admins, config, fetching, profiles
 
 # Google's addresses; tests put a pretend Google in their place
 CONSENT = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -448,11 +447,6 @@ def public() -> dict:
     }
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_):
-        return None  # the client's secret goes to one address only
-
-
 def _identity(code: str, secret: str, known: str) -> dict:
     """Who Google says it is: {"address", "number"}. `known`: the browser's hash, "" for a stranger's."""
     asking = _asking_known if known else _asking
@@ -498,22 +492,19 @@ def _exchange(code: str, secret: str) -> dict:
         "redirect_uri": _way_back(),
         "code_verifier": _made_from(secret, "verifier"),
     }
-    if not TOKEN.startswith(("https://", "http://127.0.0.1")):  # Google over https; a pretend one in tests
-        raise SignInError("no_google")
     req = urllib.request.Request(TOKEN, data=urllib.parse.urlencode(form).encode(), headers={"User-Agent": "wax-player", "Accept": "application/json"})
     try:
-        with urllib.request.build_opener(_NoRedirect).open(req, timeout=15) as r:  # nosec B310 - https only, checked above
-            said = json.loads(r.read(MOST_ANSWER))
+        said = fetching.parsed(fetching.ask(req, timeout=15, most=MOST_ANSWER, follow=False)[2])  # the client's secret goes to one address only
     except urllib.error.HTTPError as e:
         word = ""
-        with e, contextlib.suppress(OSError, ValueError, AttributeError, http.client.HTTPException):
-            word = json.loads(e.read(MOST_ANSWER)).get("error")
+        with contextlib.suppress(ValueError, AttributeError):
+            word = fetching.parsed(e.body).get("error")
         word = word if word in GOOGLE_SAYS else ""  # nothing from elsewhere goes into the log as it is
         print(f"  sign-in: Google said no ({e.code}{' ' + word if word else ''})")
         if word in ("invalid_client", "unauthorized_client", "redirect_uri_mismatch"):
             raise SignInError("trouble") from None  # the owner's to put right: the client's secret, or what Google was told about it
         raise SignInError("no_google" if e.code >= 500 or e.code == 429 else "again") from None  # a code that was used, or another client's
-    except (OSError, ValueError, http.client.HTTPException) as e:
+    except (OSError, ValueError) as e:
         print(f"  sign-in: Google could not be reached ({type(e).__name__})")
         raise SignInError("no_google") from None
     return said if isinstance(said, dict) else {}

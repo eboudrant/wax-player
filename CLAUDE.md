@@ -163,6 +163,8 @@ no permission; a new name in the data folder goes in `OTHERS`), `tests/test_data
 `print` holds no title that was played, no search, no secret), `tests/test_serverlog.py`,
 `server/outward.py` (the one way out to an address that a person typed or a feed named, for podcasts: https to a public address only, each redirect looked at anew, limits; nothing
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
+`server/fetching.py` (the one way to ask the services the server knows by name, MusicBrainz, the cover shops, Discogs, Google, GitHub: https at each step, `hosts`, `follow=False` with a token along, an end to
+every answer, whatever goes wrong an OSError; no `urlopen` for one of these), `tests/test_fetching.py`,
 `server/podcasts.py` (podcasts, off until an admin turns them on in Settings > Experimental: `ready()` is the one question, asked before anything is answered, fetched or played,
 `player.switch_podcasts` ends what plays: one row for the house, following and played for each profile, `u.podcast*`; an address comes in by `look` only and is in no log; from outside nothing
 makes the server fetch) over `server/podcastfeed.py` (the feed as plain words, a DTD refused), `tests/test_podcasts.py`, `tests/test_podcastfeed.py`,

@@ -518,10 +518,10 @@ class SignInTest(test_door.Doors):
         signin._note({k: {**s, "used": time.time() + signin.DAYS * 86400 + 60}})
         self.assertEqual(self.me(), 401)
 
-    def test_no_headers_no_answer(self):
+    def test_a_request_without_a_version(self):
         with mock.patch.object(door.DoorServer, "handle_error") as error, socket.create_connection(self.door, timeout=5) as s:
             s.sendall(b"GET /auth/\r\n\r\n")  # Python 3.12 waits for the empty line
-            self.assertEqual(s.recv(100), b"")
+            self.assertIn(b" 400 ", s.recv(100))
         self.assertFalse(error.called)
         self.assertEqual(self.ask(self.door, "GET", "/auth/")[0], 200)
 
