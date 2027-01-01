@@ -145,6 +145,7 @@ import mimetypes
 import os
 import re
 import select
+import shutil
 import socket
 import sys
 import threading
@@ -323,16 +324,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _takes_gzip(self) -> bool:
         return "gzip" in self.headers.get("Accept-Encoding", "").lower()
 
+    def _has_it(self, etag: str) -> bool:
+        """The client has the answer of this name already, and was told so."""
+        if not etag or etag not in self.headers.get("If-None-Match", ""):
+            return False
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        return True
+
+    _catalog: tuple = (None, "")  # what the last one was made from, and its name
+
+    def _send_catalog(self) -> None:
+        """A client asks for it after each time that it reads the library. Mostly nothing in it has changed: then nothing is read for it. What it goes by
+        is looked at first, so that a change meanwhile counts for the next time."""
+        of = scanner.grouping_count(), database.library_id(), id(database.conn()), shutil.which(config.FFMPEG) is not None
+        was, etag = Handler._catalog
+        if was == of and self._has_it(etag):
+            return
+        self.send_json(database.catalog(), tagged=True)
+        Handler._catalog = of, self.tag
+
     def send_json(self, data, status: int = 200, tagged: bool = False, headers: dict | None = None):
         """`tagged`: a large answer that seldom changes. Who has it already (If-None-Match) is told so, and not sent it again."""
         body = json.dumps(data, ensure_ascii=False).encode()
-        etag = f'W/"{hashlib.sha256(body).hexdigest()[:32]}"' if tagged else ""
-        if etag and etag in self.headers.get("If-None-Match", ""):
-            self.send_response(304)
-            self.send_header("ETag", etag)
-            self.send_header("Vary", "Accept-Encoding")
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
+        etag = self.tag = f'W/"{hashlib.sha256(body).hexdigest()[:32]}"' if tagged else ""
+        if self._has_it(etag):
             return
         packed = len(body) >= GZIP_FROM and self._takes_gzip()
         if packed:  # the album list: 500 KB, 85 compressed
@@ -753,7 +772,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/profiles":
             return self.send_json({**profiles.answer(), "admin": admins.public(self.headers, self._outside())})
         if p == "/api/catalog":
-            return self.send_json(database.catalog(), tagged=True)
+            return self._send_catalog()
         if p == "/api/settings/podcasts":
             return self.send_json(podcasts.public())
         if p == "/api/settings/jam":

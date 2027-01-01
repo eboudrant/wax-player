@@ -591,6 +591,12 @@ TRACK_SORTS = {
 }
 
 
+PLAYED = {
+    "plays": "(SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = t.path)",
+    "last_played": "(SELECT MAX(played_at) FROM u.plays p WHERE +p.profile = wax_profile() AND p.track_path = t.path)",
+}
+
+
 def list_tracks(sort: str = "artist", desc: bool = False, text: str = "", offset: int = 0, limit: int = 200) -> dict:
     """Every track of the library, sorted on one column, a page at a time; `text` keeps the tracks matching every word."""
     order = TRACK_SORTS.get(sort, TRACK_SORTS["artist"])
@@ -598,19 +604,30 @@ def list_tracks(sort: str = "artist", desc: bool = False, text: str = "", offset
     q = _fts_query(text)
     if q:
         where, args = " WHERE t.id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)", [q]
-    total = query(f"SELECT COUNT(*) AS n FROM tracks t{where}", tuple(args))[0]["n"]  # nosec B608 - constant SQL, bound values
-    rows = query(
+    # first which ones, then all about these only: what a track's likes and plays are is looked up for none that is not shown
+    by = f", {PLAYED[order]} AS {order}" if order in PLAYED else ""
+    with _lock:
+        total = query(f"SELECT COUNT(*) AS n FROM tracks t{where}", tuple(args))[0]["n"]  # nosec B608 - constant SQL, bound values
+        ids = query(
+            f"SELECT t.id{by} FROM tracks t JOIN albums a ON a.id = t.album_id{where}"  # nosec B608 - order is from TRACK_SORTS, values are bound
+            f" ORDER BY {order} IS NULL, {order} {'DESC' if desc else 'ASC'}, name_order(a.title), t.album_disc, {TRACK_NO}, t.path"
+            " LIMIT ? OFFSET ?",
+            (*args, max(1, min(int(limit), 500)), max(0, int(offset))),
+        )
+        rows = {r["id"]: r for r in _about([r["id"] for r in ids])}
+    return {"total": total, "offset": offset, "tracks": _liked([rows[r["id"]] for r in ids])}
+
+
+def _about(ids: list[int]) -> list[dict]:
+    """What the list of tracks shows of these."""
+    return query(
         f"SELECT t.id, {TITLE} AS title, {ARTIST} AS artist, t.album_id, a.title AS album, a.art_hash, {YEAR} AS year, {GENRE} AS genre,"
         " t.duration, t.mtime AS added, t.codec, t.sample_rate, t.bits,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked,"
-        " (SELECT COUNT(*) FROM u.plays p WHERE p.profile = wax_profile() AND p.track_path = t.path) AS plays,"
-        " (SELECT MAX(played_at) FROM u.plays p WHERE +p.profile = wax_profile() AND p.track_path = t.path) AS last_played"
-        f" FROM tracks t JOIN albums a ON a.id = t.album_id{where}"  # nosec B608 - order is from TRACK_SORTS, values are bound
-        f" ORDER BY {order} IS NULL, {order} {'DESC' if desc else 'ASC'}, name_order(a.title), t.album_disc, {TRACK_NO}, t.path"
-        " LIMIT ? OFFSET ?",
-        (*args, max(1, min(int(limit), 500)), max(0, int(offset))),
+        f" {PLAYED['plays']} AS plays, {PLAYED['last_played']} AS last_played"  # nosec B608 - constants
+        " FROM json_each(?) j CROSS JOIN tracks t ON t.id = j.value JOIN albums a ON a.id = t.album_id",
+        (json.dumps(ids),),
     )
-    return {"total": total, "offset": offset, "tracks": _liked(rows)}
 
 
 def library_id() -> str:

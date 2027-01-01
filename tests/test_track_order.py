@@ -31,6 +31,28 @@ class TrackOrderTest(unittest.TestCase):
         self.assertEqual(self.order("title"), ["élan", "Volume 2", "Volume 02b", "Volume 10", ""])
         self.assertEqual(self.order("title", desc=True), ["Volume 10", "Volume 02b", "Volume 2", "élan", ""])
 
+    def test_a_page_is_a_part_of_the_whole(self):
+        """Each way of sorting, also by what is looked up for each track."""
+        c = database.conn()
+        for n, times in ((2, 3), (4, 1)):
+            for at in range(times):
+                c.execute(
+                    "INSERT INTO u.plays (track_path, album_key, title, artist, album, duration, played_at) VALUES (?, 'k', '', '', '', 9, ?)",
+                    (f"A/{n}.flac", n * 10 + at),
+                )
+        c.execute("INSERT INTO u.likes (profile, kind, key, created) VALUES ('main', 'track', 'A/4.flac', 1)")
+        c.commit()
+        for sort in database.TRACK_SORTS:
+            for desc in (False, True):
+                whole = database.list_tracks(sort, desc)["tracks"]
+                pages = [t for n in range(0, 6, 2) for t in database.list_tracks(sort, desc, offset=n, limit=2)["tracks"]]
+                self.assertEqual(pages, whole, (sort, desc))
+        self.assertEqual(
+            [(t["id"], t["plays"], t["last_played"], t["liked"]) for t in database.list_tracks("plays", True)["tracks"][:2]],
+            [(2, 3, 22, False), (4, 1, 40, True)],
+        )
+        self.assertEqual([t["id"] for t in database.list_tracks("played", True)["tracks"][:2]], [4, 2])
+
     def test_liked_is_true_or_false(self):
         self.assertIs(database.list_tracks()["tracks"][0]["liked"], False)
 

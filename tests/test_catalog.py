@@ -9,8 +9,9 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
-from server import backup, config, database
+from server import backup, config, database, scanner
 from server.handler import Handler
 
 
@@ -64,11 +65,47 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/like", {"kind": "track", "id": 1, "liked": True})[0].status, 200)
         self.assertEqual(self.ask(**{"If-None-Match": tag})[0].status, 304, "a like changes nothing in it")
         database.conn().execute("UPDATE tracks SET edit_artist = 'Another' WHERE id = 1")
+        scanner.albums_changed()  # as each change of the library says
         r, body = self.ask(**{"If-None-Match": tag, "Accept-Encoding": "gzip"})
         self.assertEqual(r.status, 200)
         if r.headers.get("Content-Encoding") == "gzip":
             body = gzip.decompress(body)
         self.assertIn(b"Another", body)
+
+    def asked_of_the_tracks(self, tag) -> tuple[int, int]:
+        """(the status, how many times the tracks were read for it)"""
+        said = []
+        database.conn().set_trace_callback(said.append)
+        try:
+            r, _ = self.ask(**{"If-None-Match": tag})
+        finally:
+            database.conn().set_trace_callback(None)
+        return r.status, sum("FROM tracks" in s for s in said)
+
+    def test_nothing_is_read_for_who_has_it(self):
+        tag = self.ask()[0].headers["ETag"]
+        self.assertEqual(self.asked_of_the_tracks(tag), (304, 0))
+        self.assertEqual(self.asked_of_the_tracks('W/"of-before"'), (200, 1))
+        scanner.albums_changed()
+        self.assertEqual(self.asked_of_the_tracks(tag), (304, 1), "looked at anew, and nothing in it has changed")
+        self.assertEqual(self.asked_of_the_tracks(tag), (304, 0))
+        with mock.patch.object(config, "FFMPEG", "no-such-program"):  # no smaller copies then
+            self.assertEqual(self.asked_of_the_tracks(tag)[1], 1)
+
+    def test_a_change_while_it_is_made_counts(self):
+        real = database.catalog
+
+        def meanwhile():
+            said = real()
+            database.conn().execute("UPDATE tracks SET title = 'Changed' WHERE id = 1")
+            scanner.albums_changed()
+            return said
+
+        with mock.patch.object(database, "catalog", meanwhile):
+            tag = self.ask()[0].headers["ETag"]
+        r, body = self.ask(**{"If-None-Match": tag})
+        self.assertEqual(r.status, 200)
+        self.assertIn(b"Changed", body)
 
 
 class LibraryNameTest(unittest.TestCase):
