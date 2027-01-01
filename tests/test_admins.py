@@ -110,6 +110,17 @@ class AdminsTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/backup", profile=self.sam)[0], 200)
         self.assertEqual(self.ask("/api/status")[1]["admin"], {"pin": False, "device": False, "may": True, "four_digits": False})
 
+    def test_a_pin_set_or_taken_away_is_counted(self):
+        """For the open connections (server/news.py)."""
+        n = admins.changes
+        self.pin()
+        self.assertEqual(admins.changes, n + 1)
+        with self.assertRaises(admins.AdminError):
+            admins.remove_pin("0000")
+        self.assertEqual(admins.changes, n + 1)
+        admins.remove_pin("4821")
+        self.assertEqual(admins.changes, n + 2)
+
     def test_with_one_only_an_admin_on_a_device_that_knows_it(self):
         token = self.pin()
         for path in CLOSED:
