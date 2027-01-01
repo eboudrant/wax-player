@@ -78,17 +78,6 @@ def large_change(version: str, kind: str, previous: Path | None, keys: Path) -> 
     return since
 
 
-def way_back(previous: Path | None, runtime: int) -> dict | None:
-    """The last release that runs in the image before this one's: {"version", "base"}, for a page that leads somebody back. The first release that
-    needs a new image names the one before it, and each later one carries that along, for who skips some."""
-    if previous is None:
-        return None
-    d = launcher.read_list((previous / "release.json").read_bytes())
-    if runtime > d["runtime"]:
-        return {"version": d["version"], "base": d["base"]} if d.get("base") else None
-    return d.get("way_back")
-
-
 def next_numbers(last: str, year: int) -> tuple[str, str]:
     """The two versions that can follow a release: (fixes only, something new). The year is that of the day, and its releases count from 1;
     a fix keeps the year of what it corrects."""
@@ -125,7 +114,7 @@ def check_notes(files: dict[str, bytes], version: str) -> None:
         raise SystemExit(f"{name}: " + "; ".join(wrong))
 
 
-def make(files: dict[str, bytes], version: str, out: Path, runtime: int, urgent: bool = False, manual_since: str = "", back: dict | None = None) -> None:
+def make(files: dict[str, bytes], version: str, out: Path, runtime: int, urgent: bool = False, manual_since: str = "") -> None:
     """The zip and release.json, the same bytes for the same files."""
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"wax-player-{version}.zip"
@@ -140,7 +129,6 @@ def make(files: dict[str, bytes], version: str, out: Path, runtime: int, urgent:
         "base": versions.base(runtime).removeprefix("base-") if runtime in versions.BASES else "",  # for a page that does not know this image yet
         "urgent": urgent,
         "manual_since": manual_since or version,
-        **({"way_back": back} if back else {}),
         "zip": {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()},
         "files": {n: launcher.sha256(files[n]) for n in sorted(files)},
     }
@@ -210,7 +198,7 @@ def main() -> None:
     runtime = json.loads(RUNTIME.read_text())["runtime"]
     files = app_files()
     check_notes(files, a.version)
-    make(files, a.version, a.out, runtime, a.kind == "urgent", since, way_back(a.previous, runtime))
+    make(files, a.version, a.out, runtime, a.kind == "urgent", since)
     sign(a.out, a.key)
     check(a.out, a.version, ROOT / "launcher", runtime)
     for f in sorted(a.out.iterdir()):

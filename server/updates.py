@@ -149,8 +149,7 @@ def _download(version: str, name: str, limit: int) -> bytes:
 def about(version: str) -> dict | None:
     """What a release says of itself (release.json), None when not known. "runtime": the image it needs (Base), 0 when it cannot be taken
     from the page at all. "base": that image's name. "signed": the rest can be relied on. "urgent". "manual_since": its last large change,
-    '' when it does not say. "way_back": {"version", "base"}, the last release that runs in the image before this one's, None when it says none.
-    The launcher reads it all again before it installs anything."""
+    '' when it does not say. The launcher reads it all again before it installs anything."""
     try:
         raw = _download(version, "release.json", 256 * 1024)
         d = json.loads(raw)
@@ -159,22 +158,12 @@ def about(version: str) -> dict | None:
             return None
         signed = d.get("version") == version and launch.signed(raw, _download(version, "release.json.sig", 4096))
     except urllib.error.HTTPError as e:
-        return {"runtime": 0, "base": "", "signed": False, "urgent": False, "manual_since": "", "way_back": None} if e.code == 404 else None
+        return {"runtime": 0, "base": "", "signed": False, "urgent": False, "manual_since": ""} if e.code == 404 else None
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
         return None
     since = plain(d.get("manual_since", "")) if signed else ""
     base = d.get("base") if signed and isinstance(d.get("base"), str) and BASE_RE.fullmatch(d["base"]) else ""
-    urgent = signed and d.get("urgent") is True
-    back = _way_back(d.get("way_back"), version) if signed else None
-    return {"runtime": n, "base": base, "signed": signed, "urgent": urgent, "manual_since": since, "way_back": back}
-
-
-def _way_back(said, version: str) -> dict | None:
-    """What a signed list says of it, whole or not at all."""
-    if not isinstance(said, dict) or not isinstance(said.get("base"), str) or not BASE_RE.fullmatch(said["base"]):
-        return None
-    to = plain(said.get("version", ""))
-    return {"version": to, "base": said["base"]} if to and newer(version, to) else None
+    return {"runtime": n, "base": base, "signed": signed, "urgent": signed and d.get("urgent") is True, "manual_since": since}
 
 
 def _published(value) -> float:

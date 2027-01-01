@@ -497,30 +497,11 @@ class UpdatesTest(unittest.TestCase):
             a, s = publish(urgent=False, manual_since="0.9.4")  # this version has it already
             self.assertEqual((a["signed"], a["manual_since"], s["large_change"], s["can_update"]), (True, "0.9.4", "", True))
             a, s = publish(signed=False, urgent=True, manual_since="0.9.4")
-            self.assertEqual(a, {"runtime": 1, "base": "", "signed": False, "urgent": False, "manual_since": "", "way_back": None})
+            self.assertEqual(a, {"runtime": 1, "base": "", "signed": False, "urgent": False, "manual_since": ""})
             a, s = publish(version="0.9.4", urgent=True, manual_since="0.9.4")  # another release's file
             self.assertFalse(a["signed"] or a["urgent"] or a["manual_since"])
             a, s = publish(urgent="yes", manual_since="soon")
             self.assertEqual((a["signed"], a["urgent"], a["manual_since"], s["large_change"]), (True, False, "", ""))
-            back = {"version": "0.9.4", "base": "2026.1"}
-            self.assertEqual(publish(way_back=back)[0]["way_back"], back)
-            self.assertIsNone(publish(signed=False, way_back=back)[0]["way_back"], "a list that nobody signed names no way")
-            for wrong in (
-                None,
-                "0.9.4",
-                [],
-                {},
-                {"version": "0.9.4"},
-                {"base": "2026.1"},
-                {"version": "0.9.5", "base": "2026.1"},
-                {"version": "0.9.6", "base": "2026.1"},
-                {"version": "<b>", "base": "2026.1"},
-                {"version": 9, "base": "2026.1"},
-                {"version": "0.9.4", "base": "<b>"},
-                {"version": "0.9.4", "base": 1},
-            ):
-                with self.subTest(wrong=wrong):
-                    self.assertIsNone(publish(way_back=wrong)[0]["way_back"])
             for said, name in (("2031.4", "base-2031.4"), ("<b>", "base-7"), (None, "base-7")):  # a Base this code does not know
                 a, s = publish(runtime=7, base=said)
                 self.assertEqual((s["needs_base"], s["needs_base_name"], s["base_name"]), (7, name, "base-2026.1"))

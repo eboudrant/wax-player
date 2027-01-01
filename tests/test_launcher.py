@@ -17,7 +17,6 @@ import urllib.request
 import warnings
 import zipfile
 from pathlib import Path
-from unittest import mock
 
 from ports import free_port
 
@@ -655,23 +654,6 @@ class ReleaseFilesTest(unittest.TestCase):
             (old / "release.json").write_text(json.dumps(d))
             make_release.sign(old, key)
             self.assertEqual(make_release.large_change("0.10.2", "normal", old, keys), "0.10.2")
-
-    def test_the_way_back_is_named_by_the_first_release_of_a_new_image_and_carried_along(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(make_release.versions.BASES, {1: "2026.1", 2: "2027.1", 3: "2027.2"}, clear=True):
-            before, wanted = None, None
-            for version, runtime, wanted in (
-                ("27.5.0", 1, None),
-                ("27.6.0", 1, None),
-                ("27.7.0", 2, {"version": "27.6.0", "base": "2026.1"}),
-                ("27.7.1", 2, {"version": "27.6.0", "base": "2026.1"}),
-                ("27.8.0", 3, {"version": "27.7.1", "base": "2027.1"}),
-            ):
-                with self.subTest(version=version):
-                    out = Path(tmp) / version
-                    make_release.make(app(), version, out, runtime, back=make_release.way_back(before, runtime))
-                    d = launcher.read_list((out / "release.json").read_bytes())  # the launcher of every image takes it as it did
-                    self.assertEqual((d.get("way_back"), d["version"], d["runtime"]), (wanted, version, runtime))
-                    before = out
 
 
 if __name__ == "__main__":
