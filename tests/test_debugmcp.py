@@ -40,7 +40,7 @@ class Asks:
     def setUp(self):
         super().setUp()
         for obj, name, value in ((config, "DEBUG_MCP", True), (debugmcp, "_wrong", debugmcp.collections.deque(maxlen=debugmcp.WRONG)),
-                                 (debugmcp, "_asked", debugmcp.collections.deque(maxlen=debugmcp.KEPT)), (player, "_zones", {}), 
+                                 (debugmcp, "_asked", debugmcp.collections.deque(maxlen=debugmcp.KEPT)), (player, "_zones", {}),
                                  (renderers, "SETTINGS_FILE", self.root / "settings.json")):  # fmt: skip
             p = mock.patch.object(obj, name, value)
             p.start()
