@@ -221,7 +221,8 @@
     const others = () => s.others || (s.others = []);  // a visit saved before there were profiles has none
     const chosen = id => (others().some(o => o.id === id) ? id : MAIN);
     const mine = (id = who) => others().find(o => o.id === id) || s;
-    const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: s.profile?.admin !== false }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))];
+    const profilePlace = id => (s.profileOrder || []).indexOf(id) + 1;
+    const profiles = () => [{ id: MAIN, ...(s.profile || { name: 'Me', color: 'sand' }), admin: s.profile?.admin !== false }, ...others().map(({ id, name, color, admin }) => ({ id, name, color, admin: !!admin }))].map(p => ({ ...p, place: profilePlace(p.id) }));  // whatever their places, `main` is the first: the page sorts
     const isAdmin = () => profiles().find(p => p.id === who).admin;
     const admin = () => ({ pin: !!s.pin, device: !!s.pin && !!s.pinKnown, may: !s.pin || (!!s.pinKnown && isAdmin()), four_digits: s.pin?.length === 4 });
     const hasData = o => !!(o.likedAlbums.length || o.likedTracks.length || Object.keys(o.plays).length || s.history.some(h => h.by === o.id) || playlistsOf(o).length || o.podcasts?.follows.length || Object.keys(o.podcasts?.places || {}).length);
@@ -403,6 +404,13 @@
       const m = path.match(/^\/api\/profiles(?:\/([a-z0-9]{1,64})(\/remove)?)?$/);
       if (!m) return bad(404, 'not found');
       const list = profiles(), id = m[1];
+      if (id === 'order' && !m[2]) {
+        if (!Array.isArray(body.ids) || !body.ids.every(i => typeof i === 'string')) return bad(400, 'ids is the list of all the profiles');
+        if (JSON.stringify([...body.ids].sort()) !== JSON.stringify(list.map(p => p.id).sort())) return bad(409, 'the profiles are others by now: look again');
+        s.profileOrder = body.ids;
+        changed();
+        return { status: 200, body: profilesAnswer() };
+      }
       if (id && !list.some(p => p.id === id)) return bad(404, 'no such profile');
       const onlyAdmin = id => !list.some(p => p.admin && p.id !== id);
       if (m[2]) {
@@ -430,7 +438,7 @@
       }
       changed();
       if (id) {
-        Object.assign(id === MAIN ? (s.profile = { ...list[0] }) : mine(id), next);
+        Object.assign(id === MAIN ? (s.profile = { ...list.find(p => p.id === MAIN) }) : mine(id), next);
         return { status: 200, body: profilesAnswer() };
       }
       if (list.length >= MOST_PROFILES) return bad(409, `there can be ${MOST_PROFILES} profiles at most`);

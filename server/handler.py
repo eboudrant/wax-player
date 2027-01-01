@@ -109,7 +109,8 @@ POST /api/renderers/meters  {"udn": ..., "delay_ms"?, "power_w"?, "sensitivity"?
 Every request is about the profile its page chose (header X-Wax-Profile, or ?profile=): its likes, history, plays and
 stats; without one, or with one that does not exist, the first profile (server/profiles.py).
 GET  /api/profiles          who there is and who this request is about; POST {"name", "color"?} makes one, POST /api/profiles/<id>
-     {"name"?, "color"?, "admin"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like, listen or playlist (LAN only)
+     {"name"?, "color"?, "admin"?} changes it, POST /api/profiles/<id>/remove takes away one that has no like, listen or playlist (LAN only);
+     POST /api/profiles/order {"ids": all of them} gives their order
 Once an admin set a PIN, changes are an admin's but for those `anyone` lists (server/admins.py): 403 with "admin": true for the others.
 POST /api/admin/unlock {"pin"}: remembers this device; /lock forgets it; /pin {"pin", "current"?} sets or changes it, "" removes it. The
      page is given its token as a cookie; another client says {"token": true}, has it in the answer and sends it as X-Wax-Admin
@@ -1368,13 +1369,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": str(e)}, e.status)
 
     def _profiles_post(self, p: str, body: dict):
-        """The people who listen (server/profiles.py): one more, another name or colour, one made by mistake taken away."""
+        """The people who listen (server/profiles.py): one more, their order, another name or colour, one made by mistake taken away."""
         made = None
         try:
             m = re.fullmatch(r"/api/profiles(?:/([a-z0-9]{1,64})(/remove)?)?", p)
             if not m:
                 return self._404()
-            if not m.group(1):
+            if m.group(1) == "order" and not m.group(2):  # no id: those are "main" and hexadecimal
+                profiles.order(body.get("ids"))
+            elif not m.group(1):
                 made = profiles.add(body.get("name"), body.get("color"), body.get("admin", False))
             elif not m.group(2):
                 profiles.change(m.group(1), body)

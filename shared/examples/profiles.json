@@ -5,6 +5,7 @@
    "name": "Me",
    "color": "sand",
    "admin": true,
+   "place": 0,
    "empty": false
   }
  ],

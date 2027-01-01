@@ -987,7 +987,7 @@ class DoorHandler(Handler):
             self.wfile.write(body)
 
     def _own_profile(self) -> list[dict]:
-        return [{**p, "admin": False} for p in profiles.public() if p["id"] == self._profile()]
+        return [{**p, "admin": False, "place": 0} for p in profiles.public() if p["id"] == self._profile()]
 
     def _status(self) -> dict:
         s = super()._status()

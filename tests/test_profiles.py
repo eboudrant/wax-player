@@ -111,7 +111,7 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual(self.user_db("SELECT tag, created, added_by FROM album_tags"), [("late night", 5, "main")])
         pk = [r[1] for r in sorted(self.user_db("PRAGMA table_info(likes)"), key=lambda r: r[5]) if r[5]]
         self.assertEqual(pk, ["profile", "kind", "key"])  # one like of each album per person
-        self.assertEqual(profiles.all_profiles(), [{"id": "main", "name": "Me", "color": "", "can_edit": True}])
+        self.assertEqual(profiles.all_profiles(), [{"id": "main", "name": "Me", "color": "sand", "can_edit": True, "place": 0}])
         self.assertEqual(self.user_db("PRAGMA integrity_check"), [("ok",)])
 
     def test_it_runs_once(self):
@@ -506,6 +506,10 @@ class PeopleTest(Library):
     def names(self):
         return [p["name"] for p in profiles.public()]
 
+    def shown(self):
+        """As a page shows them."""
+        return [p["name"] for p in sorted(profiles.public(), key=lambda p: p["place"] or 99)]
+
     def refused(self, status, do, *args):
         with self.assertRaises(profiles.ProfileError) as e:
             do(*args)
@@ -533,7 +537,7 @@ class PeopleTest(Library):
         profiles.change(kim, {"name": "Kim"})
         profiles.change("main", {"name": "Robin", "color": "leaf"})
         self.assertEqual(self.names(), ["Robin", "Sam", "Kim"])
-        self.assertEqual(profiles.public()[2], {"id": kim, "name": "Kim", "color": "sky", "admin": False})
+        self.assertEqual(profiles.public()[2], {"id": kim, "name": "Kim", "color": "sky", "admin": False, "place": 0})
         for who in ("main", kim):
             with profiles.use(who):
                 self.assertTrue(database.get_album(1)["liked"])
@@ -555,6 +559,41 @@ class PeopleTest(Library):
         while len(profiles.public()) < profiles.MOST:
             profiles.add(f"Guest {len(profiles.public())}")
         self.refused(409, profiles.add, "One more")
+
+    def test_their_order(self):
+        """On the screen only: the first one goes on being who a request without a profile is about."""
+        kim = profiles.add("Kim")
+        colors = {p["id"]: p["color"] for p in profiles.public()}
+        n = profiles.changes
+        profiles.order([kim, "main", "sam"])
+        self.assertEqual((self.shown(), profiles.changes), (["Kim", "Me", "Sam"], n + 1))
+        self.assertEqual(self.names(), ["Me", "Sam", "Kim"], "clients in use take the first of the list for main")
+        self.assertEqual({p["id"]: p["color"] for p in profiles.public()}, colors, "no colour of its own: it keeps the one it was shown in")
+        profiles.order([kim, "main", "sam"])
+        self.assertEqual(profiles.changes, n + 1, "nothing new")
+        self.assertEqual((profiles.chosen(""), profiles.chosen("nobody")), ("main", "main"))
+        lee = profiles.add("Lee")
+        self.assertEqual(self.shown(), ["Kim", "Me", "Sam", "Lee"], "a new one comes last")
+        for ids in ([kim, "main", "sam"], [kim, "main", "sam", lee, lee], [kim, "main", "sam", "nobody"], []):
+            self.refused(409, profiles.order, ids)
+        for ids in (None, "main", {"main": 1}, [1, 2, 3, 4], [["main"]]):
+            self.refused(400, profiles.order, ids)
+        profiles.remove(kim)
+        profiles.change("main", {"name": "Robin"})
+        database.connect(Path(self.tmp.name) / "library.db", Path(self.tmp.name) / "user.db")  # and after a restart
+        self.assertEqual(self.shown(), ["Robin", "Sam", "Lee"])
+        profiles.order([lee, "sam", "main"])
+        self.assertEqual(self.shown(), ["Lee", "Sam", "Robin"])
+
+    def test_a_table_of_before_the_order_and_a_version_that_knows_none(self):
+        c = database.conn()
+        c.execute("ALTER TABLE u.profiles DROP COLUMN place")
+        profiles.setup(c)
+        self.assertEqual(self.shown(), ["Me", "Sam"])
+        profiles.order(["sam", "main"])
+        c.execute("INSERT INTO u.profiles (id, name, color, can_edit, created) VALUES ('kim', 'Kim', '', 0, 1)")  # as versions before it write
+        profiles.setup(c)
+        self.assertEqual(self.shown(), ["Sam", "Me", "Kim"])
 
     def test_only_an_empty_one_goes(self):
         self.refused(409, profiles.remove, "main")
@@ -637,13 +676,19 @@ class RequestTest(Library):
     def test_the_api(self):
         status, made = self.ask("/api/profiles", {"name": "Kim", "color": "rose"})
         kim = made["made"]
-        self.assertEqual((status, made["profiles"][-1]), (200, {"id": kim, "name": "Kim", "color": "rose", "admin": False, "empty": True}))
+        self.assertEqual((status, made["profiles"][-1]), (200, {"id": kim, "name": "Kim", "color": "rose", "admin": False, "place": 0, "empty": True}))
         s = self.ask("/api/status", headers={"X-Wax-Profile": kim})[1]
         self.assertEqual((s["profile"], [p["name"] for p in s["profiles"]]), (kim, ["Me", "Sam", "Kim"]))
         self.assertEqual(self.ask(f"/api/profiles/{kim}", {"name": "Alex"})[1]["profiles"][-1]["name"], "Alex")
         self.assertEqual(self.ask("/api/profiles", {"name": "alex"})[0], 409)
         self.assertEqual(self.ask("/api/profiles", {})[0], 400)
         self.assertEqual(self.ask("/api/profiles/nobody", {"name": "x"})[0], 404)
+        status, answer = self.ask("/api/profiles/order", {"ids": ["sam", kim, "main"]})
+        self.assertEqual(status, 200)
+        for said in (answer, self.ask("/api/profiles")[1], self.ask("/api/status")[1]):
+            self.assertEqual([(p["id"], p["place"]) for p in said["profiles"]], [("main", 3), ("sam", 1), (kim, 2)], "main first, whatever the order")
+        self.assertEqual(self.ask("/api/profiles/order", {"ids": ["sam"]})[0], 409)
+        self.assertEqual(self.ask("/api/profiles/order", {"ids": ["main", "sam", kim]})[0], 200)
         self.assertEqual(self.ask(f"/api/profiles/{kim}/remove", {}, {"CF-Connecting-IP": "203.0.113.9"})[0], 403)
         self.ask("/api/like", {"kind": "track", "id": 1, "liked": True}, {"X-Wax-Profile": kim})
         self.assertEqual(self.ask(f"/api/profiles/{kim}/remove", {})[0], 409)
