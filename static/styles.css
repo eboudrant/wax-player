@@ -411,7 +411,7 @@ a.info-chip:hover { background: rgb(var(--wx-primary) / 0.12); }
 .album-cover { aspect-ratio: 1; border-radius: var(--wx-radius-xl); overflow: hidden; background: rgb(var(--wx-surface-high)); box-shadow: 0 18px 40px rgb(var(--wx-scrim) / calc(0.45 * var(--wx-cast))); }
 .album-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .album-cover .cover-edit-btn { z-index: 1; }
-.discogs-credit { grid-column: 1 / -1; padding-top: 10px; font-size: var(--wx-text-xs); color: rgb(var(--wx-on-surface-v)); }
+.discogs-credit { grid-column: 1 / -1; padding-top: 7px; font-size: var(--wx-text-xs); color: rgb(var(--wx-outline)); }
 .discogs-credit a { text-decoration: underline; }
 .discogs-credit a:hover { color: rgb(var(--wx-primary)); }
 
