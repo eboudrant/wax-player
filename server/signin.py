@@ -128,8 +128,9 @@ def _note(sessions: dict, known: dict | None = None) -> None:
     _save("signed-in.json", {"sessions": sessions, "known": _sessions(True, "known") if known is None else known})
 
 
-def _people() -> list[dict]:
-    found = _settings().get("people")
+def _people(d: dict | None = None) -> list[dict]:
+    """`d`: of this reading of the list, and its very entries."""
+    found = (_settings() if d is None else d).get("people")
     fits = lambda p: isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k] for k in ("address", "profile"))  # noqa: E731
     return [p for p in found if fits(p)] if isinstance(found, list) else []
 
@@ -213,7 +214,11 @@ def configured(d: dict | None = None) -> bool:
 def _person(address: str) -> dict | None:
     """Whoever is on the list by this address, with a profile that is there: never another one in its place. Twice on the list: it is not said as whom,
     so nobody."""
-    there = [p for p in _people() if p["address"].lower() == address.lower()] if address.isascii() else []  # lower() makes an ASCII letter of a few others
+    return _one_of(_people(), address)
+
+
+def _one_of(people: list[dict], address: str) -> dict | None:
+    there = [p for p in people if p["address"].lower() == address.lower()] if address.isascii() else []  # lower() makes an ASCII letter of a few others
     return there[0] if len(there) == 1 and profiles.exists(there[0]["profile"]) else None
 
 
@@ -305,14 +310,14 @@ def _who_came(state: str, code: str, error: str, secret: str, known: str) -> tup
 
 def _listed(who: dict) -> dict:
     """The person of the list that Google's answer is about. At their first time the account's number is noted, and their mark made."""
-    there = person = _person(who["address"])
+    d = _settings(True)
+    there = person = _one_of(_people(d), who["address"])
     if not person or person.get("number") not in (None, "", who["number"]):
         print(f"  sign-in: {hidden(who['address'])} is not on the list")
         raise SignInError("not_listed", who["address"])
     if not person.get("number") or not person.get("mark"):
         person = {**person, "number": who["number"], "mark": secrets.token_hex(8)}
-        d = _settings(True)
-        _save("google-signin.json", {**d, "people": [person if p is there else p for p in d["people"]]})
+        _save("google-signin.json", {**d, "people": [person if p is there else p for p in d["people"]]})  # all of one reading
     return person
 
 

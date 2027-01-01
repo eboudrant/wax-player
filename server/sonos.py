@@ -10,12 +10,11 @@ Sonos does not document this side of its speakers. Written from https://sonos.sv
 
 from __future__ import annotations
 
-import ipaddress
 import threading
 import time
-import urllib.parse
 from dataclasses import dataclass
 
+from server.upnp import ssdp
 from server.upnp.device import Device, UpnpError, parse_xml
 
 ZGT = "urn:schemas-upnp-org:service:ZoneGroupTopology:1"
@@ -109,7 +108,7 @@ def refresh(devices: list[Device], now: bool = False) -> list[str]:
             dev.name = dict(g.rooms).get(dev.udn) or dev.name
     known = {d.udn for d in mine}
     with _lock:
-        return [g.location for g in {*_groups.values()} if g.leader not in known and _on_the_lan(g.location)]
+        return [g.location for g in {*_groups.values()} if g.leader not in known and ssdp.is_at_home(g.location)]
 
 
 def _keep(groups: list[Group], at: float) -> None:
@@ -122,14 +121,6 @@ def _keep(groups: list[Group], at: float) -> None:
         for g in groups:
             for udn in g.speakers:
                 _groups[udn], _read_at[udn] = g, at
-
-
-def _on_the_lan(location: str) -> bool:
-    try:
-        at = urllib.parse.urlparse(location)
-        return at.scheme == "http" and ipaddress.ip_address(at.hostname or "").is_private
-    except ValueError:
-        return False
 
 
 def group(udn: str) -> Group | None:
@@ -161,7 +152,8 @@ def room_names(udn: str) -> list[str]:
 
 def room_udns(udn: str) -> list[str]:
     """The speakers whose volume limits hold for this one's volume: every room's of its group."""
-    return [u for u, _ in group(udn).rooms] if room_names(udn) else [udn]
+    g = group(udn)  # once: the speaker may leave it meanwhile
+    return [u for u, _ in g.rooms] if g and g.leader == udn and len(g.rooms) > 1 else [udn]
 
 
 # ── the volume of a group ─────────────────────────────────

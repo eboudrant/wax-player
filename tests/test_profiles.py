@@ -481,6 +481,23 @@ class QueueTest(Library):
         saved = renderers.load_settings()
         self.assertEqual((saved.get("incognito"), saved["incognito_profiles"]), (None, {"sam": False}))
 
+    def test_what_somebody_chooses_while_another_profile_is_removed_stays(self):
+        gone, real, others = profiles.add("Gone"), renderers.load_settings, []
+        profiles.keep("incognito", False, gone)
+
+        def load():
+            saved = real()
+            if not others:  # read by `remove`, and not written yet
+                others.append(threading.Thread(target=profiles.keep, args=("incognito", True, "sam")))
+                others[0].start()
+                others[0].join(0.3)
+            return saved
+
+        with mock.patch.object(renderers, "load_settings", load):
+            profiles.remove(gone)
+            others[0].join()
+        self.assertEqual(renderers.load_settings()["incognito_profiles"], {"sam": True})
+
     def test_the_state_says_who_it_is_about_and_who_it_counts_for(self):
         with profiles.use("sam"):
             self.pl.play_tracks([1, 2], 0)

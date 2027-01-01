@@ -495,6 +495,20 @@ class SignInTest(test_door.Doors):
         with mock.patch.object(signin, "_save", looks):
             self.assertEqual(self.b.sign_in(), "/")
 
+    def test_the_list_is_read_anew_while_somebody_is_put_down(self):
+        """Another request reads the file in that moment: a first sign-in holds all the same."""
+        mark = signin.secrets.token_hex
+
+        def read_anew(n):
+            signin._read.clear()
+            self.assertEqual(len(signin._people()), 1)
+            return mark(n)
+
+        with mock.patch.object(signin.secrets, "token_hex", read_anew):
+            self.assertEqual(self.b.sign_in(), "/")
+        self.assertEqual(self.me()["profile"], "main")
+        self.assertTrue(signin._people()[0]["mark"])
+
     def test_a_name_that_looks_like_ours_is_not_ours(self):
         """A browser guards __Host- by the exact name; a sibling address of the domain could set one with a blank before it."""
         self.b.sign_in()
@@ -671,7 +685,7 @@ class SignInTest(test_door.Doors):
         class Pretend:
             def __init__(self, *_):
                 servers.append(self)
-                self.there = True
+                self.there = self.serves = True
 
             def serve_forever(self):
                 pass

@@ -16,6 +16,7 @@ from unittest import mock
 
 from server import config, database, player, renderers, streammagic
 from server.handler import Handler
+from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, Service, UpnpError
 
 
@@ -879,7 +880,7 @@ class PlayerLogicTest(unittest.TestCase):
             self.dev.transport = self.pl.transport = "PLAYING"
             with mock.patch.object(self.pl, "_seek_to") as seek:
                 goes_on()
-            seek.assert_called_once_with(160, by_itself=True)
+            seek.assert_called_once_with(160, by_itself=True, only=mock.ANY)
             self.pl.seek(10)  # a tap on the bar meanwhile: that is the last word
             with mock.patch.object(self.pl, "_seek_to") as seek:
                 goes_on()
@@ -984,8 +985,8 @@ class PlayerLogicTest(unittest.TestCase):
 
     def test_a_jump_counts_from_where_the_device_is_now(self):
         self.poll("PLAYING", 20)
-        self.pl.clock.lo -= 5
-        self.pl.clock.hi -= 5  # it has played on since the last reading
+        w = self.pl.clock.window
+        self.pl.clock.window = player.Window(w.key, w.lo - 5, w.hi - 5, w.seen)  # it has played on since the last reading
         self.assertIn(self.jumps(30)[0], ("0:00:55", "0:00:56"))
 
     def test_a_jump_past_an_end(self):
@@ -1390,6 +1391,154 @@ class PlayerLogicTest(unittest.TestCase):
             pl._loop()
         self.assertEqual(len(steps), 2)
 
+    def test_a_clock_that_is_set_back_while_it_is_read(self):
+        """A seek or a pause sets it back, while the device's thread, which holds no lock then, works out when to look again."""
+        clock, real = self.pl.clock, player.Window.spread
+
+        def spread(window):
+            clock.reset()
+            return real(window)
+
+        def heard():
+            clock.observe((0, "x"), 10, time.time(), 0.01)
+
+        with mock.patch.object(player.Window, "spread", spread):
+            heard()
+            self.assertTrue(0.3 <= self.pl._next_poll() <= 1.6)
+            heard()
+            self.assertAlmostEqual(self.pl._clock_json(True)["position"], 10.5, delta=0.3)
+        self.assertIsNone(clock.window)
+
+    def test_the_poll_thread_survives_an_error_about_when_to_look_again(self):
+        pl = player.Player(poll=False)
+        with (
+            mock.patch.object(pl, "_next_poll", side_effect=[TypeError("odd"), 0]),
+            mock.patch.object(player, "POLL_SECONDS", 0.01),
+            mock.patch.object(pl, "_step", side_effect=[None, SystemExit]) as step,
+            self.assertRaises(SystemExit),
+        ):
+            pl._loop()
+        self.assertEqual(step.call_count, 2)
+
+    def then(self, name, act):
+        """`name` of the player does what it does, and in that very moment `act` comes, as from another request. Once."""
+        real, done = getattr(self.pl, name), []
+
+        def both(*args, **more):
+            out = real(*args, **more)
+            if not done:
+                done.append(1)
+                act()
+            return out
+
+        return mock.patch.object(self.pl, name, both)
+
+    def test_another_track_is_chosen_just_before_the_last_one_goes_on_at_its_place(self):
+        self.poll("TRANSITIONING", 0)
+        with mock.patch.object(player.time, "sleep"), mock.patch.object(player.threading, "Thread") as thread:
+            self.pl._seek_once_playing(100)
+            goes_on, real = thread.call_args.kwargs["target"], self.pl._seek_to
+            self.dev.transport = self.pl.transport = "PLAYING"
+
+            def seek(*args, **more):
+                self.pl.play_tracks([2], 0)
+                real(*args, **more)
+
+            with mock.patch.object(self.pl, "_seek_to", seek):
+                goes_on()
+        self.assertNotIn("Seek", self.dev.calls, "it begins at its start")
+        self.assertIn("/media/2.", self.dev.uri)
+
+    def test_music_chosen_in_the_moment_of_a_stop_plays(self):
+        self.poll("PLAYING", 20)
+        with self.then("_hold", lambda: self.pl.play_tracks([2], 0)):
+            self.pl.stop()
+        self.assertNotIn("Stop", self.dev.calls)
+        self.assertEqual((self.dev.transport, self.pl.user_stopped), ("PLAYING", False))
+
+    def test_music_chosen_in_the_moment_in_which_it_goes_to_sleep_plays(self):
+        for name in ("_new_command", "_poll"):
+            with self.subTest(name), mock.patch.object(streammagic, "supported", return_value=True), mock.patch.object(streammagic, "set_power") as power:
+                self.pl.play_tracks([1], 0)
+                self.poll("PLAYING", 20)
+                self.pl.sleep.set(30)
+                with self.then(name, lambda: self.pl.play_tracks([2], 0)):
+                    self.pl.go_to_sleep()
+                power.assert_not_called()
+                self.assertEqual((self.dev.transport, self.pl.standby, self.pl.sleep.armed), ("PLAYING", False, False))
+
+    def test_a_look_that_began_earlier_and_ends_later_says_nothing(self):
+        """The device goes on to its next track between the two."""
+        self.poll("PLAYING", 199)
+        real, first = self.dev.call, self.dev.uri
+        self.dev.dur = 200
+
+        def call(service, action, **args):
+            if action == "GetVolume" and self.dev.uri == first:
+                e = self.pl.queue[1]
+                self.dev.uri, self.dev.rel = first.split("/media/")[0] + f"/media/{e.track}.flac?e={e.entry}", 1
+                self.pl._poll()
+                self.assertEqual(self.pl.index, 1)
+            return real(service, action, **args)
+
+        self.dev.call = call
+        self.pl._poll()
+        self.assertEqual((self.pl.index, self.pl.position), (1, 1.0))
+
+    def test_the_music_goes_elsewhere_while_the_device_is_put_to_sleep(self):
+        self.poll("PLAYING", 20)
+        with (
+            mock.patch.object(streammagic, "supported", return_value=True),
+            mock.patch.object(streammagic, "set_power") as power,
+            self.then("_poll", lambda: self.pl._hand_over(stop=False)),
+        ):
+            self.pl.go_to_sleep()
+        power.assert_not_called()
+        self.assertEqual((self.pl._slept, self.pl.sleep.armed), (None, False), "nothing of ours is there any more: the timer went with the music")
+
+    def test_a_look_that_fails_after_a_later_one_went_well(self):
+        self.poll("PLAYING", 20)
+        real, n = self.dev.call, []
+
+        def call(service, action, **args):
+            if action == "GetPositionInfo" and not n:
+                n.append(1)
+                self.pl.poll_once()  # a button's look, which gets its answer
+                raise UpnpError("timed out")
+            return real(service, action, **args)
+
+        self.dev.call = call
+        self.pl.poll_once()
+        self.assertEqual((self.pl.connected, self.pl.error), (True, ""))
+
+    def test_what_is_turned_off_or_taken_while_it_is_looked_at(self):
+        pl = self.pl
+
+        class Once:
+            """An attribute that is there for the first look only, as when another thread takes it away right after."""
+
+            def __init__(self, first, then=None):
+                self.all = [first]
+                self.then = then
+
+            def __get__(self, *_):
+                return self.all.pop() if self.all else self.then
+
+            def __set__(self, *_):
+                pass
+
+        for name in ("due", "given_up"):
+            with self.subTest(name):
+                sleep = type("Timer", (type(pl.sleep),), {"at": Once(1.0)})(pl)
+                self.assertTrue(getattr(sleep, name)())
+        with mock.patch.object(type(pl), "_group", Once((frozenset(), time.time())), create=True):
+            self.assertFalse(pl._group_moved("STOPPED", "http://x/"))
+        pl.play_tracks([1, 2, 1], 2)
+        uri = f"http://127.0.0.1/media/{pl.queue[2].track}.flac?e={pl.queue[2].entry}"
+        whole, shorter = pl.queue, pl.queue[:1]
+        with mock.patch.object(type(pl), "queue", Once(whole, shorter), create=True):
+            self.assertEqual(pl._queue_pos(uri), 2)
+
     def test_another_wax_player_on_the_same_device_is_another_source(self):
         """Two servers of the house, the second one restored from the first one's backup: the same port, the same queue."""
         ours = self.dev.uri
@@ -1601,7 +1750,10 @@ class OtherSourceTest(unittest.TestCase):
         self.assertEqual(s["position"], 42)
         self.assertIsNone(s["track"])
         self.assertTrue(s["has_next"] and s["has_previous"])
-        with urllib.request.urlopen(f"{self.base}/api/player/art?v={s['now']['art']}") as r:  # the cover, via the server
+        with (
+            mock.patch.object(ssdp, "is_at_home", return_value=True),  # where the pretend one is
+            urllib.request.urlopen(f"{self.base}/api/player/art?v={s['now']['art']}") as r,  # the cover, via the server
+        ):
             self.assertEqual((r.headers["Content-Type"], r.read()), ("image/jpeg", b"\xff\xd8\xfffake-jpeg"))
 
     def test_controls_go_to_the_device(self):

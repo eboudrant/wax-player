@@ -78,6 +78,7 @@ def set_client(client_id: str, client_secret: str) -> None:
         d = _load()
         if d.get("client_id") != client_id:  # another client: its tokens are not ours
             d = {}
+            _pending.clear()  # nor is the code that Google gave it
         d.update(client_id=client_id, client_secret=client_secret)
         _save(d)
 
@@ -150,6 +151,8 @@ def start_connect() -> dict:
     if status != 200 or "device_code" not in r:
         raise DriveError(f"Google refused: {r.get('error_description') or r.get('error') or status}", 502)
     with _lock:
+        if _load().get("client_id") != d["client_id"]:
+            raise DriveError("the Google API client was changed meanwhile: connect again", 409)
         _pending.clear()
         _pending.update(
             user_code=r["user_code"],
@@ -158,31 +161,32 @@ def start_connect() -> dict:
             device_code=r["device_code"],
             interval=max(1, int(r.get("interval", 5))),
         )
-    if _poll_thread is None or not _poll_thread.is_alive():
-        _poll_thread = threading.Thread(target=_poll, name="gdrive-connect", daemon=True)
-        _poll_thread.start()
+    _poll_thread = threading.Thread(target=_poll, args=(r["device_code"],), name="gdrive-connect", daemon=True)  # one for each code: it ends with it
+    _poll_thread.start()
     return state()
 
 
-def _poll() -> None:
+def _poll(code: str) -> None:
     while True:
         with _lock:
             p = dict(_pending)
-        if not p.get("device_code") or p.get("error"):
-            return
-        if time.time() > p["expires"]:
-            _pending.update(error="the code expired: connect again")
-            return
+            if p.get("device_code") != code or p.get("error"):
+                return  # a new code was asked for meanwhile, or none is wanted any more
+            if time.time() > p["expires"]:
+                _pending.update(error="the code expired: connect again")
+                return
         time.sleep(p["interval"])
         with _lock:
-            if _pending.get("device_code") != p["device_code"]:
-                continue  # a new code was asked for meanwhile
+            if _pending.get("device_code") != code:
+                return
         try:
             done = poll_once()
         except DriveError:
             continue  # not reached this time: the code is good until it expires
         except OSError as e:
-            _pending.update(error=f"the sign-in could not be saved: {e}")
+            with _lock:
+                if _pending.get("device_code") == code:
+                    _pending.update(error=f"the sign-in could not be saved: {e}")
             return
         if done:
             return
@@ -200,8 +204,9 @@ def poll_once() -> bool:
         f"{OAUTH}/token",
         {"client_id": d.get("client_id", ""), "client_secret": d.get("client_secret", ""), "device_code": p["device_code"], "grant_type": DEVICE_GRANT},
     )
-    if status == 200 and r.get("refresh_token"):
-        with _lock:
+    with _lock:
+        wanted = _pending.get("device_code") == p["device_code"]  # not disconnected, no other client and no newer code while Google answered
+        if wanted and status == 200 and r.get("refresh_token"):
             d = _load()
             d.update(
                 refresh_token=r["refresh_token"],
@@ -213,18 +218,21 @@ def poll_once() -> bool:
             _save(d)
             _pending.clear()
             changes += 1
-        return True
-    err = r.get("error", "")
-    if err == "authorization_pending":
-        return False
-    if err == "slow_down":
-        _pending["interval"] = p["interval"] + 5
-        return False
-    _pending.update(
-        error={"access_denied": "access was refused on the Google page", "expired_token": "the code expired: connect again"}.get(
-            err, f"Google: {err or status}"
-        )
-    )
+            return True
+        err = r.get("error", "")
+        if wanted and err == "authorization_pending":
+            return False
+        if wanted and err == "slow_down":
+            _pending["interval"] = p["interval"] + 5
+            return False
+        if wanted:
+            _pending.update(
+                error={"access_denied": "access was refused on the Google page", "expired_token": "the code expired: connect again"}.get(
+                    err, f"Google: {err or status}"
+                )
+            )
+            return True
+    _revoke(r.get("refresh_token"))
     return True
 
 
@@ -242,6 +250,11 @@ def disconnect() -> None:
         _save(d)
         _pending.clear()
         changes += 1
+    _revoke(token)
+
+
+def _revoke(token: str | None) -> None:
+    """(no lock held) Google is told that it is not wanted any more."""
     if token:
         try:
             _form(f"{OAUTH}/revoke", {"token": token})

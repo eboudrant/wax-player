@@ -46,6 +46,7 @@ class Zones(unittest.TestCase):
             for udn in (self.evo.udn, browser.udn_of(MAC), browser.udn_of(PHONE)):
                 renderers._devices.pop(udn, None)
         player._zones.clear()
+        player._chosen.clear()
         renderers.SETTINGS_FILE, player.POLL_SECONDS, config.DATA_DIR, config.PUBLIC_HOST, player.POLL_ZONES = self.saved
         self.tmp.cleanup()
 
@@ -95,6 +96,65 @@ class ZonesTest(Zones):
         self.assertEqual(self.mac.want, "STOPPED", "the browser went quiet")
         self.assertEqual(mac.state()["queue_length"], 0)
         self.assertEqual(player.default_udn(PHONE), self.evo.udn, "a new page starts on the last network device")
+
+    def test_a_tap_put_right_at_once_takes_the_music_along(self):
+        """The page still names the device it was on: its queue has gone to the one of the first tap."""
+        room = self._room("uuid:room", "Kitchen")
+        mac = player.zone(browser.udn_of(MAC))
+        player.choose(MAC, mac, browser.udn_of(MAC))
+        mac.play_tracks([1, 2, 3], 1)
+        self.mac.sync("tab", {"cmd": self.mac.cmd, "uri": self.mac.uri, "state": "PLAYING", "position": 42, "duration": 200})
+        mac._poll()
+        player.choose(MAC, mac, self.evo.udn)
+        s = player.choose(MAC, mac, room.udn)
+        self.assertEqual((s["zone"], s["track"]["title"], s["queue_length"]), (room.udn, "Song 2", 3))
+        self.assertEqual((room.transport, self.evo.transport), ("PLAYING", "STOPPED"))
+
+    def test_a_tap_put_right_at_once_leaves_the_music_of_others(self):
+        """Nothing went along with the first tap: what plays there is somebody else's, and stays."""
+        room, evo = self._room("uuid:room", "Kitchen"), player.zone(self.evo.udn)
+        evo.device = self.evo
+        for to in (room.udn, browser.udn_of(MAC)):
+            with self.subTest(to=to):
+                mac = player.zone(browser.udn_of(MAC))
+                player.choose(MAC, mac, browser.udn_of(MAC))
+                evo.play_tracks([3], 0)  # in the living room
+                player.choose(MAC, mac, self.evo.udn)
+                s = player.choose(MAC, mac, to)
+                self.assertEqual((s["zone"], s["queue_length"]), (to, 0))
+                self.assertEqual((self.evo.transport, [e.track for e in evo.queue]), ("PLAYING", [3]))
+
+    def test_an_album_begun_there_while_the_music_was_on_its_way_stays(self):
+        mac = player.zone(browser.udn_of(MAC))
+        player.choose(MAC, mac, browser.udn_of(MAC))
+        mac.play_tracks([1, 2], 0)
+        self.mac.sync("tab", {"cmd": self.mac.cmd, "uri": self.mac.uri, "state": "PLAYING", "position": 10, "duration": 200})
+        mac._poll()
+        evo, real = player.zone(self.evo.udn), mac._hand_over
+
+        def hand_over(*args, **more):
+            moved = real(*args, **more)
+            evo.device = self.evo
+            evo.play_tracks([3], 0)  # somebody else, in the living room
+            return moved
+
+        with mock.patch.object(mac, "_hand_over", hand_over):
+            s = player.choose(MAC, mac, self.evo.udn)
+        self.assertEqual((s["track"]["title"], [e.track for e in evo.queue]), ("Song 3", [3]))
+        self.assertEqual(([e.track for e in mac.queue], self.mac.want), ([1, 2], "PLAYING"), "the music that was on its way goes on where it was")
+
+    def test_a_choice_waits_for_one_that_leaves_the_same_device_and_for_no_other(self):
+        mac, phone = player.zone(browser.udn_of(MAC)), player.zone(browser.udn_of(PHONE))
+        mac.leaving.acquire()  # a choice from there waits for a silent device
+        done = []
+        same = threading.Thread(target=lambda: done.append(player.choose(MAC, mac, self.evo.udn)["zone"]))
+        same.start()
+        player.choose(PHONE, phone, browser.udn_of(PHONE))  # another room: at once
+        same.join(0.2)
+        self.assertEqual(done, [])
+        mac.leaving.release()
+        same.join(10)
+        self.assertEqual(done, [self.evo.udn])
 
     def test_a_device_that_plays_keeps_its_music(self):
         evo = player.zone(self.evo.udn)

@@ -16,6 +16,7 @@ from unittest import mock
 
 from server import access, backup, browser, config, covers, database, events, fetching, gdrive, handler, libraries, meters, player, renderers, smaller, waveform
 from server.handler import Handler
+from server.upnp import device
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
@@ -286,7 +287,7 @@ class HandlerTest(unittest.TestCase):
         r = io.BytesIO(data)
         r.headers = headers(Content_Type=ctype)
         both = contextlib.ExitStack()
-        both.enter_context(mock.patch("urllib.request.urlopen", return_value=r))  # of a device
+        both.enter_context(mock.patch.object(device, "_open", return_value=r))
         both.enter_context(mock.patch.object(fetching, "_open", return_value=r))
         return both
 

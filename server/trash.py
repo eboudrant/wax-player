@@ -93,7 +93,7 @@ def _check(headers, typed: str, expected: str, exact: bool = False) -> None:
     if through_tunnel(headers):
         raise RemoveError("files can only be removed from the local network", 403)
     same = (typed or "").strip() == expected if exact else _plain(typed or "") == _plain(expected)
-    if not same:
+    if not same or not (typed or "").strip():  # an album without a title is no reason to go on with nothing typed
         raise RemoveError("the confirmation does not match", 400)
 
 

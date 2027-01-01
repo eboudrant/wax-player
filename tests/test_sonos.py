@@ -123,6 +123,9 @@ class SonosTest(unittest.TestCase):
         self.assertEqual([s.calls.count("GetZoneGroupState") for s in self.home.speakers.values()], asked, "not asked again at once")
 
     def test_a_leader_the_search_missed_is_found_through_its_group(self):
+        home = mock.patch.object(sonos.ssdp, "is_at_home", lambda location: location.startswith("http://127.0.0.1:"))  # where the pretend ones are
+        home.start()
+        self.addCleanup(home.stop)
         self.home.add("RINCON_A1400", "One")
         self.home.add("RINCON_B1400", "Kitchen")
         self.home.join("RINCON_A1400", "RINCON_B1400")
@@ -186,6 +189,20 @@ class SonosTest(unittest.TestCase):
         player.choose(PAGE, there, "uuid:RINCON_D1400")  # another room, then the one that left: it is itself again
         player.choose(PAGE, self.on("D"), "uuid:RINCON_A1400")
         self.assertEqual(self.on("A").zone_udn(), "uuid:RINCON_A1400")
+
+    def test_a_speaker_that_leaves_its_group_while_its_rooms_are_asked_for(self):
+        g = sonos.Group("uuid:a", (("uuid:a", "One"), ("uuid:b", "Two")), frozenset(("uuid:a", "uuid:b")), "http://192.168.1.5/d.xml")
+        with mock.patch.object(sonos, "group", side_effect=[g, None]):
+            self.assertEqual(sonos.room_udns("uuid:a"), ["uuid:a", "uuid:b"])
+
+    def test_two_looks_that_find_the_new_leader_at_once_lose_nothing(self):
+        """The second has found it too, and the queue is there already."""
+        self.house()
+        pl = self.play_on("A")
+        uri, heir = self.speaker("A").uri, renderers.get("uuid:RINCON_B1400")
+        self.assertTrue(player._music_moved(pl, heir, uri))
+        self.assertFalse(player._music_moved(pl, heir, uri))
+        self.assertEqual((len(pl.queue), len(player.zone(heir.udn).queue)), (0, 3))
 
     def test_the_old_leader_can_stay_as_a_follower(self):
         self.house()

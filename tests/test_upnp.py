@@ -1,7 +1,9 @@
 """UPnP helpers: time formats, DIDL-Lite escaping, XML safety, SOAP faults, SSDP headers, renderer filter."""
 
 import http.client
+import http.server
 import io
+import threading
 import time
 import unittest
 import urllib.error
@@ -45,12 +47,72 @@ class UpnpTest(unittest.TestCase):
         """Not OSErrors nor ValueErrors: one such device ended the search for all the others."""
         with self.assertRaises(UpnpError):
             device.parse_xml(b"<html><br></html")
-        with mock.patch.object(device.urllib.request, "urlopen", side_effect=http.client.BadStatusLine("?")):
+        with mock.patch.object(device, "_open", side_effect=http.client.BadStatusLine("?")):
             with self.assertRaises(UpnpError):
                 device.http_get("http://10.0.0.9/desc.xml")
             dev = device.Device("http://10.0.0.9/desc.xml", "uuid:x", "X", "", "", "", {device.AVT: device.Service(device.AVT, "http://10.0.0.9/c", "")})
             with self.assertRaises(UpnpError):
                 dev.call(device.AVT, "Stop", InstanceID=0)
+
+    def described(self, control, event="/e", base="", service=device.AVT):
+        text = (
+            f'<root xmlns="urn:schemas-upnp-org:device-1-0">{base and f"<URLBase>{base}</URLBase>"}<device><UDN>uuid:x</UDN><serviceList><service>'
+            f"<serviceType>{service}</serviceType><controlURL>{control}</controlURL><eventSubURL>{event}</eventSubURL></service></serviceList></device></root>"
+        )
+        with mock.patch.object(device, "http_get", return_value=text.encode()):
+            return device.load("http://10.0.0.9:80/d.xml").services
+
+    def test_its_commands_stay_at_its_own_address(self):
+        for control, base in (("/c", ""), ("http://10.0.0.9:8050/c", ""), ("c", "http://10.0.0.9:1400/x/")):
+            self.assertTrue(self.described(control, base=base)[device.AVT].control_url.startswith("http://10.0.0.9"))
+        for how in (
+            {"control": "http://10.0.0.1/c"},
+            {"control": "//127.0.0.1/c"},
+            {"control": "/c", "base": "http://10.0.0.1/"},
+            {"control": "/c", "event": "http://10.0.0.1/e"},
+        ):
+            with self.subTest(how=how), self.assertRaises(device.Elsewhere):
+                self.described(**how)
+        with self.assertRaises(UpnpError):
+            self.described("http://[bad/c")
+        self.assertEqual(self.described("http://10.0.0.1/c", service="urn:x:service:Shop:1"), {}, "one we do not need is left out")
+
+    def test_an_answer_has_an_end_and_leads_nowhere(self):
+        says = {}
+
+        class Player(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                asked.append(self.path)
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))  # closed with something unread, the answer may be lost on its way
+                self.wfile.write(says[self.path])
+
+            do_POST = do_GET
+
+        asked = []
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Player)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        at = f"http://127.0.0.1:{server.server_port}"
+        says |= {
+            "/long": b"HTTP/1.0 200 OK\r\n\r\n" + b"x" * (device.MOST + 1),
+            "/on": f"HTTP/1.0 302 Found\r\nLocation: {at}/there\r\n\r\n".encode(),
+            "/there": b"",
+        }
+        dev = device.Device(f"{at}/d.xml", "uuid:x", "X", "", "", "", {device.AVT: device.Service(device.AVT, f"{at}/long", "")})
+        with self.assertRaisesRegex(UpnpError, "no end"):
+            device.http_get(f"{at}/long")
+        with self.assertRaisesRegex(UpnpError, "no end"):
+            dev.call(device.AVT, "Stop")
+        with self.assertRaises(urllib.error.HTTPError):
+            device.http_get(f"{at}/on")
+        dev.services[device.AVT].control_url = f"{at}/on"
+        with self.assertRaises(UpnpError):
+            dev.call(device.AVT, "Stop")
+        self.assertNotIn("/there", asked)
 
     def test_one_bad_device_does_not_hide_the_others(self):
         description = (
@@ -116,7 +178,7 @@ class UpnpTest(unittest.TestCase):
         dev = Device("http://127.0.0.1/", "uuid:1", "Amp", "", "", "", {AVT: Service(AVT, "http://127.0.0.1/c", "")})
         for error in (ConnectionResetError("reset"), TimeoutError("timed out"), http.client.IncompleteRead(b"<s:Env")):
             refused = urllib.error.HTTPError("http://127.0.0.1/c", 500, "Error", {}, Body())
-            with self.subTest(type(error).__name__), mock.patch.object(device.urllib.request, "urlopen", side_effect=refused):
+            with self.subTest(type(error).__name__), mock.patch.object(device, "_open", side_effect=refused):
                 with self.assertRaisesRegex(UpnpError, "Play failed") as e:
                     dev.call(AVT, "Play", InstanceID=0)
                 self.assertEqual(e.exception.status, 500)

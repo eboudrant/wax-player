@@ -1,7 +1,10 @@
 """The switch of the port for outside (Settings > Wax Everywhere): it alone opens it, and never without an admin PIN."""
 
+import itertools
 import json
 import os
+import socket
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -57,6 +60,132 @@ class SwitchTest(test_door.Doors):
         self.saved()
         self.assertEqual(self.turn(True)[0], 200)
         self.assertTrue(door.is_open())
+
+    def until(self, true, seconds=5):
+        end = time.monotonic() + seconds
+        while not true() and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertTrue(true())
+
+    def ends(self, server):
+        """Its thread ends for a reason of its own."""
+        with mock.patch.object(server, "service_actions", side_effect=OSError("odd")), mock.patch.object(threading, "excepthook"):
+            self.until(lambda: not server.serves)
+
+    def test_a_port_that_stopped_by_itself_is_opened_anew(self):
+        self.opened()
+        first = door._server
+        with mock.patch.object(door.invitation, "end") as invitations:
+            self.ends(first)
+            self.until(lambda: door.is_open())
+        self.assertEqual(invitations.call_count, 1)
+        self.assertIsNot(door._server, first)
+        self.assertEqual(first.socket.fileno(), -1, "closed")
+        with socket.create_connection(("127.0.0.1", door._server.server_address[1]), timeout=5) as c:
+            c.sendall(b"GET /auth/ HTTP/1.0\r\n\r\n")
+            self.assertIn(b"HTTP/1", c.recv(100), "it answers")
+
+    def test_one_that_stops_at_once_each_time_is_tried_less_and_less(self):
+        self.opened()
+        made, real = [], door.DoorServer.serve_forever
+
+        def serve(server, *_):
+            made.append(time.monotonic())
+            real(server, 0.01)
+
+        odd = mock.patch.object(door.DoorServer, "service_actions", side_effect=OSError("odd"))
+        quiet = mock.patch.object(threading, "excepthook")
+        with (
+            odd,
+            quiet,
+            mock.patch.object(door.DoorServer, "serve_forever", serve),
+            mock.patch.object(door, "LONGEST", 0.5),
+            mock.patch("builtins.print") as said,
+        ):
+            time.sleep(2.5)  # the first one looks up twice a second
+            self.assertFalse(door.is_open())
+            waits = [b - a for a, b in itertools.pairwise(made)]
+            self.assertTrue(2 <= len(made) <= 8, made)
+            self.assertGreater(waits[-1], waits[0])
+            self.assertEqual(sum("stopped by itself" in str(c) for c in said.call_args_list), 1, "said once")
+            door.stop()
+
+    def test_a_port_that_is_taken_for_a_while(self):
+        self.opened()
+        real, tries = door.DoorServer, []
+
+        def taken(*args):
+            tries.append(1)
+            if len(tries) < 3:
+                raise OSError(48, "taken")
+            return real(*args)
+
+        with mock.patch.object(door, "DoorServer", taken):
+            self.ends(door._server)
+            self.until(door.is_open)
+        self.assertEqual(len(tries), 3)
+
+    def waits(self):
+        """It stopped by itself, and cannot be opened for now."""
+        self.opened()
+        p = mock.patch.object(door, "DoorServer", side_effect=OSError(48, "taken"))
+        p.start()
+        self.ends(door._server)
+        self.until(lambda: door._server is None)
+        self.assertFalse(door.is_open())
+        return p
+
+    def test_the_pin_goes_while_it_waits(self):
+        p = self.waits()
+        (self.root / "admin.json").unlink()
+        self.until(lambda: door._looker is None)
+        p.stop()
+        time.sleep(0.2)
+        self.assertEqual((door.is_open(), door._server, signin._settings()["on"]), (False, None, False))
+
+    def test_the_switch_while_it_waits(self):
+        p = self.waits()
+        self.assertEqual(self.turn(False)[1]["open"], False)
+        self.assertIsNone(door._looker)
+        p.stop()
+        time.sleep(0.2)
+        self.assertFalse(door.is_open(), "off is off")
+        with mock.patch.object(door, "LOOK", 30):  # not by the next look: by the switch
+            self.assertEqual(self.turn(True)[1]["open"], True)
+
+    def test_switched_on_again_while_it_waits_is_open_at_once(self):
+        p = self.waits()
+        p.stop()
+        looker = door._looker
+        with mock.patch.object(door, "_look"):
+            self.assertEqual(self.turn(True)[1]["open"], True)
+        self.assertIsNot(door._looker, looker)
+
+    def test_closed_with_the_server_while_it_waits(self):
+        p = self.waits()
+        door.stop()
+        door.stop()
+        p.stop()
+        time.sleep(0.2)
+        self.assertEqual((door.is_open(), door._server, door._looker), (False, None, None))
+
+    def test_no_thread_to_be_had(self):
+        self.pin()
+        real = threading.Thread.start
+        for name in ("door", "door-look"):
+            with self.subTest(name):
+
+                def start(thread, name=name):
+                    if thread.name == name:
+                        raise RuntimeError("can't start new thread")
+                    real(thread)
+
+                with mock.patch.object(threading.Thread, "start", start):
+                    self.saved()
+                    self.assertEqual(self.turn(True)[1]["open"], False)
+                self.assertIsNone(door._server)
+                door.stop()  # comes back
+                self.assertEqual(self.turn(False)[0], 200)
 
     def test_a_fresh_server_is_closed_whatever_the_file_of_the_project_says(self):
         for asked, never in ((False, False), (True, False), (False, True)):
@@ -132,7 +261,7 @@ class SwitchTest(test_door.Doors):
             self.opened()
             (self.root / "admin.json").unlink()
             self.assertEqual((signin._settings()["on"], signin.is_on()), (True, False), "before anybody has looked")
-        door._look(door._server)
+        door._look(door._looker)
         self.closes()
         self.assertEqual((signin._settings()["on"], self.shown()["why"]), (False, "pin"))
         self.assertTrue(access.own_door)

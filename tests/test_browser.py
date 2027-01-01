@@ -4,6 +4,7 @@ page is "not connected", files go out as they are, and listens are recorded."""
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -171,6 +172,19 @@ class BrowserTest(unittest.TestCase):
         self.page.sync()  # reloaded: back at once
         self.pl.poll_once()
         self.assertTrue(self.pl.state()["connected"])
+
+    def test_one_that_is_just_being_added_is_not_forgotten(self):
+        """Two pages open at the same moment: the second is registered before the first has said anything. And one that closed goes, as before."""
+        first = browser.register("first-browser-1", "Chrome")
+        browser.register("second-browser-1", "Safari")
+        self.assertIs(renderers.get(first.udn), first)
+        first.sync("tab-1", {}, claim=True)
+        first.bye("tab-1")
+        browser.register("third-browser-1", "Firefox")
+        self.assertIsNone(renderers.get(first.udn))
+        with mock.patch.object(browser.time, "time", return_value=time.time() + browser.FORGET + 60):  # it never said anything: not kept for ever
+            browser.register("fourth-browser-1", "Firefox")
+            self.assertIsNone(renderers.get(browser.udn_of("second-browser-1")))
 
     def test_other_browsers_are_not_listed(self):
         browser.register("other-browser-1", "Safari on iPhone")
