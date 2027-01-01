@@ -26,7 +26,7 @@ import urllib.request
 from collections import deque
 from pathlib import Path
 
-from server import config, database, metadata
+from server import config, database, fetching, metadata
 
 API = "https://api.discogs.com"  # moved to a fake server in tests
 SITE = "https://www.discogs.com"
@@ -174,19 +174,16 @@ def request(path: str, params: dict | None = None, background: bool = False, tok
     if not token:
         raise DiscogsError("no Discogs token", 409)
     url = f"{API}{path}" + (f"?{urllib.parse.urlencode(params)}" if params else "")
-    if not url.startswith(("https://", "http://127.0.0.1")):  # Discogs over https; a fake server on localhost in tests
-        raise DiscogsError("refused url")
     _wait_turn(background)
     req = urllib.request.Request(url, headers={"User-Agent": metadata.USER_AGENT, "Accept": "application/json"})
     req.add_unredirected_header("Authorization", f"Discogs token={token}")
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:  # nosec B310 - https only, checked above
-            _note_remaining(r.headers)
-            data = json.loads(r.read() or b"{}")
-            return data if isinstance(data, dict) else {}
+        _, headers, got = fetching.ask(req, follow=False)  # the token goes to Discogs only
+        _note_remaining(headers)
+        data = fetching.parsed(got or b"{}")
+        return data if isinstance(data, dict) else {}
     except urllib.error.HTTPError as e:
         _note_remaining(e.headers)
-        e.close()
         if e.code == 404:
             return {}
         if e.code == 401:

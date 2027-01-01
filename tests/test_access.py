@@ -1,5 +1,6 @@
 """Who a request comes from (server/access.py), and what the handler does with it: names, tunnels, pictures, slow senders."""
 
+import contextlib
 import http.client
 import http.server
 import io
@@ -13,7 +14,7 @@ from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from server import access, backup, browser, config, covers, database, events, gdrive, handler, libraries, meters, player, renderers, smaller, waveform
+from server import access, backup, browser, config, covers, database, events, fetching, gdrive, handler, libraries, meters, player, renderers, smaller, waveform
 from server.handler import Handler
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
@@ -284,8 +285,10 @@ class HandlerTest(unittest.TestCase):
     def online(self, data, ctype):
         r = io.BytesIO(data)
         r.headers = headers(Content_Type=ctype)
-        r.geturl = lambda: "https://archive.org/x"
-        return mock.patch("urllib.request.urlopen", return_value=r)
+        both = contextlib.ExitStack()
+        both.enter_context(mock.patch("urllib.request.urlopen", return_value=r))  # of a device
+        both.enter_context(mock.patch.object(fetching, "_open", return_value=r))
+        return both
 
     def test_pictures_are_pictures(self):
         zone = mock.patch.object(player, "now_art_url", side_effect=lambda _z: f"http://10.0.0.20/{time.monotonic_ns()}")

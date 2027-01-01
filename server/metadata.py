@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from server import config, database
+from server import config, database, fetching
 
 USER_AGENT = "wax-player/0.1 (+https://github.com/eboudrant/wax-player)"
 MB = "https://musicbrainz.org/ws/2"
@@ -52,11 +52,11 @@ def state() -> dict:
 # ── HTTP ──────────────────────────────────────────────────
 
 
-class TooLong(ValueError):
-    pass
+TooLong = fetching.TooLong
+HOSTS = ("musicbrainz.org", "wikidata.org", "wikipedia.org", "apple.com", "deezer.com")
 
 
-def http_json(url: str, tries: int = 3, most: int | None = None) -> dict:
+def http_json(url: str, tries: int = 3, most: int = fetching.MOST) -> dict:
     """GET JSON with the project User-Agent; retries on rate limits and server errors. `most`: a longer answer is a ValueError."""
     if not url.startswith("https://"):
         raise ValueError(f"refusing non-HTTPS URL: {url}")
@@ -70,11 +70,7 @@ def http_json(url: str, tries: int = 3, most: int | None = None) -> dict:
                 _mb_last = time.time()
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:  # nosec B310 - https only, checked above
-                data = r.read() if most is None else r.read(most + 1)
-                if most is not None and len(data) > most:
-                    raise TooLong("a longer answer than is read")
-                return json.loads(data)
+            return fetching.parsed(fetching.ask(req, most=most, hosts=HOSTS)[2])
         except TooLong:
             raise
         except urllib.error.HTTPError as e:

@@ -24,7 +24,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from server import backup, config, launch, releasenotes, renderers, versions
+from server import backup, config, fetching, launch, releasenotes, renderers, versions
 
 REPO = "eboudrant/wax-player"
 API = "https://api.github.com"
@@ -132,9 +132,9 @@ def _ask(etag: str) -> tuple[int, dict, str]:
         headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json", **({"If-None-Match": etag} if etag else {})},
     )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # nosec B310 - a fixed https address
-            body = json.loads(r.read(256 * 1024) or b"{}")
-            return r.status, body if isinstance(body, dict) else {}, r.headers.get("ETag", "")
+        status, headers, got = fetching.ask(req, timeout=TIMEOUT, most=256 * 1024)
+        body = fetching.parsed(got or b"{}")
+        return status, body if isinstance(body, dict) else {}, headers.get("ETag", "")
     except urllib.error.HTTPError as e:
         if e.code == 304:
             return 304, {}, etag
@@ -143,8 +143,7 @@ def _ask(etag: str) -> tuple[int, dict, str]:
 
 def _download(version: str, name: str, limit: int) -> bytes:
     req = urllib.request.Request(f"{DOWNLOADS}/v{version}/{name}", headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # nosec B310 - a fixed https address
-        return r.read(limit)
+    return fetching.ask(req, timeout=TIMEOUT, most=limit)[2]
 
 
 def about(version: str) -> dict | None:

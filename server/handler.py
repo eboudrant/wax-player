@@ -139,6 +139,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import http.client
 import http.server
 import json
 import mimetypes
@@ -258,6 +259,23 @@ class BadBody(ValueError):
         self.status = status
 
 
+class _AsSent:
+    """The lines of a request as they come, kept for a look at them."""
+
+    def __init__(self, rfile, first: bytes):
+        self._rfile, self.lines = rfile, [first]
+
+    def readline(self, most: int = -1) -> bytes:
+        line = self._rfile.readline(most)
+        self.lines.append(line)
+        return line
+
+    def are_good(self) -> bool:
+        """Each ends as the others do, and holds no other sign for an end: some programs take that for one, and some do not."""
+        ends = {b"\r\n" if line.endswith(b"\r\n") else line[-1:] for line in self.lines}
+        return ends in ({b"\r\n"}, {b"\n"}) and not any(b"\r" in line.removesuffix(b"\r\n") for line in self.lines)
+
+
 class Server(http.server.ThreadingHTTPServer):
     # connections that may wait to be taken: a page fetches each cover over its own, several pages and clients at once. Python's own number
     # is 5: on Linux the next ones were let in a second late or more, elsewhere refused
@@ -289,6 +307,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "wax-player"
     at_door = False  # the port for outside has its own (server/door.py)
     timeout = 60  # seconds for each part of a request to arrive; none for the answer at home (send_response): a paused player reads on later
+
+    def parse_request(self) -> bool:
+        """False: answered already. A request whose lines are broken is refused here, at both ports, before anything goes by its headers."""
+        rest, self.rfile = self.rfile, _AsSent(self.rfile, self.raw_requestline)
+        try:
+            words = self.raw_requestline.split()
+            if len(words) == 2:  # no version: from before there were headers
+                return self._refuse_lines()
+            if not super().parse_request():
+                return False
+            if not self.rfile.are_good() or access.broken(self.headers):
+                return self._refuse_lines()
+            return True
+        finally:
+            self.rfile = rest
+
+    def _refuse_lines(self) -> bool:
+        self.close_connection = True
+        self.request_version, self.requestline = "HTTP/1.0", ""  # said in the log without what they sent
+        self.command = getattr(self, "command", None) or ""
+        self.send_error(400, "The lines of this request are broken")
+        return False
 
     def log_message(self, fmt, *args):
         status = args[1] if len(args) > 1 else "?"
@@ -843,9 +883,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p.startswith("/api/admin/"):
             return self._admin_post(p, body)
         if p.startswith("/api/library/"):
-            done = self._library_files(p, body)
-            if done is not None:
-                return done
+            return self._library_files(p, body)
         if p.startswith("/api/backup/"):
             return self._backup_post(p, body)
         if p in ("/api/outside/reserve", "/api/outside/prove"):
@@ -1483,7 +1521,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"error": str(e)}, e.status)
         except (TypeError, ValueError):
             return self.send_json({"error": "album_id and keep_id are numbers"}, 400)
-        return None
+        return self._404()
 
     def _profile(self) -> str:
         return profiles.chosen((self.headers.get("X-Wax-Profile") or self._query("profile"))[:64])
@@ -1694,7 +1732,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with urllib.request.urlopen(req, timeout=5) as r:  # nosec B310 - http(s) only, checked above
                     ctype = r.headers.get("Content-Type", "")
                     data = r.read(MAX_ART_BYTES + 1)
-            except (OSError, ValueError):
+            except (OSError, ValueError, http.client.HTTPException):
                 return self._404()
             kind = covers.picture_type(data)[0]
             if not ctype.startswith("image/") or not kind or len(data) > MAX_ART_BYTES:

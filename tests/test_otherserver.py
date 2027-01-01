@@ -31,6 +31,9 @@ class Theirs(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/api/player" and self.server.raw:
+            self.wfile.write(self.server.raw)
+            return
         self.server.asked.append((self.path, self.headers.get("X-Wax-Zone"), self.headers.get("X-Wax-Relay")))
         found = self.server.answers.get(self.path)
         self.answer(found if found is not None else {"error": "not found"}, 200 if found is not None else 404)
@@ -67,7 +70,7 @@ class OtherServerTest(unittest.TestCase):
         self.pl.select(self.dev.udn)
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Theirs)
-        self.server.asked, self.server.told, self.server.refuses = [], [], ""
+        self.server.asked, self.server.told, self.server.refuses, self.server.raw = [], [], "", b""
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
         self.server.answers = {"/api/hello": {"app": "wax-player", "api": 1}}
@@ -94,6 +97,30 @@ class OtherServerTest(unittest.TestCase):
         }  # fmt: skip
         self.pl._poll()
         return self.pl.state()
+
+    def test_an_answer_that_cannot_be_read_is_none(self):
+        """The device is followed all the same."""
+        for raw in (
+            b"what?\r\n\r\n",
+            b"HTTP/1.0 200 OK\r\nContent-Length: 900\r\n\r\n{",
+            b"HTTP/1.0 200 OK\r\n\r\n" + b"[" * 100_000,
+            b"HTTP/1.0 500 No\r\n\r\n",
+        ):
+            with self.subTest(raw=raw[:40]):
+                self.server.raw = b""
+                self.assertEqual(self.plays(track(12, "Elsewhere"))["track"]["title"], "Elsewhere")
+                self.server.raw = raw
+                self.dev.rel = 75
+                self.pl._poll()
+                self.assertEqual(self.pl.position, 75)
+                with self.assertRaises(otherserver.Away):
+                    otherserver._ask(self.base, "/api/player")
+                otherserver._seen.clear()
+
+    def test_brackets_without_end(self):
+        """How many it takes depends on the Python."""
+        with mock.patch.object(otherserver.json, "loads", side_effect=RecursionError), self.assertRaises(otherserver.Away):
+            otherserver._ask(self.base, "/api/hello")
 
     def test_a_track_we_have_is_shown_as_ours(self):
         userdata.set_like("track", 2, True)

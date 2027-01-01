@@ -15,7 +15,6 @@ backup (a restored backup must not bring back another account's tokens). Standar
 from __future__ import annotations
 
 import base64
-import http.client
 import json
 import os
 import threading
@@ -25,7 +24,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from server import config
+from server import config, fetching
 
 # the Google endpoints, moved to a fake server in tests
 OAUTH = "https://oauth2.googleapis.com"
@@ -108,15 +107,13 @@ def connected() -> bool:
 
 
 def _request(method: str, url: str, data: bytes | None = None, headers: dict | None = None, timeout: float = 60) -> tuple[int, bytes, dict]:
-    if not url.startswith(("https://", "http://127.0.0.1")):  # Google over https; a fake server on localhost in tests
-        raise DriveError("refused url")
     req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": f"wax-player/{config.VERSION}", **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - https only, checked above
-            return r.status, r.read(), dict(r.headers)
+        status, h, body = fetching.ask(req, timeout=timeout, follow=False)  # what opens the Drive goes to Google only
+        return status, body, dict(h)
     except urllib.error.HTTPError as e:
-        return e.code, e.read(), dict(e.headers or {})
-    except (OSError, http.client.HTTPException) as e:  # not reached, or cut part way
+        return e.code, e.body, dict(e.headers or {})
+    except (OSError, ValueError) as e:  # not reached, cut part way, or without an end
         raise DriveError(f"Google Drive could not be reached: {getattr(e, 'reason', e)}") from e
 
 

@@ -1,6 +1,7 @@
 """The port for outside (server/door.py): nothing answers before a sign-in, whatever is asked and however."""
 
 import contextlib
+import email.parser
 import http.client
 import io
 import json
@@ -256,13 +257,57 @@ class HomeTest(Doors):
             self.assertEqual(asks("192.168.1.9:8780", Origin="http://192.168.1.9:8780", Referer="http://192.168.1.9:8780/"), 200)
             self.assertEqual(asks("192.168.1.9:8780", Origin="null", Referer="http://[bad/"), 200, "no address at all")
             self.assertEqual(asks("8.8.8.8:8780"), 421, "a port that was opened once")
-            for lines in ("Host: 192.168.1.9\r\nno header\r\nX-Forwarded-For: 8.8.8.8", "Host: 192.168.1.9\r\nHost: music.example.com",
-                          "Host: 192.168.1.9\r\nX-A: a\r\rb\r\nX-Forwarded-For: 8.8.8.8"):  # fmt: skip
-                self.assertIn(b" 403 ", self.raw(f"GET /api/status HTTP/1.1\r\n{lines}\r\n\r\n", self.home))
+            two = "Host: 192.168.1.9\r\nHost: music.example.com"
+            self.assertIn(b" 403 ", self.raw(f"GET /api/status HTTP/1.1\r\n{two}\r\n\r\n", self.home))
             with mock.patch.object(config, "ALLOWED_HOSTS", "other.example.com, music.example.com"):
                 self.assertEqual((asks("other.example.com"), asks("music.example.com")), (200, 403))
             for host in ("nas.local:8780", "192.168.1.9:8780", "nas"):
                 self.assertEqual(asks(host), 200, host)
+
+    def test_a_request_with_broken_lines_is_refused(self):
+        """At both ports, and whether outside has one of its own or not."""
+        first = "GET /api/hello HTTP/1.1\r\n"
+        broken = (
+            first + "no header\r\nX-B: 1\r\n\r\n",
+            first + "X-A: a\r\rb\r\nX-B: 1\r\n\r\n",
+            first + "X-A: a\rX-B: 1\r\n\r\n",
+            first + "X-A: a\n\nX-B: 1\r\n\r\n",
+            first + "X-A: a\nX-B: 1\r\n\r\n",
+            first + "X-A: a\r\n\n",
+            first + "Content-Type: message/rfc822\r\nno header\r\nX-B: 1\r\n\r\n",
+            first + "Content-Type: multipart/mixed; boundary=x\r\nno header\r\nX-B: 1\r\n\r\n",
+            first + "Content-Type: message/external-body\r\n\r\n",
+            first + " begins with a space\r\nX-B: 1\r\n\r\n",
+            first + "X-A: cut off",
+            "GET /api/hello HTTP/1.1\nX-B: 1\r\n\r\n",
+            "GET /api/hello\rx HTTP/1.1\r\nX-B: 1\r\n\r\n",
+            "GET /api/hello\r\n\r\n",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for where in (self.home, self.door):
+                for text in broken:
+                    with self.subTest(text=text, door=where == self.door):
+                        said = self.raw(text, where)
+                        self.assertTrue(said.startswith(b"HTTP/1.0 400 "), said[:80])
+                        self.assertNotIn(b'wax-player"', said)
+        self.assertNotIn("Traceback", out.getvalue())
+        self.assertNotIn(" an error", out.getvalue())
+        for text in (
+            first + "X-A: a\r\n\r\n",
+            "GET /api/hello HTTP/1.0\nX-A: a\n\n",
+            first + "X-A: a\r\n more of it\r\n\r\n",
+            "GET /api/hello HTTP/1.0\r\n\r\n",
+        ):
+            for where in (self.home, self.door):
+                self.assertIn(b" 200 ", self.raw(text, where)[:20], text)
+
+    def test_headers_that_cannot_be_read_are_nobody_at_home(self):
+        """Should one get so far after all."""
+        read = email.parser.Parser(_class=http.client.HTTPMessage).parsestr
+        self.assertFalse(access.from_outside(read("Host: 192.168.1.9\r\n\r\n")))
+        for kind in ("", "Content-Type: message/rfc822\r\n", "Content-Type: multipart/mixed; boundary=x\r\n"):
+            self.assertTrue(access.from_outside(read(f"Host: 192.168.1.9\r\n{kind}no header\r\nX-B: 1\r\n\r\n")), kind)
 
     def test_a_change_on_its_way_as_outside_gets_its_port_is_not_made(self):
         def late(h):

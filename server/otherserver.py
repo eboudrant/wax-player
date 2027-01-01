@@ -16,6 +16,7 @@ and say itself that it plays this very track on this very device. Its answers ar
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import re
@@ -130,8 +131,11 @@ def _request(base: str, path: str, udn: str = "", body: dict | None = None, time
     if body is not None:
         data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
     req = urllib.request.Request(base + path, data=data, headers=headers)
-    with _opener.open(req, timeout=timeout) as r:
-        got = r.read(MAX_BYTES + 1)
+    try:
+        with _opener.open(req, timeout=timeout) as r:
+            got = r.read(MAX_BYTES + 1)
+    except http.client.HTTPException as e:  # no answer that can be read: as if there was none
+        raise ConnectionError(type(e).__name__) from None
     if len(got) > MAX_BYTES:
         raise ValueError("too long an answer")
     return got
@@ -140,7 +144,10 @@ def _request(base: str, path: str, udn: str = "", body: dict | None = None, time
 def _ask(base: str, path: str, udn: str = "") -> dict:
     try:
         got = json.loads(_request(base, path, udn))
-    except (OSError, ValueError, urllib.error.HTTPError) as e:
+    except urllib.error.HTTPError as e:
+        e.close()
+        raise Away(str(e)) from e
+    except (OSError, ValueError, RecursionError) as e:
         raise Away(str(e)) from e
     if not isinstance(got, dict):
         raise Away("not an answer of a Wax Player")
@@ -351,7 +358,7 @@ def tell(music: Music, command: str, body: dict) -> None:
         try:
             with e:
                 why = _text(json.loads(e.read(MAX_BYTES)), "error")
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, RecursionError, http.client.HTTPException):
             why = ""
         raise UpnpError(why or "the other Wax Player refused") from None
     except (OSError, ValueError):
@@ -398,6 +405,9 @@ def cover(name: str) -> bytes | None:
         return None
     try:
         data = _request(base, f"/art/{name}")
+    except urllib.error.HTTPError as e:
+        e.close()
+        return None
     except (OSError, ValueError):
         return None
     return data if covers.picture_type(data)[0] == "image/jpeg" else None

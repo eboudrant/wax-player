@@ -115,6 +115,35 @@ class RequestsTest(unittest.TestCase):
         s.sendall(b"POST /api/scan HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: ten\r\n\r\n")
         self.assertIn(b" 400 ", s.recv(100))
 
+    def raw(self, text):
+        with socket.create_connection(self.httpd.server_address, timeout=10) as s:
+            s.sendall(text)
+            got = b""
+            while part := s.recv(65536):
+                got += part
+        return got
+
+    def test_what_players_ask_goes_on_as_before(self):
+        for text, status in (
+            (b"GET /media/1.flac HTTP/1.0\r\n\r\n", b" 200 "),
+            (b"GET /media/1.flac HTTP/1.0\nRange: bytes=0-9\n\n", b" 206 "),  # an old one that ends its lines so
+            (b"GET /media/1.flac HTTP/1.1\r\nHost: 192.168.1.9:8780\r\nRange: bytes=0-\r\nIcy-MetaData: 1\r\ntransferMode.dlna.org: Streaming\r\n"
+             b"getcontentFeatures.dlna.org: 1\r\nTimeSeekRange.dlna.org: \r\n"
+             b"User-Agent: Player/1.0 (a; b) UPnP/1.0\r\nX-Empty:\r\nConnection: close\r\n\r\n", b" 206 "),
+            (b"HEAD /media/1.flac HTTP/1.1\r\nHost: x\r\nAccept: */*\r\n\r\n", b" 200 "),
+        ):  # fmt: skip
+            with self.subTest(text=text):
+                self.assertIn(status, self.raw(text)[:20])
+
+    def test_one_answer_to_each_change_of_files(self):
+        for path, body in (("remove", b"{}"), ("remove/plan", b"{}"), ("remove/batch", b"{}"), ("trash/empty", b"{}"), ("nothing", b"{}"),
+                           ("remove/batch", b'{"items": [{}]}'), ("remove/batch/plan", b'{"items": [{"album_id": 1}]}')):  # fmt: skip
+            with self.subTest(path=path, body=body):
+                head = f"POST /api/library/{path} HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
+                said = self.raw(head.encode() + body)
+                self.assertEqual(said.count(b"HTTP/1.0 "), 1, said)
+                self.assertRegex(said, rb"^HTTP/1.0 4\d\d ")
+
     # ── answers ──
 
     def test_a_share_that_goes_away_while_a_track_is_sent(self):
