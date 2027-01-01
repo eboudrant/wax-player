@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from server import database
 
@@ -35,6 +36,30 @@ class End(unittest.TestCase):
         database.close()
         with self.assertRaises(sqlite3.ProgrammingError):
             database.query("SELECT 1")
+
+    def test_nor_does_who_asked_just_then(self):
+        database._conn.close()
+        database._conn = None
+        other = Path(self.tmp.name) / "other.db"
+        said, asks = [], threading.Event()
+
+        def ask():
+            asks.set()
+            try:
+                database.conn().execute("SELECT 1")
+            except sqlite3.ProgrammingError as e:
+                said.append(e)
+
+        with mock.patch("server.config.DB_FILE", other), mock.patch("server.config.USER_DB_FILE", other.with_name("other-user.db")):
+            with database._lock:
+                t = threading.Thread(target=ask)
+                t.start()
+                asks.wait(5)
+                time.sleep(0.2)  # it has seen that none is open, and waits
+                database.close()
+            t.join(5)
+        self.assertEqual(len(said), 1)
+        self.assertFalse(other.exists())
 
     def test_it_waits_for_who_is_using_it(self):
         inside, done = threading.Event(), []

@@ -321,7 +321,10 @@ def close() -> None:
 
 
 def conn() -> sqlite3.Connection:
-    return _conn or connect()
+    if _conn:
+        return _conn
+    with _lock:  # looked at once more: it may have been opened, or ended, while we waited
+        return _conn or connect()
 
 
 def _changing() -> bool:

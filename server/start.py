@@ -6,6 +6,7 @@ server.py does all of it: it is a program of its own, with a port, signals and f
     start.answer(line)             one request, on one end of socket.socketpair() for example: no port is opened
     start.end()                    at the end: places are kept
     database.close()               after that, before its folder is deleted: nothing opens the databases again
+                                   (threads write covers, waveforms and small files there too: look once more that the folder is gone)
 It sets DATA_DIR and the other settings in os.environ before it imports anything of the server. What this Python does not have (ssl, resource)
 or may not do (start ffmpeg) is missing then, and the rest goes on. For https by other means see outward.lines_by."""
 
