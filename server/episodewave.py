@@ -4,16 +4,21 @@ What plays comes only as fast as it is heard (server/podcastrelay.py), and an ou
 plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg reads that file twice, for the outline and then for the levels
 (server/episodelevels.py), and the file goes.
 
-- Only the player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
+- The player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
   the outline is seen by the others. A page that asks for the outline is given what is here, and starts nothing.
+- Or a client at home that plays one by itself, as it tells how far it is (server/outbox.py): under the same rules, with the file that it gets here.
 - Or server/episodeahead.py, for a new episode that nobody has played yet, by rules of its own (`ahead`): it gives way to any play, and leaves no
   trace that a play would have to wait for.
 - One at a time. Whoever plays asks again with each look at the device, so the next one starts when there is room, and one that no longer plays is
-  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile. One that an orderly
+  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile
+  (less at first when it was the publisher that did not answer: `_rest`). One that an orderly
   stop has cut off, as for an update, waits for SOON only: nothing was wrong with it.
 - It must be the file that plays, by its place and its size, whole: another one can have other advertising in it, and other lengths.
-- It comes in by the one way out (server/outward.py). ffmpeg never gets an address, only a file that is whole. A stranger made that file: ffmpeg is
-  told what it is, by its first bytes, and may open nothing else, read no list of other files, and decode a few kinds of sound only. It has a small
+- It comes in by the one way out (server/outward.py). ffmpeg never gets an address. An MP3 or AAC file is read for the outline while it comes
+  (`_Meanwhile`), when the publisher says that it has the size of the one that plays: we hand its bytes on, and the fetch never waits for ffmpeg.
+  The part so far is in memory, for the page of the person it is made for, at home. Kept is only what comes of a whole file, all of it handed on,
+  with ffmpeg at a good end: else the whole file is measured. So is every other kind, one made ahead of time, and the levels of all. A stranger made it:
+  ffmpeg is told what it is, by its first bytes, and may open nothing else, read no list of other files, and decode a few kinds of sound only. It has a small
   environment, an end to its time, and the lowest priority. Nothing it says is kept but POINTS numbers.
 - The outline is kept before the levels are begun, and stays when they fail. One without levels, from before there were any or as they were
   pruned, is fetched for again under the same rules: `due` says from when on. What the file itself is to blame for is not tried again.
@@ -38,12 +43,13 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO
 
-from server import config, database, episodeformat, episodelevels, meters, outward, podcastrelay, podcasts, waveform
+from server import config, database, episodeformat, episodelevels, meters, outward, podcastrelay, podcasts, profiles, waveform
 
 log = logging.getLogger("wax-player")
 
 WAITS = 30.0  # seconds an episode has played: who looks for one through twenty of them fetches none
 AGAIN = 86_400.0  # seconds before one that failed is tried again
+FIRST_REST = 3600.0  # the same the first time that a publisher did not answer: see `_rest`
 AHEAD_KINDS = ("audio/mpeg", "audio/aac", "audio/mp4")  # what a file may be that comes without anybody having asked for it
 MEMORY = 100_000_000  # bytes, the largest piece that ffmpeg may ask for at once
 SOON = 600.0  # when it was us who had no room
@@ -53,10 +59,15 @@ SPARE = 3  # the disk has room for so many of them
 LOOKS = 16_000_000  # bytes between two looks at the disk
 SLICE = 0.5  # seconds of sound that ffmpeg measures at once
 MOST_SECONDS = 900.0  # for ffmpeg, each time
+AFTER = 180.0  # for one that reads as the file comes, from the last piece on
 LINES = 400  # bytes of ffmpeg's words for a frame of the levels, about twice what they are
 ENDED = (255, -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL)  # how ffmpeg ends when somebody else ends it: the system at a stop, or for want of memory
 SEEN = 5.0  # seconds that a page's look is good for
 FORMATS = {"audio/mpeg": "mp3", "audio/aac": "aac", "audio/mp4": "mov", "audio/flac": "flac", "audio/wav": "wav", "audio/aiff": "aiff"}
+STEPS = 40  # so often a page is told that there is more of one that comes
+SHORT = 600.0  # seconds: read as it comes, a file is said to be up to a SLICE longer (what its encoder added at the end). There it counts
+COMING = ("mp3", "aac")  # what can be read from its beginning on, before the end is here
+LOUD = -14.0  # dB: the loudest place of one that is not all here yet, at least. Few talk louder, and the part then keeps its heights
 CODECS = "mp3float,mp3,aac,alac,flac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s8,pcm_s16be,pcm_s24be,pcm_s32be"
 
 
@@ -69,15 +80,18 @@ class _No(Exception):
 
 
 class _Refused(_No):
-    """The publisher was not to be had, or hung up."""
+    """The publisher was not to be had, or hung up. Perhaps in an hour: `_rest`."""
 
 
 class _Job:
-    def __init__(self, number: int, key: str = "", ahead: bool = False):
+    def __init__(self, number: int, key: str = "", ahead: bool = False, who: str = ""):
         self.number, self.key, self.stopped, self.process = number, key, False, None
+        self.who = who  # plays it
         self.ahead = ahead  # nobody plays it
         self.ends = False  # its work is done, or went wrong: only words are written now
         self.over = threading.Event()
+        self.size = 0  # bytes of the file that is fetched
+        self.part: list[float] = []  # the levels of its slices so far, while it comes
         self.was, self.got = "", 0  # what became of it (episodeahead.py), and the bytes that came
 
     def wait(self, again: float) -> float:
@@ -87,6 +101,7 @@ class _Job:
 
 _turn = threading.Lock()
 _job: _Job | None = None
+_refused: dict[str, int] = {}  # how often its publisher did not answer, one time after the other
 _done: dict[int, float] = {}  # a number that needs nothing now -> until when (time.monotonic)
 _fetched: list[tuple[float, int]] = []  # when, and how many bytes
 _seen: dict[tuple, tuple[float, dict]] = {}  # what `words` said last, and until when: every page asks each second
@@ -150,6 +165,33 @@ def levels(number: int, mine: bool) -> dict | None:
     return episodelevels.get(key, _size(key), duration) if points and fits else None
 
 
+def coming(number: int, who: str) -> list[float]:
+    """The levels so far of an outline that is on its way, [] when there is none to be had. Only for whom it is made: a line that
+    grows tells that somebody listens now."""
+    job = _job  # looked at once: it may end, or another one begin, at any moment
+    part = job.part[:] if job else []
+    mine = job and job.number == number and not job.stopped and job.who == who and not profiles.setting("incognito", who)
+    plays = podcastrelay.known(number)  # another file than the one that plays by now: its bars would stand in the wrong places
+    fits = mine and (not plays or plays.size == job.size)
+    return part if fits and config.WAVEFORM and podcasts.ready() and podcasts.follows(number, who) else []
+
+
+def step(number: int, who: str, duration: float) -> int:
+    """How far the part has come, from 1 to STEPS, 0 when there is none: with the state of what plays, so that nobody asks before there is more."""
+    if not (levels := coming(number, who)):
+        return 0
+    until = len(levels) * SLICE
+    return min(STEPS, 1 + int(STEPS * until / max(duration, until, 1.0)))
+
+
+def part(number: int, who: str) -> dict | None:
+    """What there is of an outline that is being made: `points` for the seconds up to `until`, evenly. For home only."""
+    if not (levels := coming(number, who)):
+        return None
+    n = min(len(levels), waveform.POINTS)
+    return {"until": len(levels) * SLICE, "points": waveform.levels(_shared_out(levels, n), n, LOUD)}
+
+
 def _size(key: str) -> int:
     rows = database.query("SELECT size FROM podcast_outlines WHERE key = ?", (key,))
     return rows[0]["size"] if rows else 0
@@ -164,14 +206,15 @@ def all_there(number: int, key: str) -> bool:
 def words(number: int, who: str, duration: float, outside: bool, quiet: bool) -> dict:
     """For a page that shows the meters: whether the levels are here, and whether they are to come while this plays, queued by `who`. It never says
     why they do not come: the publisher, the disk, `quiet` (private listening), or that nobody follows it."""
-    asked = number, who, outside, quiet, duration > episodelevels.LONGEST
+    asked = number, who, outside, quiet, profiles.current() == who, duration > episodelevels.LONGEST
     until, said = _seen.get(asked, (0.0, {}))
     now = time.monotonic()
     if now < until:
         return said
     if len(_seen) > 100:
         _seen.clear()
-    said = {"meters": False, "meters_coming": False}
+    grows = not outside and not quiet and asked[-2]
+    said = {"waveform_part": step(number, who, duration) if grows else 0, "meters": False, "meters_coming": False}
     if config.WAVEFORM and podcasts.ready() and (mine := podcasts.follows(number, who) or not outside):
         key = _key(number)
         points, _, due, fits = _row(number, key)
@@ -200,7 +243,7 @@ def want(number: int, who: str) -> None:
     with _turn:
         if _job:
             return
-        _job = job = _Job(number, key)
+        _job = job = _Job(number, key, who=who)
     try:
         threading.Thread(target=_make, args=(job, key), name="episode outline", daemon=True).start()
     except RuntimeError:  # no thread to be had
@@ -287,8 +330,14 @@ def _make(job: _Job, key: str) -> None:
                 _keep(key, 0.0, None, job.wait(SOON if job.stopped else AGAIN), 0)
         try:
             plays = podcastrelay.known(job.number)
-            if not plays:
-                raise _No("nobody knows its file", SOON)
+            if not plays:  # a client plays a copy of its own, or the server started anew meanwhile
+                try:
+                    plays = podcastrelay.file(job.number, podcasts.address(job.number, mine=False), gently=True)
+                except podcastrelay.Failed as e:
+                    raise (_No if e.status == 503 else _Refused)("nobody knows its file", SOON if e.status == 503 else AGAIN) from None
+                except podcasts.NotHere:
+                    raise _No("nobody knows its file", SOON) from None
+            job.size = plays.size
             log.info("an episode is fetched for its waveform%s (%d MB)", " ahead of time" if job.ahead else "", round(plays.size / 1e6))
             try:
                 _outline(job, plays, key)
@@ -297,10 +346,13 @@ def _make(job: _Job, key: str) -> None:
                     job.ends = True
             _done[job.number] = time.monotonic() + job.wait(SOON)
             job.was = "ready"
+            _refused.pop(key, None)
         except _No as e:
             again = e.again
             job.was = "cut" if job.stopped else "later" if e.again < AGAIN else "failed"  # later: it was us who had no room
             log.info("an episode gets no waveform or meters: %s", e)
+            if job.was == "failed" and isinstance(e, _Refused) and not job.ahead:
+                again = _rest(key)
         if job.was != "ready" and (again < AGAIN or began_ahead):
             _later(key, job.wait(again))
             _done[job.number] = time.monotonic() + job.wait(min(again, SOON))
@@ -311,6 +363,16 @@ def _make(job: _Job, key: str) -> None:
             _job = None
         _seen.clear()
         job.over.set()
+
+
+def _rest(key: str) -> float:
+    """Seconds until a publisher that did not answer is asked again for this one: an hour, then four, sixteen, and then a day. Who plays it again
+    the same evening need not wait for the next one."""
+    n = _refused.pop(key, 0)
+    _refused[key] = n + 1
+    for old in list(_refused)[:-50]:
+        _refused.pop(old, None)
+    return min(AGAIN, FIRST_REST * 4**n)
 
 
 def _later(key: str, again: float) -> None:
@@ -344,22 +406,25 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
     where = folder()
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=where)  # for the server's user only
+    points, _, _, fits = _row(job.number, key)
+    meanwhile = None if job.ahead or points and fits else _Meanwhile(job, Path(name), plays.size)
     try:
         with os.fdopen(fd, "wb") as out:
             try:
-                kind = _fetch(job, plays.at, plays.size, out)  # where the one that plays comes from
+                kind = _fetch(job, plays.at, plays.size, out, meanwhile)  # where the one that plays comes from
             except _Refused:
                 if plays.at == plays.address or out.tell():
                     raise
-                kind = _fetch(job, plays.address, plays.size, out)  # that place held for a while only
+                kind = _fetch(job, plays.address, plays.size, out, meanwhile)  # that place held for a while only
         with Path(name).open("rb") as f:
             sound = episodeformat.of_file(f, kind)
         _saw(job.number, plays.size, sound)
         points, seconds, _, fits = _row(job.number, key)
         if not (points and fits):
-            seconds, points = _measure(job, Path(name), kind)
+            seconds, points = (meanwhile and meanwhile.all_of_it()) or _measure(job, Path(name), kind)
             with database.lock():  # as in `_make`. The levels are to come: a server that ends now does not fetch it at each start
                 _keep(key, seconds, points, job.wait(SOON if job.stopped else AGAIN), plays.size)
+            job.part = []  # all of it is there
             log.info("an episode has its waveform")
         _saw(job.number, plays.size, sound, seconds)
         if seconds > episodelevels.LONGEST:
@@ -367,6 +432,8 @@ def _outline(job: _Job, plays: podcastrelay.File, key: str) -> None:
         episodelevels.keep(key, plays.size, _levels(job, Path(name), kind))
         log.info("an episode has its meters" if episodelevels.known(key, plays.size) else "an episode gets no meters: its sound could not be read")
     finally:
+        if meanwhile:
+            meanwhile.end()
         with contextlib.suppress(OSError):
             os.unlink(name)
 
@@ -376,7 +443,7 @@ def _left_today() -> int:
     return DAY - sum(size for at, size in tuple(_fetched) if now - at < 86_400)
 
 
-def _fetch(job: _Job, address: str, size: int, out) -> str:
+def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None = None) -> str:
     """The whole file, the one of that size, and what it is."""
     if _left_today() <= 0:
         raise _No("enough was fetched today", SOON)
@@ -410,6 +477,9 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
                     if shutil.disk_usage(folder()).free + got < SPARE * size:
                         raise _No("the disk is too full", SOON)
                 out.write(piece)
+                if meanwhile and kind and said:
+                    out.flush()
+                    meanwhile.begin(kind)
                 time.sleep(max(0.0, min(1.0, got / PACE - (time.monotonic() - began))))
     except outward.Refused as e:
         raise _Refused(e.why, SOON if e.why == "busy" else AGAIN) from None
@@ -423,13 +493,14 @@ def _fetch(job: _Job, address: str, size: int, out) -> str:
     return kind
 
 
-def _command(path: Path, kind: str) -> list[str]:
+def _command(path: Path | None, kind: str) -> list[str]:
     return _ffmpeg(
         path,
         kind,
         podcasts.LONGEST,
         f"aformat=channel_layouts=mono,aresample={waveform.RATE},asetnsamples=n={int(waveform.RATE * SLICE)}:p=0,"
-        "astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+        "astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-"
+        + ("" if path else ":direct=1"),  # said at once
     )
 
 
@@ -437,24 +508,25 @@ def _levels_command(path: Path, kind: str) -> list[str]:
     return _ffmpeg(path, kind, episodelevels.LONGEST, meters.graph())
 
 
-def _ffmpeg(path: Path, kind: str, most: float, graph: str) -> list[str]:
+def _ffmpeg(path: Path | None, kind: str, most: float, graph: str) -> list[str]:
+    """`path`: None for bytes that we hand to it."""
     form = FORMATS[kind]
     return [
         *(config.FFMPEG, "-v", "quiet", "-nostats", "-nostdin", "-threads", "1", "-filter_threads", "1", "-max_alloc", str(MEMORY)),
-        *("-protocol_whitelist", "file", "-format_whitelist", form, "-codec_whitelist", CODECS),
+        *("-protocol_whitelist", "file" if path else "pipe", "-format_whitelist", form, "-codec_whitelist", CODECS),
         *(("-enable_drefs", "0") if form == "mov" else ()),  # a part of it in another file
-        *("-f", form, "-i", f"file:{path}", "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", str(int(most)), "-af", graph, "-f", "null", "-"),
+        *("-f", form, "-i", f"file:{path}" if path else "pipe:0", "-map", "0:a:0", "-vn", "-sn", "-dn", "-t", str(int(most)), "-af", graph, "-f", "null", "-"),
     ]
 
 
-def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool]) -> bool:
-    """Run ffmpeg and give `take` what it says. Whether all went well: it ended by itself, and `take` found nothing wrong."""
+def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool], meanwhile: _Meanwhile | None = None) -> bool:
+    """Run ffmpeg and give `take` what it says. Whether all went well: it ended by itself, and `take` found nothing wrong. `meanwhile` hands it the file."""
     with _turn:
-        if job.stopped:
+        if job.stopped or meanwhile and meanwhile.over:
             raise _No("stopped", SOON)
         job.process = p = subprocess.Popen(  # nosec B603 - our own words, and a name of ours
             command,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if meanwhile else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env={"PATH": os.environ.get("PATH", os.defpath)},
@@ -462,11 +534,13 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool]) -> b
     with contextlib.suppress(OSError, AttributeError):
         os.setpriority(os.PRIO_PROCESS, p.pid, 19)
     long = threading.Event()
-    late = threading.Timer(MOST_SECONDS, lambda: (long.set(), p.kill()))
+    late = threading.Timer(MOST_SECONDS + (outward.SOUND.seconds if meanwhile else 0), lambda: (long.set(), p.kill()))
     late.daemon = True
     late.start()
     well = False
     try:
+        if meanwhile:
+            threading.Thread(target=meanwhile.feed, args=(p.stdin,), name="episode outline, its bytes", daemon=True).start()
         well = take(p.stdout)
     finally:
         late.cancel()
@@ -475,7 +549,8 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool]) -> b
         p.stdout.close()
         code = p.wait()
         with _turn:
-            job.process = None
+            if job.process is p:
+                job.process = None
     if job.stopped:
         raise _No("stopped", SOON)
     if well and code in ENDED and not long.is_set():  # it says nothing about the file. Only a day later, should a file do it after all
@@ -483,9 +558,7 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool]) -> b
     return well and code == 0
 
 
-def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
-    levels: list[float] = []
-
+def _into(levels: list[float]) -> Callable[[IO[bytes]], bool]:
     def take(said: IO[bytes]) -> bool:
         most = int(podcasts.LONGEST / SLICE) + 2
         while len(levels) < most and (line := said.readline(1000)):
@@ -493,9 +566,83 @@ def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
                 levels.append(_db(line.rpartition(b"=")[2]))
         return len(levels) < most
 
-    if not _read(job, _command(path, kind), take) or not levels or max(levels) == -math.inf:
-        raise _No("its sound could not be read")
+    return take
+
+
+def _whole(levels: list[float]) -> tuple[float, bytes]:
     return len(levels) * SLICE, bytes(waveform.levels(_shared_out(levels)))
+
+
+def _measure(job: _Job, path: Path, kind: str) -> tuple[float, bytes]:
+    levels: list[float] = []
+    if not _read(job, _command(path, kind), _into(levels)) or not levels or max(levels) == -math.inf:
+        raise _No("its sound could not be read")
+    return _whole(levels)
+
+
+class _Meanwhile:
+    """Reads the outline of a file that is still coming. Whatever goes wrong here, the whole file is read afterwards as if this had not been."""
+
+    def __init__(self, job: _Job, path: Path, size: int):
+        self._job, self._path, self._size = job, path, size
+        self.over = False  # nobody waits for it any more: it starts nothing
+        self._given = 0  # bytes that ffmpeg took
+        self._here = threading.Event()  # all of the file, or no more of it
+        self._well = False
+        self._reads: threading.Thread | None = None
+
+    def begin(self, kind: str) -> None:
+        if self._reads or FORMATS[kind] not in COMING:
+            return
+        self._reads = threading.Thread(target=self._run, args=(kind,), name="episode outline, as it comes", daemon=True)
+        try:
+            self._reads.start()
+        except RuntimeError:
+            self._reads = None
+
+    def _run(self, kind: str) -> None:
+        with contextlib.suppress(_No, OSError, ValueError, RuntimeError):  # the last: no thread to be had
+            self._well = _read(self._job, _command(None, kind), _into(self._job.part), self)
+
+    def feed(self, to: IO[bytes]) -> None:
+        with contextlib.suppress(OSError, ValueError), to, self._path.open("rb") as f:  # ffmpeg may be gone
+            while True:
+                last = self._here.is_set()  # before the look: what came until then is read
+                if piece := f.read(outward.PIECE):
+                    to.write(piece)
+                    to.flush()
+                    self._given += len(piece)
+                elif last:
+                    return
+                else:
+                    self._here.wait(0.2)
+
+    def all_of_it(self) -> tuple[float, bytes] | None:
+        """The file is whole: its length and points, None when it has to be read anew."""
+        self._here.set()
+        if not self._reads:
+            return None
+        self._reads.join(AFTER)
+        if self._reads.is_alive():
+            self.end()
+            return None
+        levels = self._job.part
+        if self._job.stopped:
+            raise _No("stopped", SOON)
+        if len(levels) * SLICE < SHORT:
+            return None
+        # a pipe that closed too early looks to ffmpeg like a good end
+        return _whole(levels) if self._well and self._given == self._size and levels and max(levels) > -math.inf else None
+
+    def end(self) -> None:
+        """Nothing is left running, before the file goes."""
+        if self._reads and self._reads.is_alive():
+            with _turn:
+                self.over = True
+                if p := self._job.process:
+                    p.kill()
+            self._here.set()
+            self._reads.join(5)
 
 
 def _levels(job: _Job, path: Path, kind: str) -> bytes:

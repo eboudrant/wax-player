@@ -65,7 +65,7 @@ async function pollStatus() {
     const finished = scan.finished_at && scan.finished_at !== _lastScanFinished;
     const regrouped = s.regrouped !== undefined && s.regrouped !== _lastRegrouped;
     if ((finished && _lastScanFinished) || (regrouped && _lastRegrouped !== null && !scan.running)) {
-      await loadAlbums();
+      await loadAlbums(regrouped);
     } else if (!_albumsLoaded || (scan.running && albums.length !== s.albums)) {  // the first answer was lost: again
       await loadAlbums();
     }

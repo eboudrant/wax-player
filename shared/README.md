@@ -38,6 +38,11 @@ the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/play
 **A client that plays is a device for itself only.** Nobody else is shown it, can choose it or plays on it, also with one queue for every device; who plays on it has a
 queue of their own there. A client goes by the `zone` of the answers, as before: `cases/own-device.json`.
 
+**The library changed** (`"library_news"` in `can`): `library_turn` in `/api/player` and `/api/events` is another number when the albums, their covers or their tags changed, when music began or ended to arrive, and
+after a start of the server: read the library again then, and never ask on a timer. `scan` is `{"phase", "done", "total"}` while a scan goes on, else null. While much happens both change every
+five seconds at most, and the last change is never left out. `choices_turn` is another number when something changed that `/api/status` says of this profile or of the server: its theme, its meters'
+look, its cover colours, the profiles, that there is a PIN, or that podcasts are on: ask `/api/status` once then. They come with or without a device. Not in the answers to a command: there a missing one means nothing.
+
 **A jump** (`"jump"` in `can`): `POST /api/player/jump` `{"seconds": 30}` or `-30`, 600 at most each way, counted by the server from where the device is at that moment, not from what
 a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.
 
@@ -46,7 +51,10 @@ queue, the music stops after it, and repeat does not apply. In `/api/player` and
 playlist. `short_title`, also in the podcast's list, is what to show: without what nearly all titles of a podcast begin with, often its name (so show that
 beside it, but not on its own page). `title` is the publisher's own, for its details and for searching. `"waveform"` in `/api/player` is true once
 `/api/tracks/<number>/waveform` has one: some minutes after an episode was first played at home, so it can come while it plays. Asked before that, it answers 404 and starts
-nothing. The same with `"meters"` and `/api/tracks/<number>/meters`, which come a little later from the same file. `"meters_coming"` is true while they are being made or are to
+nothing. `"waveform_part"` is more than 0 while it is being made and a part of it is there, and another number, 40 of them at most, each time there is more:
+`/api/tracks/<number>/waveform?part=1` then answers `{"until": 1200.5, "points": [...]}`, the points of the seconds up to `until`, evenly, 1000 at most, on nearly the scale of the whole. Ask
+when the number changes, never on a timer: `/api/events` tells of it. Only for the profile that plays it, at home and not in private listening. Do not keep a part. 0 with `"waveform"` false:
+there is none, or the part was dropped again. The same with `"meters"` and `/api/tracks/<number>/meters`, which come a little later from the same file. `"meters_coming"` is true while they are being made or are to
 be, as long as it plays: a place for them can be kept free. Both false, or missing: there will be none, for whatever reason. None for an episode of more than six hours. From
 outside `"meters_coming"` is always false. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
 `cases/podcasts.json`. 404: not one of this profile's.
@@ -58,15 +66,15 @@ null or not, and it is passed over. It is no track whose file is gone: whoever f
 In the queue `position` and `played` are there for whoever it plays for only. Each goes on at its listener's place. The title beside the podcast's name: `cases/podcasts.json`, `beside`.
 
 **An episode can be liked** (`"episode_likes"` in `can`): `POST /api/like` `{"kind": "episode", "id": <its number>, "liked": true}`, by who follows its podcast; taking a like back
-always works. `liked` is in every answer about an episode and in `/api/player`, and `likes` there tells of it with the kind `episode`. `GET /api/podcasts/liked?start=0`: those of all
+always works. `liked` is in every answer about an episode and in `/api/player`, and `likes` there tells of it with the kind `episode`; the `n` of `likes` only goes up, also over a start of the server, so the last one seen can be kept. `GET /api/podcasts/liked?start=0`: those of all
 podcasts, the last liked first, 50 at a time; a like that changes between two pages moves the rest by one, so pass over a number that is there already, and read again when `likes` tells of a change. Told later: the line `like` with `"kind": "episode"` and the names that the line `episode` has. A like goes with the podcast, 30 days after
 this profile stopped following it.
 
 **An episode can have bookmarks** (`"bookmarks"` in `can`), each profile's own. `bookmarks` is their number, with each episode in a list; `marks` are the marks themselves, by place, in
 `GET /api/podcasts/episodes/<n>`. `POST /api/podcasts/bookmark` `{"id", "episode", "position"}` makes one, with `color` (`""`, `"yellow"`, `"green"`, `"blue"`, `"pink"`) and `comment` (200
 characters at most) if there are any; the client makes the `id`, 32 letters and digits, so one that is sent twice is one mark. `{"id", "color"}` and `{"id", "comment"}` change one, its place stays.
-`{"id", "gone": true}` takes one away, always and for good, also before the server knows it: an "Undo" makes a new one with a new id, and says `podcast` and `title` too, for an episode that left its feed. 400: 200 in an episode and 5,000 in all at most, and what is wrong in plain words. No event
-tells of a change elsewhere: read the episode again when it is shown. To play from one: `POST /api/player/play` `{"episode", "at": <seconds>}`. Told later: the line `bookmark`, with `mark` (its id), the
+`{"id", "gone": true}` takes one away, always and for good, also before the server knows it: an "Undo" makes a new one with a new id, and says `podcast` and `title` too, for an episode that left its feed. 400: 200 in an episode and 5,000 in all at most, and what is wrong in plain words. `marks_turn` on the
+episode that plays, in `/api/player` and `/api/events`, is another number after each change to this profile's marks in it, 0 for none: read the episode again then, and when it is shown. The number says nothing else. To play from one: `POST /api/player/play` `{"episode", "at": <seconds>}`. Told later: the line `bookmark`, with `mark` (its id), the
 names that the line `episode` has, `position`, and `color` and `comment` if they are said; or `"gone": true` with `mark` alone. Refused with `why` `"full"` is done with. They go with the podcast, as likes do.
 
 **What an episode's file is**: `codec` (`"mp3"`, `"aac"`, `"flac"`, as a track's), `bitrate` (the average in kbit/s, so "MP3 128 kbit/s"), `sample_rate` and `bits`, in every answer about an

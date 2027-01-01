@@ -48,6 +48,8 @@ LOOKS = 60.0
 
 _open = 0  # the row of the one that is under way
 _played_at = 0.0  # time.monotonic() of the last time that something played
+_client_at = -1e9  # the same for an episode that a client plays by itself, as it tells now and then
+TOLD = 120.0  # seconds: so long it is taken to play on after it told
 
 
 # ── which ─────────────────────────────────────────────────
@@ -125,7 +127,7 @@ def _in_use() -> bool:
     global _played_at
     from server import player  # it asks this file too
 
-    used = player.in_use()
+    used = player.in_use() or time.monotonic() - _client_at < TOLD
     if used:
         _played_at = time.monotonic()
     return used
@@ -220,6 +222,12 @@ def stop() -> None:
 
 
 # ── what a play says ──────────────────────────────────────
+
+
+def client_plays() -> None:
+    """A client at home plays an episode by itself (server/outbox.py). The publisher's line and the machine are for it, as for what the server plays."""
+    global _client_at
+    _client_at = time.monotonic()
 
 
 def played(number: int) -> None:

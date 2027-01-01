@@ -8,13 +8,14 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import config, covers, database, libraries, metadata, renderers, scanner
+from server import config, covers, database, libraries, metadata, news, renderers, scanner
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -51,6 +52,48 @@ class UrlTest(unittest.TestCase):
         self.assertFalse(covers._matches({"label": "20 All-Time Greatest Hits!", "artist": "James Brown"}, album))
         self.assertFalse(covers._matches({"label": "Hi Scores", "artist": "Someone Else"}, album))
         self.assertTrue(covers._matches({"label": "Hi Scores", "artist": "Anyone"}, {"title": "Hi Scores", "artist": "Various Artists"}))
+
+    def test_of_a_series_only_the_very_one(self):
+        """Nearly the same letters, and another album."""
+        for a, b, same in (
+            ("Desk Lamp Office 97", "Desk Lamp Office 97", True),
+            ("Desk Lamp Office 97", "Desk Lamp Office 2007", False),
+            ("Desk Lamp Office 97", "Desk Lamp Office 98", False),
+            ("Desk Lamp Office 97", "Desk Lamp Office", False),
+            ("Night Bus Vol. 2", "Night Bus Vol. 02", True),
+            ("Night Bus Vol. 2", "Night Bus Volume II", True),
+            ("Night Bus Vol.\uff12", "Night Bus Vol.2", True),
+            ("Orbit Rising II", "Orbit Rising III", False),
+            ("Orbit Rising", "Orbit Rising II", False),
+            ("10000 Nights", "10,000 Nights", True),
+            ("Selected Lamp Works 85-92", "Selected Lamp Works 1985-1992", True),
+            ("Live at the Old Mill '69", "Live at the Old Mill 1969", True),
+            ("Songs for the Night Bus (Disc 1)", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus (1964)", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus", "Songs for the Night Bus (2009 Mix)", True),
+            ("Live at the Mill (1999)", "Live at the Mill (2005)", False),
+            ("Songs for the Night Bus (25th Anniversary Edition)", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus [2CD Deluxe]", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus Disc 1", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus - CD 1", "Songs for the Night Bus", True),
+            ("Symphonies Nos. 40-41", "Symphonies Nos. 40 & 41", True),
+            ("Live at the Mill 1999-07-12", "Live at the Mill 1999.07.12", True),
+            ("Hits of the 80s", "Hits of the 1980s", True),
+            ("Lamp Magazine Sampler CD 12", "Lamp Magazine Sampler CD 13", False),
+            ("Orbit XIV", "Orbit XVI", False),
+            ("Orbit XIV", "Orbit 14", True),
+            ("Night Bus Vol. V", "Night Bus Vol. X", False),
+            ("Night Bus Volume I", "Night Bus Volume 1", True),
+        ):
+            for x, y in ((a, b), (b, a)):
+                self.assertEqual(metadata.same_numbers(x, y), same, (x, y))
+        began = time.monotonic()
+        for odd in ("(cd " * 20_000, "(" * 50_000, " " * 50_000, "1985 -" * 9_000):
+            metadata.same_numbers(odd, odd + "x")
+        self.assertLess(time.monotonic() - began, 2, "a title made to be searched for long")
+        album = {"title": "Desk Lamp Office 97", "artist": "Various Artists"}
+        self.assertFalse(covers._matches({"label": "Desk Lamp Office 2007", "artist": "Various Artists"}, album))
+        self.assertTrue(covers._matches({"label": "Desk Lamp Office 97", "artist": "Various Artists"}, album))
 
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
@@ -109,6 +152,34 @@ class CoversTest(unittest.TestCase):
         self.assertIn(self.jelly["art_hash"], [c["digest"] for c in found])  # folder.jpg is the automatic one
         self.assertEqual(covers.candidates(self.drukqs["id"], "files"), [])
 
+    def test_1b_whoever_changes_a_cover_it_is_told(self):
+        """To the open connections (server/news.py): once it is in the library, and only when it is another one."""
+        back = covers.candidates(self.jelly["id"], "files")[0]["digest"]
+
+        def told(what):
+            n = news.now()["library_turn"]
+            what()
+            return news.now()["library_turn"] != n
+
+        def choose():
+            covers.choose(self.jelly["id"], digest=back)
+
+        def lost():
+            with database.lock():
+                database.conn().execute("UPDATE albums SET art_hash = '' WHERE id = ?", (self.jelly["id"],))  # as in a folder with another name
+                database.conn().commit()
+
+        with mock.patch.multiple(news, GAP=0.0, COVERS_GAP=0.0):
+            self.assertTrue(told(choose))
+            self.assertFalse(told(lambda: scanner.refresh_art(libraries.roots(), progress=False)))
+            lost()
+            self.assertTrue(told(lambda: scanner.refresh_art(libraries.roots(), progress=False)), "the chosen one is laid again")
+            self.assertTrue(told(lambda: covers.reset(self.jelly["id"])))
+            self.assertTrue(told(lambda: covers.upload(self.jelly["id"], "image/jpeg", self.online)))
+            with mock.patch.dict(scanner._state, {"running": True}):
+                self.assertTrue(told(choose), "it is not the scan's: not held back until that ends")
+                self.assertTrue(told(lambda: covers.reset(self.jelly["id"])))
+
     def test_2_chosen_cover_wins_and_survives_a_rescan(self):
         back = covers.candidates(self.jelly["id"], "files")[0]["digest"]
         covers.choose(self.jelly["id"], digest=back)
@@ -133,11 +204,11 @@ class CoversTest(unittest.TestCase):
         todo = covers.albums_without_cover()
         self.assertEqual([a["id"] for a in todo], [self.drukqs["id"]])
         cands = [("apple", "https://is1-ssl.mzstatic.com/a/1200x1200bb.jpg")]
-        before = scanner.grouping_count()
+        before = scanner.covers_count()
         with self._fake_download(), mock.patch.object(covers, "auto_candidates", return_value=iter(cands)), mock.patch.object(covers.time, "sleep"):
             self.assertEqual(covers.run_auto_pass(), 1)
         self.assertTrue(self._art(self.drukqs))
-        self.assertGreater(scanner.grouping_count(), before, "found in the background: open pages reload the wall")
+        self.assertGreater(scanner.covers_count(), before, "found in the background: told to open pages (news.regrouped)")
         self.assertEqual(covers.auto_state()["found"], 1)
         self.assertEqual(covers.albums_without_cover(), [])
         # files gain art later: they win over the automatic pick

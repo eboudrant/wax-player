@@ -47,7 +47,7 @@ def parse_probe(data: dict) -> dict:
         "album": tags.get("album", ""),
         "album_artist": tags.get("album_artist") or tags.get("albumartist") or tags.get("album artist", ""),
         "track_no": _first_int(tags.get("track") or tags.get("tracknumber")),
-        "disc_no": _first_int(tags.get("disc") or tags.get("discnumber")),
+        "disc_no": _first_int(tags.get("disc") or tags.get("discnumber") or tags.get("tpa")),  # TPA: of ID3v2.2, which ffprobe leaves as it is
         "year": _year(tags.get("date") or tags.get("year") or tags.get("originaldate")),
         "genre": tags.get("genre", ""),
         "duration": duration,

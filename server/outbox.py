@@ -38,12 +38,14 @@ and says "again": true, and the client sends what it kept.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import re
+import sqlite3
 import time
 from functools import partial
 
-from server import albumsets, database, history, podcastmarks, podcasts, profiles, spelling, userdata
+from server import albumsets, database, episodeahead, episodewave, history, podcastmarks, podcasts, profiles, spelling, userdata
 
 OUTBOX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.outbox_seen (
@@ -59,6 +61,8 @@ FIRST = 1796083200.0  # 1 December 2026, before there was any of this: an earlie
 JUST_BEFORE = 0.0001  # seconds, between lines whose times cannot be right: they keep their order
 LONGEST = 86400.0  # seconds of one listen
 PAUSES = 4 * 3600.0  # the pauses of one listen, at most: longer, and the clock was set right during it
+STRETCH = 120.0  # seconds between two places of an episode that plays, at most; and how long ago the last one may be
+FASTEST = 3.0  # times as fast as it was spoken
 NAME = 4096
 TEXT = 500
 
@@ -99,7 +103,32 @@ def take(body: dict, only: str = "") -> dict:
             userdata.say(c, *said)
     if batch.listens:
         history.prune()
+    if not only:
+        _outlines(batch.places, now)
     return {"now": now, "again": again, "lines": answers}
+
+
+# The episodes that clients play by themselves: (who, the episode) -> where and when this stretch of playing began, and where and when it was last.
+# The server sees only the places it is told, now and then, while one plays.
+_plays: dict[tuple[str, int], tuple[float, float, float, float]] = {}
+
+
+def _outlines(places: list[tuple[str, int, float, float]], now: float) -> None:
+    """An episode that a client at home has played for as long as one that the server plays gets its waveform and levels too
+    (server/episodewave.py), under the same rules. A place alone says nothing: it may have been set by hand, or told days later."""
+    for who, number, at, position in places:
+        begun, since, was, last = _plays.pop((who, number), (position, at, position, at))
+        if not (0 <= at - last <= STRETCH and 0 <= position - was <= (at - last) * FASTEST + 5):
+            begun, since, was = position, at, position  # paused for long, or moved
+        _plays[who, number] = begun, since, position, at
+        for old in list(_plays)[:-20]:
+            _plays.pop(old, None)
+        if position == was or now - at > STRETCH:
+            continue
+        episodeahead.client_plays()
+        if min(position - begun, at - since) >= episodewave.WAITS and not profiles.setting("incognito", who):
+            with contextlib.suppress(sqlite3.Error):  # the lines are taken
+                episodewave.want(number, who)
 
 
 def _seen(c, line_id: str) -> bool:
@@ -146,6 +175,7 @@ class _Batch:
         self.now, self.off = now, off
         self.said: list[tuple] = []  # likes for the open pages, once they are written
         self.listens = 0
+        self.places: list[tuple[str, int, float, float]] = []  # of episodes: who, which, when, how far
         self._spellings: dict[str, dict[str, list[str]]] = {}
 
     def times(self, lines: list) -> list[float]:
@@ -291,7 +321,10 @@ class _Batch:
             raise _Refused("episode")
         if played or position >= podcasts.HEARD:  # by hand or by ear: a line does not say which
             podcasts.heard(c, who, line["podcast"], at)
-        return podcasts.place_at(c, who, there, position, played, at), "", []
+        taken = podcasts.place_at(c, who, there, position, played, at)
+        if taken and not played:
+            self.places.append((who, line["episode"], at, position))
+        return taken, "", []
 
     # ── what it is called now ──
 

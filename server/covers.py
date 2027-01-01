@@ -259,6 +259,9 @@ def _apply(album: dict, digest: str, source: str, url: str = "", auto: bool = Fa
         c = database.conn()
         c.execute("UPDATE albums SET art_hash = ? WHERE id = ?", (digest, album["id"]))
         c.commit()
+    from server import scanner
+
+    (scanner.cover_changed if auto else scanner.albums_changed)()  # what a person chose is told at once, also while a scan goes on
     return digest
 
 
@@ -293,6 +296,7 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
             raise CoverError("unknown image")
         source = "files"
     elif url:
+        where = discogs.cover_page(url) if source == "discogs" else ""
         if url.startswith("discogs:"):  # a pressing: Discogs gives its full image one at a time
             try:
                 url = discogs.image_of(url)
@@ -303,6 +307,7 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
         if not digest:
             raise CoverError("could not read the image")
         source = source if source in SOURCES else "online"
+        url = f"discogs:{where}" if where else url  # kept with the cover: its page is named beside it
     else:
         raise CoverError("nothing to choose")
     return _apply(album, digest, source, url, auto)
@@ -343,6 +348,7 @@ def forget_auto_musicbrainz(album_id: int) -> None:
         database.conn().execute("UPDATE albums SET art_src = '', art_src_mtime = 0 WHERE id = ?", (album_id,))
         database.conn().commit()
     scanner.refresh_album_art(album_id)
+    scanner.albums_changed()
 
 
 def reset(album_id: int) -> str:
@@ -355,7 +361,9 @@ def reset(album_id: int) -> str:
         c = database.conn()
         c.execute("UPDATE albums SET art_src = '', art_src_mtime = 0 WHERE id = ?", (album_id,))
         c.commit()
-    return scanner.refresh_album_art(album_id)
+    digest = scanner.refresh_album_art(album_id)
+    scanner.albums_changed()
+    return digest
 
 
 # ── automatic pick for albums without a cover ─────────────
@@ -370,7 +378,7 @@ def auto_state() -> dict:
 
 def _matches(c: dict, album: dict) -> bool:
     title = metadata.clean_title(album["title"])
-    if metadata._similar(metadata.clean_title(c.get("label", "")), title) < 0.8:
+    if metadata._similar(metadata.clean_title(c.get("label", "")), title) < 0.8 or not metadata.same_numbers(c.get("label", ""), album["title"]):
         return False
     various = album["artist"].casefold() in ("", "various artists", "various", "va")
     return various or metadata._similar(c.get("artist", ""), album["artist"]) >= 0.6
@@ -438,7 +446,6 @@ def run_auto_pass() -> int:
     """Give a cover to every album that has none, when one surely matches. Runs after the album info pass."""
     if not config.METADATA_ONLINE:
         return 0
-    from server import scanner
 
     retry = _retry.is_set()
     _retry.clear()
@@ -452,7 +459,6 @@ def run_auto_pass() -> int:
             try:
                 if auto_pick(album):
                     _auto_state["found"] += 1
-                    scanner.albums_changed()  # open pages show it on the wall
                 else:
                     _store(album["key"], "", "none", auto=True)
             except Exception as e:  # noqa: BLE001 - a source down: try this album again next pass
