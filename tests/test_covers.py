@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -84,6 +85,10 @@ class UrlTest(unittest.TestCase):
         ):
             for x, y in ((a, b), (b, a)):
                 self.assertEqual(metadata.same_numbers(x, y), same, (x, y))
+        began = time.monotonic()
+        for odd in ("(cd " * 20_000, "(" * 50_000, " " * 50_000, "1985 -" * 9_000):
+            metadata.same_numbers(odd, odd + "x")
+        self.assertLess(time.monotonic() - began, 2, "a title made to be searched for long")
         album = {"title": "Desk Lamp Office 97", "artist": "Various Artists"}
         self.assertFalse(covers._matches({"label": "Desk Lamp Office 2007", "artist": "Various Artists"}, album))
         self.assertTrue(covers._matches({"label": "Desk Lamp Office 97", "artist": "Various Artists"}, album))

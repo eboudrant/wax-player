@@ -91,11 +91,15 @@ _NOISE = re.compile(
 )
 
 
+LONGEST_TITLE = 300  # for matching: more brackets than that take the patterns long, and no album is called so
+
+
 def clean_title(title: str) -> str:
     """'Colours (Japan)' -> 'Colours'; 'Moon Safari [Deluxe Edition]' -> 'Moon Safari'."""
-    t = _NOISE.sub("", title or "")
+    title = (title or "")[:LONGEST_TITLE]
+    t = _NOISE.sub("", title)
     t = re.sub(r"\s*-\s*(EP|Single)$", "", t, flags=re.I)
-    return " ".join(t.split()) or (title or "")
+    return " ".join(t.split()) or title
 
 
 def _norm(s: str) -> str:
