@@ -1958,6 +1958,19 @@ test.describe('Album', () => {
     await expect(page.locator('#detail-body .discogs-chip')).toHaveCount(0);
   });
 
+  test('Discogs is named beside a cover from there, and nowhere else', async ({ page }) => {
+    await openAlbum(page, 1);
+    await expect(page.locator('#detail-body .discogs-credit')).toHaveCount(0);
+    await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), cover_source: 'discogs', cover_page: 'https://www.discogs.com/release/12' } }));
+    await page.reload();
+    const credit = page.locator('#detail-body .discogs-credit');
+    await expect(credit).toHaveText('Data provided by Discogs.');
+    await expect(credit.locator('a')).toHaveAttribute('href', 'https://www.discogs.com/release/12');
+    await expect(credit.locator('a')).toHaveAttribute('rel', 'noopener');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.album-top')).toHaveScreenshot('discogs-credit.png');
+  });
+
   test('Discogs: without a token the picker does not mention it', async ({ page }) => {
     await mockApi(page);
     await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), discogs_covers: false } }));

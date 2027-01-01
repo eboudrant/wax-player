@@ -293,6 +293,7 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
             raise CoverError("unknown image")
         source = "files"
     elif url:
+        where = discogs.cover_page(url) if source == "discogs" else ""
         if url.startswith("discogs:"):  # a pressing: Discogs gives its full image one at a time
             try:
                 url = discogs.image_of(url)
@@ -303,6 +304,7 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
         if not digest:
             raise CoverError("could not read the image")
         source = source if source in SOURCES else "online"
+        url = f"discogs:{where}" if where else url  # kept with the cover: its page is named beside it
     else:
         raise CoverError("nothing to choose")
     return _apply(album, digest, source, url, auto)
