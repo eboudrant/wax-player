@@ -5,7 +5,7 @@ Prompts summary: with many browsers at once one of them lost its player now and 
 
 ## Design
 - A browser is forgotten when nothing was heard of it for long. One that was added a moment ago and has not said anything yet counted as never heard of: when another one was added in that moment, it was
-  forgotten at once. It stays now. One that said that it closes goes, as before.
+  forgotten at once. It counts from when it was added now. One that said that it closes goes, as before.
 
 ## Verification
 - `tests/test_browser.py`: the two cases.

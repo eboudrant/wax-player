@@ -4,6 +4,7 @@ page is "not connected", files go out as they are, and listens are recorded."""
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -181,6 +182,9 @@ class BrowserTest(unittest.TestCase):
         first.bye("tab-1")
         browser.register("third-browser-1", "Firefox")
         self.assertIsNone(renderers.get(first.udn))
+        with mock.patch.object(browser.time, "time", return_value=time.time() + browser.FORGET + 60):  # it never said anything: not kept for ever
+            browser.register("fourth-browser-1", "Firefox")
+            self.assertIsNone(renderers.get(browser.udn_of("second-browser-1")))
 
     def test_other_browsers_are_not_listed(self):
         browser.register("other-browser-1", "Safari on iPhone")
