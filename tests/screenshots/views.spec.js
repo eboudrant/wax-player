@@ -9821,3 +9821,22 @@ test('place: an album gone back to after another one that did not come is never 
   await expect(page).toHaveURL(/#library$/);  // back at the one before, which does not come either
   await expect(page.locator('#library-grid > *').first()).toBeVisible();
 });
+
+test.describe('Short messages have room', () => {
+  test('without a button, with one, and too long for a line', async ({ page }) => {
+    await openLibrary(page);
+    const told = page.locator('#toast-container .app-toast:not(.closing)');
+    await page.evaluate(() => { toast('Cover updated', 'success'); });
+    await expect(told).toHaveScreenshot('toast-plain.png');
+    await page.evaluate(() => { Toasts.show({ text: 'Track titles changed', kind: 'done', key: 'a', action: ['Undo', () => {}] }); });
+    await expect(told).toContainText('Undo');
+    await expect.poll(async () => {  // once it has opened, its button can be pressed over the whole height, as far as the edge
+      const all = await told.boundingBox(), undo = await told.locator('.toast-do').boundingBox();
+      return [all.height, undo.height, all.x + all.width - undo.x - undo.width].map(Math.round);
+    }).toEqual([60, 60, 0]);
+    await expect(told).toHaveScreenshot('toast-undo.png');
+    await page.evaluate(() => { Toasts.show({ text: 'The album “A Rather Long Title for a Record” is no longer in the playlist “Songs for a Long Train”', kind: 'done', key: 'b', action: ['Undo', () => {}] }); });
+    await expect(told).toContainText('Long Train');
+    await expect(told).toHaveScreenshot('toast-long.png');
+  });
+});
