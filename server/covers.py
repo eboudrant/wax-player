@@ -261,7 +261,7 @@ def _apply(album: dict, digest: str, source: str, url: str = "", auto: bool = Fa
         c.commit()
     from server import scanner
 
-    scanner.albums_changed()  # open pages show it on the wall, also while a scan goes on
+    (scanner.cover_changed if auto else scanner.albums_changed)()  # what a person chose is told at once, also while a scan goes on
     return digest
 
 

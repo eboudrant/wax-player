@@ -786,7 +786,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {
             **database.counts(),
             "scan": scanner.state(),
-            "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
+            "regrouped": news.regrouped(),  # albums regrouped (a scan, box sets found in the background), or covers that are others now
             "album_info": metadata.state(),
             "covers": covers.auto_state(),
             "labels": labels.state(),  # how many albums are done, while the labels are looked for

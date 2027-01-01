@@ -126,7 +126,7 @@ class CoversTest(unittest.TestCase):
                 database.conn().execute("UPDATE albums SET art_hash = '' WHERE id = ?", (self.jelly["id"],))  # as in a folder with another name
                 database.conn().commit()
 
-        with mock.patch.object(news, "GAP", 0.0):
+        with mock.patch.multiple(news, GAP=0.0, COVERS_GAP=0.0):
             self.assertTrue(told(choose))
             self.assertFalse(told(lambda: scanner.refresh_art(libraries.roots(), progress=False)))
             lost()
@@ -161,11 +161,11 @@ class CoversTest(unittest.TestCase):
         todo = covers.albums_without_cover()
         self.assertEqual([a["id"] for a in todo], [self.drukqs["id"]])
         cands = [("apple", "https://is1-ssl.mzstatic.com/a/1200x1200bb.jpg")]
-        before = scanner.grouping_count()
+        before = scanner.covers_count()
         with self._fake_download(), mock.patch.object(covers, "auto_candidates", return_value=iter(cands)), mock.patch.object(covers.time, "sleep"):
             self.assertEqual(covers.run_auto_pass(), 1)
         self.assertTrue(self._art(self.drukqs))
-        self.assertGreater(scanner.grouping_count(), before, "found in the background: open pages reload the wall")
+        self.assertGreater(scanner.covers_count(), before, "found in the background: told to open pages (news.regrouped)")
         self.assertEqual(covers.auto_state()["found"], 1)
         self.assertEqual(covers.albums_without_cover(), [])
         # files gain art later: they win over the automatic pick

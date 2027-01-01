@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ class News(unittest.TestCase):
     def setUp(self):
         self.clock = 1000.0
         for p in (
-            mock.patch.multiple(news, _told={}, _told_at=0.0),
+            mock.patch.multiple(news, _told={}, _told_at=0.0, _covers=0, _covers_at=-math.inf, _scanned=False),
             mock.patch.object(news.time, "monotonic", lambda: self.clock),
             mock.patch.object(scanner, "_state", {**scanner._state, "running": False}),
             mock.patch.object(database, "query", side_effect=AssertionError("a table was read")),
@@ -60,6 +61,28 @@ class News(unittest.TestCase):
             self.assertEqual(self.turn(), one)
         scanner._set(running=False)
         self.assertNotEqual(self.turn(), one)
+
+    def test_covers_that_come_by_themselves_are_told_now_and_then(self):
+        was = self.turn()
+        self.clock += 600
+        scanner.cover_changed()
+        said = [was, self.turn()]
+        self.assertNotEqual(*said)
+        for _ in range(300):  # one a second, for five minutes
+            self.clock += 1
+            scanner.cover_changed()
+            if self.turn() != said[-1]:
+                said.append(self.turn())
+        self.assertEqual(len(said), 2 + 5)
+        scanner.cover_changed()
+        self.assertEqual(self.turn(), said[-1])
+        scanner.albums_changed()
+        self.clock += news.GAP
+        self.assertNotEqual(self.turn(), said[-1], "what a person does is told at once")
+        last, page = self.turn(), news.regrouped()
+        self.clock += news.COVERS_GAP
+        self.assertNotEqual(self.turn(), last, "the last one is never left out")
+        self.assertEqual(news.regrouped(), page + 1, "the page's number goes with it")
 
     def test_it_waits_for_nothing_on_the_share(self):
         with scanner._watch_lock:
