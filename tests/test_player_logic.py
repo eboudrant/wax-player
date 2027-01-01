@@ -1484,6 +1484,32 @@ class PlayerLogicTest(unittest.TestCase):
         self.pl._poll()
         self.assertEqual((self.pl.index, self.pl.position), (1, 1.0))
 
+    def test_the_music_goes_elsewhere_while_the_device_is_put_to_sleep(self):
+        self.poll("PLAYING", 20)
+        with (
+            mock.patch.object(streammagic, "supported", return_value=True),
+            mock.patch.object(streammagic, "set_power") as power,
+            self.then("_poll", lambda: self.pl._hand_over(stop=False)),
+        ):
+            self.pl.go_to_sleep()
+        power.assert_not_called()
+        self.assertEqual((self.pl._slept, self.pl.sleep.armed), (None, False), "nothing of ours is there any more: the timer went with the music")
+
+    def test_a_look_that_fails_after_a_later_one_went_well(self):
+        self.poll("PLAYING", 20)
+        real, n = self.dev.call, []
+
+        def call(service, action, **args):
+            if action == "GetPositionInfo" and not n:
+                n.append(1)
+                self.pl.poll_once()  # a button's look, which gets its answer
+                raise UpnpError("timed out")
+            return real(service, action, **args)
+
+        self.dev.call = call
+        self.pl.poll_once()
+        self.assertEqual((self.pl.connected, self.pl.error), (True, ""))
+
     def test_what_is_turned_off_or_taken_while_it_is_looked_at(self):
         pl = self.pl
 

@@ -1072,7 +1072,8 @@ class Player:
 
     def _is_ready(self) -> bool:
         """The current track was held by a Pause while the device woke up: Play, Next and Back are for our music, not for the radio it has on."""
-        return self._ready is not None and self._slept is not None and self._ready == self._slept[0]
+        slept = self._slept  # asked without the lock too
+        return self._ready is not None and slept is not None and self._ready == slept[0]
 
     def _quiet(self, number: int) -> dict:
         """Held by a Pause: also what the device plays by itself as it wakes up (the radio it had, say). Not what was asked for since."""
@@ -1703,7 +1704,8 @@ class Player:
     def _names(self, other: dict, track: dict | None) -> bool:
         """The device's own API names this very track, just paused: it is the music it got by UPnP, whatever it says of its state. Not
         for longer than NAMED: a stream can play the same song."""
-        if not track or self._still_since is None or time.time() - self._still_since > NAMED:
+        since = self._still_since  # each look writes it, and two may be under way
+        if not track or since is None or time.time() - since > NAMED:
             return False
         return _is_called(other, track)
 
@@ -1995,7 +1997,9 @@ class Player:
             return True
 
         if self._command("play", tell, self._file_state, number) is not None:
-            self.user_stopped = False
+            with self.lock:
+                if number == self._commands:  # no Stop since
+                    self.user_stopped = False
         return self._refresh()
 
     def _begins_anew(self, e: Entry) -> bool:
@@ -2374,7 +2378,7 @@ class Player:
         with self.lock:
             if number != self._commands:
                 return self._wanted_awake()
-            if ours and has_standby:
+            if ours and has_standby and 0 <= self.index < len(self.queue):  # it may have gone to another device meanwhile
                 if not self._slept:
                     stopped = self.transport in ("STOPPED", "NO_MEDIA_PRESENT")  # then the history says where, if part way
                     self._slept = (self.queue[self.index].entry, 0.0 if stopped else self.goes_on_from())
@@ -2637,9 +2641,10 @@ class Player:
             self.was_playing = playing or (self.was_playing and ours and self.transport == "TRANSITIONING" and self.index == follows)
             lev_album = self._album_of(self.index) if ours and not self.sleep.reached else None
             lev_position, lev_entry = self.position, self.queue[self.index].entry if lev_album else None
+            at_work = self._started
             self._went_quiet = self._went_quiet or self.transport not in ("PLAYING", "TRANSITIONING")
             by_hand = self.transport == "PLAYING" and qpos is None and self._is_our_host(uri)
-        if volume_db is not None:
+        if volume_db is not None and at_work == self._started:  # not for an album that began in this moment
             self.lev.observe(zone.get("volume_percent") if zone.get("volume_percent") is not None else vol, volume_db, lev_album, lev_position, lev_entry)
 
         if not by_hand or not _played_by_hand(self, uri, seconds(pos.get("RelTime", ""))):
@@ -3009,10 +3014,21 @@ class Player:
             self._sleep_if_due()
             self._sleep_if_idle()
 
+    def _does_not_answer(self, why: str) -> None:
+        """(lock held)"""
+        self.error = self._poll_error = why
+        self.connected = False
+        now = time.time()
+        if self._silent_since is None:
+            self._silent_since = now
+        elif now - self._silent_since >= GONE_SECONDS and (self.external or self.transport in ("PLAYING", "TRANSITIONING")):
+            self._gone()
+
     def poll_once(self):
         """One poll of the device; an unreachable device is "not connected" until it answers again."""
         with self.lock:
             self._last_state = {who: s for who, s in self._last_state.items() if time.time() - s["server_time"] < KNOWN_FOR}
+            before = self._last_look
         try:
             self._poll()
             with self.lock:
@@ -3022,13 +3038,8 @@ class Player:
                 self._poll_error = ""
         except UpnpError as e:
             with self.lock:
-                self.error = self._poll_error = str(e)
-                self.connected = False
-                now = time.time()
-                if self._silent_since is None:
-                    self._silent_since = now
-                elif now - self._silent_since >= GONE_SECONDS and (self.external or self.transport in ("PLAYING", "TRANSITIONING")):
-                    self._gone()
+                if self._last_look == before:  # else another look has got its answer since, and this one began earlier
+                    self._does_not_answer(str(e))
         except Exception as e:  # noqa: BLE001 - never let the poll thread die
             with self.lock:
                 self.error = self._poll_error = f"player error: {self._reason(e)}"
@@ -3586,10 +3597,10 @@ def transfer(src: Player, dst: Player, everything: bool) -> bool:
         dst.poll_once()  # is it playing, or asleep? (its player may not have polled it yet)
     if src is dst:
         return False
-    if not everything:
-        with dst.lock:
-            if dst._busy():
-                return False
+    with dst.lock:
+        commands = dst._commands
+        if not everything and dst._busy():
+            return False
     if src._playing_ours():
         if dst.wake() and not dst.connected:  # the music goes there: awake first, and if it does not wake the music stays where it is
             dst.poll_once()  # asleep it did not answer
@@ -3600,9 +3611,17 @@ def transfer(src: Player, dst: Player, everything: bool) -> bool:
             return False
         moved = src._hand_over()
     with dst.lock:
-        if not moved["mode"] and moved["index"] >= 0 and dst.transport == "PAUSED_PLAYBACK" and not dst.external:
-            moved["mode"] = "pause"  # it holds a track of the queue it had: Play is for this one
-        dst._take_over(moved)
+        newer = not everything and dst._commands != commands and dst._busy()  # somebody began something there while the music was on its way
+        if not newer:
+            if not moved["mode"] and moved["index"] >= 0 and dst.transport == "PAUSED_PLAYBACK" and not dst.external:
+                moved["mode"] = "pause"  # it holds a track of the queue it had: Play is for this one
+            dst._take_over(moved)
+    if newer:
+        with src.lock:
+            if not src.queue:  # back to where it came from: nobody else has it
+                src._take_over(moved)
+        src._wake.set()
+        return False
     src._wake.set()
     dst._wake.set()
     return True

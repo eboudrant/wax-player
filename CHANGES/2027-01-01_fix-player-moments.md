@@ -11,6 +11,8 @@ Prompts summary: the server was read through for what goes wrong when two things
 - Two devices chosen one right after the other: the music goes to the second, also when it has just left for the first. Of two choices that leave the same device one is done after the other; another room does not wait.
 - Of two looks at a device at once, the one that began earlier and ends later is dropped: the page does not jump back a track.
 - A Sonos group that hands over its music, seen by two looks at once: the queue goes along once, and is not lost.
+- Music that is on its way to another device does not take the place of an album that somebody began there meanwhile: it goes on where it was.
+- A look at a device that fails after a later one went well no longer says "not connected".
 - What another request may take away meanwhile (the sleep timer, the group of a speaker, the queue) is read once.
 
 ## Verification
