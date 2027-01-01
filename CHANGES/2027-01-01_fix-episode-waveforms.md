@@ -8,6 +8,7 @@ publisher's line broke in the middle, after which an hour was waited.
 - An MP4 with its index in front, as those made to be played from a line have it, is read while it comes, like an MP3. One with its index at the end comes in one go, as before.
 - A line that breaks is taken up where it broke, after 2, 5, 15, 30 and 60 seconds; the count begins anew once 16 MB more came. Only when the publisher names the version that it
   sends (`If-Range`), so never a piece of another file. No byte is fetched twice.
+- All of a file has an hour, with its breaks: one that crawls does not hold the place of the others.
 
 ## Changes
 - `episodewave._index_first`, `_fetch`, `GO_ON`.

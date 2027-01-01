@@ -34,6 +34,7 @@ import contextlib
 import logging
 import math
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -67,6 +68,7 @@ ENDED = (255, -signal.SIGTERM, -signal.SIGINT, -signal.SIGKILL)  # how ffmpeg en
 SEEN = 5.0  # seconds that a page's look is good for
 FORMATS = {"audio/mpeg": "mp3", "audio/aac": "aac", "audio/mp4": "mov", "audio/flac": "flac", "audio/wav": "wav", "audio/aiff": "aiff"}
 GO_ON = (2.0, 5.0, 15.0, 30.0, 60.0)  # seconds after a line that broke, until the rest is asked for: again from the first once LOOKS more came
+LONG = 3600.0  # seconds for all of a file, with its breaks: one that crawls must not hold the place of the others
 STEPS = 40  # so often a page is told that there is more of one that comes
 SHORT = 600.0  # seconds: read as it comes, a file is said to be up to a SLICE longer (what its encoder added at the end). There it counts
 COMING = ("mp3", "aac", "mov")  # what can be read from its beginning on, before the end is here. An MP4 only with its index in front: `_index_first`
@@ -451,6 +453,7 @@ def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None
     if _left_today() <= 0:
         raise _No("enough was fetched today", SOON)
     got, looked, head, kind, fails, failed_at, mark = 0, -LOOKS, b"", "", 0, 0, ""
+    ends = time.monotonic() + LONG
     try:
         while True:
             try:
@@ -471,6 +474,8 @@ def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None
                     while piece := answer.read():
                         if job.stopped:
                             raise _No("stopped", SOON)
+                        if time.monotonic() > ends:
+                            raise _No("it took too long")
                         got += len(piece)
                         job.got = got
                         if got > size:
@@ -495,7 +500,7 @@ def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None
             except outward.Refused as e:
                 if got - failed_at >= LOOKS:
                     fails = 0  # much came since the last time
-                if not got or not mark or e.why not in ("broken", "slow", "nothing") or fails >= len(GO_ON):
+                if not got or not mark or e.why not in ("broken", "slow", "nothing") or fails >= len(GO_ON) or time.monotonic() + GO_ON[fails] > ends:
                     raise
                 log.info("an episode broke off at %d of %d MB, going on", round(got / 1e6), round(size / 1e6))
                 _pause(job, GO_ON[fails])
@@ -515,7 +520,8 @@ def _fetch(job: _Job, address: str, size: int, out, meanwhile: _Meanwhile | None
 def _mark(headers) -> str:
     """What names this very version of the file, so that the rest of it is asked for and never that of another one. "": nothing does."""
     tag = (headers.get("ETag") or "").strip()
-    return tag if tag.startswith('"') else (headers.get("Last-Modified") or "").strip()
+    mark = tag if tag.startswith('"') else (headers.get("Last-Modified") or "").strip()
+    return mark if re.fullmatch(r"[\x20-\x7e]{1,200}", mark) else ""  # their word, and we send it back
 
 
 def _pause(job: _Job, seconds: float) -> None:
@@ -567,7 +573,7 @@ def _read(job: _Job, command: list[str], take: Callable[[IO[bytes]], bool], mean
     with contextlib.suppress(OSError, AttributeError):
         os.setpriority(os.PRIO_PROCESS, p.pid, 19)
     long = threading.Event()
-    late = threading.Timer(MOST_SECONDS + (outward.SOUND.seconds if meanwhile else 0), lambda: (long.set(), p.kill()))
+    late = threading.Timer(MOST_SECONDS + (LONG if meanwhile else 0), lambda: (long.set(), p.kill()))
     late.daemon = True
     late.start()
     well = False

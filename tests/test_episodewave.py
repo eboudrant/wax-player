@@ -386,10 +386,11 @@ class Outlines(test_podcastrelay.Publisher):
         with mock.patch.object(episodewave, "LOOKS", 400):  # much came each time: it is counted anew
             self.breaks_off(9000, 500, 500, 500, 500)
             self.assertIsNotNone(self.wants())
-        self.again()
-        self.breaks_off(9000, mark='W/"weak"')
-        self.assertIsNone(self.wants(), "nothing names the version")
-        self.assertEqual(self.ranges(), [None])
+        for mark in ('W/"weak"', '"' + "x" * 200 + '"', '"caf\xe9"', ""):
+            self.again()
+            self.breaks_off(9000, mark=mark)
+            self.assertIsNone(self.wants(), "nothing names the version")
+            self.assertEqual(self.ranges(), [None])
         for said in (lambda h: h.say(200, self.sound, ETag='"two"'), lambda h: h.say(206, self.sound[9000:], Content_Range="bytes 9000-99999/100000")):
             self.again()
             self.breaks_off(9000)
@@ -407,6 +408,25 @@ class Outlines(test_podcastrelay.Publisher):
             episodewave.stop()
             self.over()
             self.assertLess(time.monotonic() - began, 5, "a stop waits for no pause")
+
+    def test_all_of_it_has_one_end(self):
+        """However often much came: one that crawls does not hold the place of the others."""
+        with mock.patch.object(episodewave, "LOOKS", 400), mock.patch.object(episodewave, "LONG", 0.5):
+            self.breaks_off(*[500] * 50)
+            goes_on = self.server.answers["/walk1.mp3"]
+            self.server.answers["/walk1.mp3"] = lambda h: (goes_on(h), time.sleep(0.1))
+            self.assertIsNone(self.wants())
+        self.assertLess(len(self.ranges()), 20)
+        self.again()
+        gate = self.slowly(self.sound, len(self.sound) // 2)  # one line that gives a little now and then
+        with mock.patch.object(episodewave, "LONG", 0.3):
+            self.plays()
+            episodewave.want(self.number, "main")
+            time.sleep(0.5)
+            gate.set()
+            self.over()
+        self.assertIsNone(episodewave.get(self.number, mine=False))
+        self.assertGreater(self.due(), episodewave.SOON, "not at once again")
 
     def test_an_mp4_is_read_when_it_is_whole(self):
         self.sound = sound("-c:a", "aac", "-f", "mp4")
