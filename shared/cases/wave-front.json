@@ -1,0 +1,17 @@
+{
+ "about": [
+  "How a waveform grows that is made while it is shown (an episode's, track.waveform_part): behind what is here, at a speed that leaves it something until the next piece, so that it starts later and never stands still.",
+  "duration: of the episode, in seconds. from: where the front begins: 0, or as far as there was when the page was opened, which stands at once. pieces: [milliseconds, known up to this second] as they come. whole: when all of it is here, null: not yet.",
+  "at: [milliseconds, where the front is, in seconds], drawn every 50 ms; 1 % of the duration more or less is fine. over_at: from then on it is an ordinary waveform (250 ms more or less).",
+  "A piece counts from the moment it is asked and here. The sums: static/js/wave-front.js, which says what each number is. stands: how far a bar stands by the front: x = (front - its second) / (7 % of the duration), from 0 to 1, x * x * (3 - 2 * x).",
+  "Nothing moves under a finger, and that time does not count. With less motion wished for, each piece stands at once."
+ ],
+ "cases": [
+  {"what":"pieces that come evenly","duration":9000,"from":0,"pieces":[[0,225],[11000,450],[22000,675],[33000,900],[44000,1125],[55000,1350],[66000,1575],[77000,1800]],"whole":null,"at":[[1000,2.9],[5000,42.5],[15000,166.3],[40000,595.1],[80000,1388.7]]},
+  {"what":"one that is very late: slower, and never still","duration":9000,"from":0,"pieces":[[0,225],[11000,450],[22000,675],[33000,900],[44000,1125],[104000,1350]],"whole":null,"at":[[44000,665.3],[70000,1037.5],[100000,1113.8],[103900,1116.4],[110000,1135.4]]},
+  {"what":"all of it is here: the rest in a moment, and over","duration":9000,"from":0,"pieces":[[0,225],[11000,450],[22000,675],[33000,900],[44000,1125],[55000,1350],[66000,1575],[77000,1800],[88000,2025],[99000,2250],[110000,2475],[121000,2700],[132000,2925],[143000,3150],[154000,3375],[165000,3600],[176000,3825],[187000,4050],[198000,4275],[209000,4500],[220000,4725],[231000,4950],[242000,5175],[253000,5400],[264000,5625],[275000,5850],[286000,6075],[297000,6300],[308000,6525],[319000,6750],[330000,6975],[341000,7200],[352000,7425],[363000,7650],[374000,7875],[385000,8100],[396000,8325],[407000,8550],[418000,8775],[429000,9000]],"whole":440000,"at":[[430000,8544.1],[441000,8980.5],[442000,9315.8],[446000,9630]],"over_at":442900},
+  {"what":"a short one that is there at once is still seen to grow","duration":600,"from":0,"pieces":[[0,300],[1000,600]],"whole":1500,"at":[[500,1.1],[1500,12.8],[2500,70.5],[6000,329.8]]},
+  {"what":"what was there when the page was opened stands at once","duration":9000,"from":4500,"pieces":[[0,4500],[6000,4725],[17000,4950]],"whole":null,"at":[[0,4500],[5000,4500],[9000,4529.7],[25000,4785.5]]}
+ ],
+ "stands": [{"front":4000,"duration":9000,"second":4000,"height":0},{"front":4000,"duration":9000,"second":3900,"height":0.068},{"front":4000,"duration":9000,"second":3700,"height":0.464},{"front":4000,"duration":9000,"second":3370,"height":1},{"front":4000,"duration":9000,"second":0,"height":1}]
+}

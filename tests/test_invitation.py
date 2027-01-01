@@ -1146,8 +1146,7 @@ class ProofTest(DeviceTest):
             self.assertEqual(self.ask_for(**wrong), "no_proof", wrong)
         invitation._asked.clear()
         for what in (
-            mock.patch.object(profiles, "exists", return_value=False), mock.patch.object(invitation, "_kept", side_effect=OSError),
-            mock.patch.object(profiles, "exists", side_effect=sqlite3.OperationalError),
+            mock.patch.object(invitation, "_kept", side_effect=OSError),
             mock.patch.object(database, "server_id", side_effect=sqlite3.OperationalError),
         ):  # fmt: skip
             with what:
@@ -1157,6 +1156,15 @@ class ProofTest(DeviceTest):
             invitation.remove(self.device)
         self.assertEqual(self.ask_for(), "no_proof", "removed, also when that could not be written down")
         self.at_home("/api/outside/device", {"id": self.device, "remove": True})
+        self.assertEqual(self.ask_for(), "no_proof")
+
+    def test_one_whose_profile_is_gone_knows_its_server_all_the_same(self):
+        """Else its person was asked each time whether this is their home. It lets nobody in: outside it stays out."""
+        right = proof(self.key, self.random, self.AT, database.server_id())
+        with mock.patch.object(profiles, "exists", return_value=False):
+            self.assertEqual(self.ask_for(), right)
+            self.assertNotEqual(self.dev_get("/api/albums")[0], 200)
+        invitation.remove(self.device)
         self.assertEqual(self.ask_for(), "no_proof")
 
     def test_one_that_never_leaves_home(self):
