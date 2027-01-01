@@ -172,7 +172,7 @@ class AnswerTest(unittest.TestCase):
         status, said, headers = self.ask("/api/log/file")
         self.assertEqual((status, said), (200, serverlog.everything()))
         self.assertTrue(headers["Content-Type"].startswith("text/plain"))
-        self.assertRegex(headers["Content-Disposition"], r'^attachment; filename="wax-player-log-\d{4}-\d\d-\d\d\.txt"$')
+        self.assertRegex(headers["Content-Disposition"], r'^attachment; filename="wax-player-log-\d{4}-\d\d-\d\d-\d{4}\.txt"$')
 
     def test_who_leaves_in_the_middle_is_no_line(self):
         for _ in range(3):
