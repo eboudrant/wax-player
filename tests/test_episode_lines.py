@@ -1,10 +1,11 @@
 """POST /api/outbox, the line "episode": how far somebody got in an episode without the server. The last word by time, for who follows it only."""
 
 import time
+from unittest import mock
 
 import test_podcastrelay
 
-from server import database, hello, outbox, podcasts, profiles, renderers
+from server import database, episodewave, hello, outbox, podcasts, profiles, renderers
 
 TITLE, WHEN, LENGTH = "Harbour lights", 1_795_000_000, 3600
 
@@ -74,6 +75,30 @@ class EpisodeLineTest(test_podcastrelay.Publisher):
         self.assertEqual(day(), podcasts.day(time.time() - 3 * 86400), "when it was, not when it is told")
         self.said(self.line(0, ago=10, played=True))
         self.assertEqual(day(), podcasts.day(time.time() - 10))
+
+    def wanted(self, *steps, only="", who="main"):
+        """What is asked for when these places are told one after the other: (seconds ago, position)."""
+        outbox._plays.clear()
+        with mock.patch.object(episodewave, "want") as want:
+            for ago, position in steps:
+                self.said(self.line(position, ago=ago, profile=who), only=only)
+        return [c.args for c in want.call_args_list]
+
+    def test_one_that_a_client_plays_by_itself_gets_its_waveform(self):
+        """The server plays nothing then, and would never make one."""
+        self.assertEqual(self.wanted((62, 1000), (31, 1031)), [(self.number, "main")])
+
+    def test_a_place_alone_gets_none(self):
+        self.assertEqual(self.wanted((1, 1000)), [])
+        self.assertEqual(self.wanted((20, 1000), (1, 1018)), [], "not half a minute yet")
+        self.assertEqual(self.wanted((20, 1000), (10, 2400), (1, 2410)), [], "moved by hand")
+        self.assertEqual(self.wanted((900, 1000), (1, 1031)), [], "paused for long between them")
+        self.assertEqual(self.wanted((9031, 1000), (9000, 1031)), [], "told later")
+
+    def test_nor_from_outside_nor_in_private(self):
+        self.assertEqual(self.wanted((62, 1000), (31, 1031), only="main"), [])
+        with mock.patch.object(profiles, "setting", return_value=True):
+            self.assertEqual(self.wanted((62, 1100), (31, 1131)), [])
 
     def test_a_clock_ahead_is_never_the_last_word_for_good(self):
         self.assertEqual(self.said(self.line(600, ago=-9e6)), ["taken"])

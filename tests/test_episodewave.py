@@ -21,7 +21,7 @@ from unittest import mock
 import test_old_python
 import test_podcastrelay
 
-from server import config, database, episodelevels, episodewave, outward, player, podcastrelay, podcasts, profiles, renderers
+from server import config, database, episodelevels, episodewave, outbox, outward, player, podcastrelay, podcasts, profiles, renderers
 
 PLAYLIST = b"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttps://files.example/part.ts\n#EXT-X-ENDLIST\n"
 PACE = episodewave.PACE
@@ -114,6 +114,18 @@ class Outlines(test_podcastrelay.Publisher):
         episodewave._done.clear()  # the server started anew
         self.wants()
         self.assertEqual((self.fetched(), len(self.ran)), (1, 2), "once and for all: the outline and the levels")
+
+    def test_played_by_a_client_itself(self):
+        """The server plays nothing and has not seen the file: two places that it is told, half a minute apart, are enough."""
+        podcastrelay._known.clear()
+        outbox._plays.clear()
+        row = database.query("SELECT podcast, title, published FROM u.podcast_episodes WHERE id = ?", (self.number - podcasts.NUMBERS,))[0]
+        for n, (ago, position) in enumerate(((40, 1.0), (5, 36.0))):
+            line = {"id": f"wave-{n:020d}", "what": "episode", "at": time.time() - ago, "profile": "main", "episode": self.number, "position": position}
+            body = {"server": database.server_id(), "now": time.time(), "before": None, "lines": [{**line, **row, "played": False}]}
+            self.assertEqual(outbox.take(body)["lines"][0]["is"], "taken")
+        self.over()
+        self.assertEqual(len(episodewave.get(self.number, mine=False)["points"]), 1000)
 
     def test_every_kind_that_plays(self):
         for kind, how in (

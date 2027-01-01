@@ -4,8 +4,9 @@ What plays comes only as fast as it is heard (server/podcastrelay.py), and an ou
 plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg reads that file twice, for the outline and then for the levels
 (server/episodelevels.py), and the file goes.
 
-- Only the player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
+- The player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
   the outline is seen by the others. A page that asks for the outline is given what is here, and starts nothing.
+- Or a client at home that plays one by itself, as it tells how far it is (server/outbox.py): under the same rules, with the file that it gets here.
 - Or server/episodeahead.py, for a new episode that nobody has played yet, by rules of its own (`ahead`): it gives way to any play, and leaves no
   trace that a play would have to wait for.
 - One at a time. Whoever plays asks again with each look at the device, so the next one starts when there is room, and one that no longer plays is
@@ -284,8 +285,11 @@ def _make(job: _Job, key: str) -> None:
                 _keep(key, 0.0, None, job.wait(SOON if job.stopped else AGAIN), 0)
         try:
             plays = podcastrelay.known(job.number)
-            if not plays:
-                raise _No("nobody knows its file", SOON)
+            if not plays:  # a client plays a copy of its own, or the server started anew meanwhile
+                try:
+                    plays = podcastrelay.file(job.number, podcasts.address(job.number, mine=False), gently=True)
+                except (podcastrelay.Failed, podcasts.NotHere):
+                    raise _No("nobody knows its file", SOON) from None
             log.info("an episode is fetched for its waveform%s (%d MB)", " ahead of time" if job.ahead else "", round(plays.size / 1e6))
             try:
                 _outline(job, plays, key)
