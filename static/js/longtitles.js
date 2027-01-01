@@ -2,7 +2,8 @@
 //  LONG TITLES
 //  Marquee: where there is room for one line only. A cut title slides to its end, never two at the same time: the one under the mouse, and
 //  on a touch screen, where nothing is under a mouse, only the title that plays, once for each track. Nothing slides where the device asks
-//  for less movement: the whole title is a tooltip then.
+//  for less movement: the whole title is a tooltip then. Beside the cover of the player on a wide screen it slides once for each track, with a
+//  mouse too, and the tooltip is always there.
 // ─────────────────────────────────────────────────────────────────
 
 const Marquee = (() => {
@@ -54,10 +55,10 @@ const Marquee = (() => {
     el.textContent = title;
   }
 
-  /** The title that plays, told at each poll while it is on screen: without a mouse it slides once for each track. */
-  function playing(el) {
+  /** The title that plays, told at each poll while it is on screen: without a mouse it slides once for each track, and `always` with one too. */
+  function playing(el, always = false) {
     const title = el.textContent;
-    if (played.get(el) === title || document.hidden || !el.clientWidth || !window.matchMedia('(hover: none)').matches) return;
+    if (played.get(el) === title || document.hidden || !el.clientWidth || !(always || window.matchMedia('(hover: none)').matches)) return;
     played.set(el, title);
     _start(el, null, TOUCH_WAIT, true);
   }
@@ -68,7 +69,7 @@ const Marquee = (() => {
     if (area && now?.area === area && now.el.isConnected) return;
     if (now?.area) stop();  // the mouse left it
     const el = area?.querySelector('[data-slide]');
-    if (!el || hidden(el) <= 1) return;
+    if (!el || hidden(el) <= 1 || el.closest('.npf-under')) return;  // there the whole name is a tooltip (nowplaying.js)
     if (motionOk()) _start(el, area, HOVER_WAIT, false);
     else el.title = el.textContent;
   });

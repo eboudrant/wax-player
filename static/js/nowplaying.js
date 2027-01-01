@@ -502,6 +502,8 @@ const NowPlaying = (() => {
     _placeMeters();
   }
 
+  let wholeTitle = '';
+
   function update(s) {
     if (!open) return;
     _showTheme();
@@ -524,9 +526,11 @@ const NowPlaying = (() => {
     const artist = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
     const albumName = episode ? episodeDay : t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
     // beside the cover one line each (the whole of them on the details side, and as a tooltip)
+    if ($('npf-title').textContent !== title) _titleTip(false);
     Marquee.text($('npf-title'), title);
-    if (open) Marquee.playing($('npf-title'));
-    $('npf-title').title = t?.title || title;
+    if (open) Marquee.playing($('npf-title'), _isUnder());
+    wholeTitle = t?.title || title;
+    $('npf-title').title = _isUnder() ? '' : wholeTitle;  // there it has a tooltip of its own (_titleTip)
     const artistHtml = idle ? esc(artist) : episode ? Podcasts.link(t) : artistLink(artist);  // leaves this screen for the artist page; Back returns here
     drawLinks($('npf-artist'), artistHtml);
     const albumHtml = t && !episode ? albumLink(t) : esc(albumName);
@@ -791,16 +795,19 @@ const NowPlaying = (() => {
     if (!W || !H) return;
     if (document.fonts?.status === 'loading') document.fonts.ready.then(_fitSoon);  // the title's font: again once it is in
     // measured free of the last layout: its column height and meters would squeeze the blocks (the drawer just opened)
-    full.classList.remove('npf-aligned', 'npf-split', 'npf-halves', 'npf-small-meters');
-    const measure = (wide, across) => {
+    full.classList.remove('npf-aligned', 'npf-halves', 'npf-small-meters', 'npf-one-row');
+    const measure = (wide, across, under = false) => {
       full.classList.toggle('npf-wide', wide);
       full.classList.toggle('npf-across', across);
+      full.classList.toggle('npf-under', under);
+      const row = full.querySelector('.npf-transport');
       const meters = getComputedStyle($('npf-meters'));
       return {
         top,
         scrub: $('npf-scrub').offsetHeight,
         wave: $('npf-seek').offsetHeight,
-        transport: full.querySelector('.npf-transport').offsetHeight,
+        transport: row.offsetHeight,
+        buttons: [...row.querySelectorAll('button')].filter(b => b.offsetWidth).reduce((all, b) => all + b.offsetWidth + 8, -8),
         actions: $('npf-actions').offsetHeight,
         mg: parseFloat(meters.columnGap) || 0,
         none: episodeHas?.small === 'none',
@@ -819,7 +826,9 @@ const NowPlaying = (() => {
     full.classList.toggle('npf-halves', !!r.halves);
     full.classList.toggle('npf-across', !!r.across);
     full.classList.toggle('npf-aligned', !!r.aligned);
-    full.classList.toggle('npf-split', !!r.split);
+    full.classList.toggle('npf-under', !!r.under);
+    full.classList.toggle('npf-one-row', !!r.row);
+    _placeVolume(!!r.row);
     full.classList.toggle('npf-small-meters', r.meters > 0);
     const set = (name, v) => body.style.setProperty(name, v === undefined ? '' : `${v}px`);
     set('--npf-gap', r.gap);
@@ -829,17 +838,54 @@ const NowPlaying = (() => {
     set('--npf-big', r.big);
     set('--npf-panel-h', r.panelH);
     set('--npf-pad', r.pad);
+    set('--npf-block', r.block);
+    set('--npf-row', r.row ? full.querySelector('.npf-transport').offsetHeight : undefined);
     _cutTitle();
+    if (r.under) Marquee.playing($('npf-title'), true);  // the screen opened, or became wide
     _showMore();
     _kick();
   }
 
-  /** An episode's title has two lines, as its end tells one from another. One that needs more has one, and slides (longtitles.js). */
+  /** In the top bar on a wide screen, else beside the heart. The same one: a finger or the keyboard on it stays there. */
+  function _placeVolume(top) {
+    const volume = $('npf-volume'), to = top ? $('npf-stage-btn').parentElement : $('npf-actions');
+    if (volume.parentElement === to) return;
+    const held = volume.contains(document.activeElement) ? document.activeElement : null;
+    if (top) $('npf-stage-btn').before(volume);
+    else to.append(volume);
+    if (held?.offsetWidth) held.focus({ preventScroll: true });
+  }
+
+  const _isUnder = () => $('np-full').classList.contains('npf-under');
+
+  /** An episode's title has two lines, as its end tells one from another. One that needs more has one, and slides (longtitles.js).
+   * Beside the cover each title has one, and fades out where it is cut. */
   function _cutTitle() {
-    const title = $('npf-title');
+    const title = $('npf-title'), under = _isUnder();
+    title.classList.toggle('cut', under && (title.classList.contains('sliding') || title.scrollWidth > title.clientWidth + 1));
+    if (under) { title.classList.add('one-line'); return; }
     if (title.classList.contains('sliding')) return;
     title.classList.remove('one-line');
     if (isEpisode(playerState?.track)) title.classList.toggle('one-line', title.scrollHeight > title.clientHeight + parseFloat(getComputedStyle(title).fontSize) / 2);
+  }
+
+  let tipWait = 0;
+
+  /** The mouse on a cut title beside the cover: the whole name under it, and nothing slides meanwhile. */
+  function _titleTip(on) {
+    clearTimeout(tipWait);
+    const tip = $('npf-title-tip'), title = $('npf-title');
+    if (!on) { tip.classList.remove('on'); return; }
+    if (!_isUnder() || !title.classList.contains('cut')) return;
+    Marquee.stop();
+    tipWait = setTimeout(() => {
+      const all = $('np-full').getBoundingClientRect(), at = title.getBoundingClientRect();
+      tip.textContent = wholeTitle;
+      tip.style.left = `${at.left - all.left}px`;
+      tip.style.top = `${at.bottom - all.top + 6}px`;
+      tip.style.maxWidth = `${all.right - at.left - 16}px`;
+      tip.classList.add('on');
+    }, 300);
   }
 
   /** The text beside the cover (one line each, an empty one none) or the big meters (a title on two lines) changed: lay out again. */
@@ -1025,6 +1071,8 @@ const NowPlaying = (() => {
       toggleDetails();
     });
     initVolumeWheel($('np-full'));  // the mouse wheel anywhere on the screen: louder, quieter
+    $('npf-title').addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') _titleTip(true); });
+    $('npf-title').addEventListener('pointerleave', () => _titleTip(false));
     attachTouchVolume($('npf-volume-range'), $('npf-volume'));  // a finger: a swipe anywhere on the volume row, any direction
   }
 

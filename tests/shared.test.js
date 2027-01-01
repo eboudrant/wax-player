@@ -412,9 +412,9 @@ test('Now Playing\'s sizes: the cases, on the page\'s own code', () => {
   const NpLayout = require('../static/js/np-layout.js');
   const { measures, cases } = json('cases/now-playing.json');
   for (const c of cases) {
-    const { oneLine, twoLines, breakAt, ...m } = { ...measures, ...c.measures };
-    const r = NpLayout.solve({ W: c.W, H: c.H, stage: c.stage, measure: () => ({ ...m, infoAt: w => (w >= breakAt ? oneLine : twoLines) }) });
-    for (const k of ['wide', 'across', 'gap', 'art', 'panel', 'meters', 'big', 'split', 'halves', 'pad']) assert.equal(r[k] || 0, c.is[k] || 0, `${c.name}: ${k}`);
+    const { oneLine, twoLines, breakAt, scrubUnder, ...m } = { ...measures, ...c.measures };
+    const r = NpLayout.solve({ W: c.W, H: c.H, stage: c.stage, measure: (wide, across, under) => ({ ...m, scrub: under ? scrubUnder : m.scrub, infoAt: w => (w >= breakAt ? oneLine : twoLines) }) });
+    for (const k of ['wide', 'across', 'gap', 'art', 'panel', 'meters', 'big', 'halves', 'pad', 'under', 'row', 'block']) assert.equal(r[k] || 0, c.is[k] || 0, `${c.name}: ${k}`);
   }
 });
 
