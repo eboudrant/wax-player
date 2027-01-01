@@ -282,6 +282,11 @@ class HomeTest(Doors):
             "GET /api/hello HTTP/1.1\nX-B: 1\r\n\r\n",
             "GET /api/hello\rx HTTP/1.1\r\nX-B: 1\r\n\r\n",
             "GET /api/hello\r\n\r\n",
+            "GET /api/hello HTTP/0.9\r\n\r\n",
+            "GET\x1c/api/hello\r\n\r\n",
+            "GET\x85/api/hello\r\n\r\n",
+            "GET\r\n\r\n",
+            "GET /api/hello x HTTP/1.1\r\n\r\n",
         )
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

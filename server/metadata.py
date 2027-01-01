@@ -80,7 +80,7 @@ def http_json(url: str, tries: int = 3, most: int = fetching.MOST) -> dict:
                 time.sleep(2 * (attempt + 1))
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError, ValueError):
+        except (urllib.error.URLError, TimeoutError, ValueError, fetching.Broken):
             if attempt + 1 < tries:
                 time.sleep(2 * (attempt + 1))
                 continue

@@ -106,14 +106,17 @@ def connected() -> bool:
 # ── HTTP ─────────────────────────────────────────────────
 
 
-def _request(method: str, url: str, data: bytes | None = None, headers: dict | None = None, timeout: float = 60) -> tuple[int, bytes, dict]:
+def _request(method: str, url: str, data: bytes | None = None, headers: dict | None = None, timeout: float = 60, **into) -> tuple[int, bytes, dict]:
+    """`into`: most and to, as in fetching.ask."""
     req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": f"wax-player/{config.VERSION}", **(headers or {})})
     try:
-        status, h, body = fetching.ask(req, timeout=timeout, follow=False)  # what opens the Drive goes to Google only
+        status, h, body = fetching.ask(req, timeout=timeout, follow=False, **into)  # what opens the Drive goes to Google only
         return status, body, dict(h)
     except urllib.error.HTTPError as e:
         return e.code, e.body, dict(e.headers or {})
-    except (OSError, ValueError) as e:  # not reached, cut part way, or without an end
+    except fetching.TooLong:
+        raise DriveError("Google Drive sent more than it should") from None
+    except (OSError, ValueError) as e:  # not reached, or cut part way
         raise DriveError(f"Google Drive could not be reached: {getattr(e, 'reason', e)}") from e
 
 
@@ -270,8 +273,8 @@ def _token(wait: float = 60) -> str:
         return d["access_token"]
 
 
-def _api(method: str, url: str, data: bytes | None = None, headers: dict | None = None, ok=(200,), wait: float = 300) -> tuple[bytes, dict]:
-    status, body, h = _request(method, url, data, {"Authorization": f"Bearer {_token(min(wait, 60))}", **(headers or {})}, timeout=wait)
+def _api(method: str, url: str, data: bytes | None = None, headers: dict | None = None, ok=(200,), wait: float = 300, **into) -> tuple[bytes, dict]:
+    status, body, h = _request(method, url, data, {"Authorization": f"Bearer {_token(min(wait, 60))}", **(headers or {})}, timeout=wait, **into)
     if status not in ok:
         try:
             msg = json.loads(body).get("error", {}).get("message", "")
@@ -338,7 +341,11 @@ def delete(file_id: str) -> None:
     _api("DELETE", f"{DRIVE}/files/{urllib.parse.quote(file_id)}", ok=(200, 204, 404))
 
 
-def download(file_id: str, dest: Path) -> Path:
-    body, _ = _api("GET", f"{DRIVE}/files/{urllib.parse.quote(file_id)}?alt=media")
-    dest.write_bytes(body)
+LARGEST = 4_000_000_000  # bytes of a backup: one with the library and its covers can be large
+
+
+def download(file_id: str, dest: Path, size: int = LARGEST) -> Path:
+    """`size`: as the list says it."""
+    with dest.open("wb") as out:
+        _api("GET", f"{DRIVE}/files/{urllib.parse.quote(file_id)}?alt=media", most=min(size, LARGEST), to=out)
     return dest

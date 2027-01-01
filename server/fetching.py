@@ -17,7 +17,9 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import IO
 
+PIECE = 256 * 1024
 MOST = 8_000_000  # bytes of an answer, where who asks says nothing smaller
 
 
@@ -67,17 +69,31 @@ def _read(answer, most: int) -> bytes:
     return data
 
 
+def _copy(answer, most: int, to: IO[bytes]) -> bytes:
+    got = 0
+    while piece := answer.read(min(PIECE, most + 1 - got)):
+        got += len(piece)
+        if got > most:
+            raise TooLong("a longer answer than is read")
+        to.write(piece)
+    if getattr(answer, "length", 0):
+        raise Broken("the answer broke off")
+    return b""
+
+
 def _is_local(url: str) -> bool:
     return urllib.parse.urlsplit(url).scheme == "http" and urllib.parse.urlsplit(url).hostname == "127.0.0.1"  # a pretend service of the tests
 
 
-def ask(req: urllib.request.Request, timeout: float = 20, most: int = MOST, hosts: tuple[str, ...] | None = None, follow: bool = True):
-    """(status, headers, bytes) of an answer that says yes."""
+def ask(
+    req: urllib.request.Request, timeout: float = 20, most: int = MOST, hosts: tuple[str, ...] | None = None, follow: bool = True, to: IO[bytes] | None = None
+):
+    """(status, headers, bytes) of an answer that says yes. `to`: a file that its bytes are written into, as they come, and not kept in memory."""
     if not allowed(req.full_url, hosts) and not _is_local(req.full_url):
         raise Broken("not an address that is asked")
     try:
         with _open(req, timeout, hosts, follow) as r:
-            return getattr(r, "status", 200), getattr(r, "headers", {}), _read(r, most)
+            return getattr(r, "status", 200), getattr(r, "headers", {}), _copy(r, most, to) if to else _read(r, most)
     except urllib.error.HTTPError as e:
         try:
             e.body = e.read(min(most, 1_000_000))

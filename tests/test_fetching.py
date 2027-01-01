@@ -1,6 +1,7 @@
 """How the services on the internet are asked (server/fetching.py): a pretend one at 127.0.0.1, and nothing leaves this computer."""
 
 import http.server
+import io
 import json
 import threading
 import unittest
@@ -76,10 +77,19 @@ class FetchingTest(unittest.TestCase):
         self.assertEqual(self.ask(head + b"x" * 100, most=100)[2], b"x" * 100)
         with self.assertRaises(fetching.TooLong):
             self.ask(head + b"x" * 101, most=100)
-        with self.assertRaises(gdrive.DriveError), mock.patch.object(fetching, "MOST", 100):
-            self.server.says["/"] = head + b"x" * (fetching.MOST + 1)
-            with mock.patch.object(fetching, "ask", lambda *a, real=fetching.ask, **k: real(*a, **{**k, "most": 100})):
-                gdrive._request("GET", f"{self.base}/")
+        self.server.says["/"] = head + b"x" * (fetching.MOST + 1)
+        with self.assertRaisesRegex(gdrive.DriveError, "more than it should"):
+            gdrive._request("GET", f"{self.base}/")
+
+    def test_an_answer_goes_into_a_file(self):
+        head = b"HTTP/1.0 200 OK\r\nContent-Length: 700000\r\n\r\n"
+        out = io.BytesIO()
+        self.assertEqual(self.ask(head + b"x" * 700_000, to=out)[2], b"")
+        self.assertEqual(out.getvalue(), b"x" * 700_000)
+        with self.assertRaises(fetching.TooLong):
+            self.ask(head + b"x" * 700_000, most=699_999, to=io.BytesIO())
+        with self.assertRaises(fetching.Broken):
+            self.ask(head + b"x" * 600_000, to=io.BytesIO())
 
     def test_what_goes_wrong_is_an_oserror(self):
         for says in (b"what?\r\n\r\n", b"HTTP/1.0 200 OK\r\nContent-Length: 900\r\n\r\n{"):
@@ -97,14 +107,20 @@ class FetchingTest(unittest.TestCase):
         self.assertTrue(e.exception.closed)
 
     def test_a_cover_from_a_host_that_leads_home(self):
-        seen = []
-        with mock.patch.object(covers.fetching, "_open", lambda req, timeout, hosts, follow: seen.append((hosts, follow)) or self.fail()):
+        """The pretend one is taken for the shop: its answer leads to an address at home, which nobody asks."""
+        real = fetching._open
+        self.server.says["/"] = leads_to(f"{self.base}/there")
+
+        def opened(req, *how):
+            return real(urllib.request.Request(f"{self.base}/"), *how)
+
+        with mock.patch.object(fetching, "_open", opened):
             with self.assertRaises(covers.CoverError):
                 covers.fetch_image("https://example.com/a.jpg")
-            self.assertEqual(seen, [])
-            with self.assertRaises(AssertionError):
+            self.assertEqual(self.asked(), [])
+            with self.assertRaises(covers.CoverError):
                 covers.fetch_image("https://coverartarchive.org/a.jpg")
-        self.assertEqual(seen, [(covers.IMAGE_HOSTS, True)])
+        self.assertEqual(self.asked(), ["/"])
 
     def test_the_services_of_the_library(self):
         for url in (metadata.MB, "https://www.wikidata.org/x", "https://fr.wikipedia.org/x", "https://itunes.apple.com/x", "https://api.deezer.com/x"):

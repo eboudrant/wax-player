@@ -313,12 +313,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """False: answered already. A request whose lines are broken is refused here, at both ports, before anything goes by its headers."""
         rest, self.rfile = self.rfile, _AsSent(self.rfile, self.raw_requestline)
         try:
-            words = self.raw_requestline.split()
-            if len(words) == 2:  # no version: from before there were headers
+            words = str(self.raw_requestline, "iso-8859-1").split()  # as Python does it
+            if words and len(words) != 3:  # two: no version, from before there were headers
                 return self._refuse_lines()
             if not super().parse_request():
                 return False
-            if not self.rfile.are_good() or access.broken(self.headers):
+            if self.request_version == "HTTP/0.9" or not self.rfile.are_good() or access.broken(self.headers):
                 return self._refuse_lines()
             return True
         finally:
@@ -326,6 +326,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _refuse_lines(self) -> bool:
         self.close_connection = True
+        self.headers = None  # nothing goes by them any more
         self.request_version, self.requestline = "HTTP/1.0", ""  # said in the log without what they sent
         self.command = getattr(self, "command", None) or ""
         self.send_error(400, "The lines of this request are broken")
