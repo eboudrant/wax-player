@@ -294,6 +294,9 @@ def _forget_old(keep: str):
     now = time.time()
     with renderers._lock:
         for udn, d in list(renderers._devices.items()):
-            if isinstance(d, BrowserDevice) and udn != keep and now - d.seen > FORGET:
+            if not isinstance(d, BrowserDevice) or udn == keep:
+                continue
+            heard = d.seen or (0.0 if d.closed else renderers._seen_at.get(udn, 0.0))  # one that has said nothing yet: since it was added
+            if now - heard > FORGET:
                 renderers._devices.pop(udn, None)
                 renderers._seen_at.pop(udn, None)
