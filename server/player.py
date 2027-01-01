@@ -808,7 +808,17 @@ class Player:
         base = self._base_url()
         url = f"{base}/media/{t['id']}{ext}?e={e.entry}"
         art = f"{base}/art/{album['art_hash']}-800.jpg" if album.get("art_hash") else ""
-        meta = didl(url, MIME.get(ext, "audio/*"), t["title"], t["artist"], album.get("title", t["album"]), art, t["duration"], item_id=str(t["id"]))
+        meta = didl(
+            url,
+            MIME.get(ext, "audio/*"),
+            t["title"],
+            t["artist"],
+            album.get("title", t["album"]),
+            art,
+            t["duration"],
+            item_id=str(t["id"]),
+            by_time=ext != ".m4a",
+        )
         waveform.prefetch(libraries.resolve(t["path"]), t["duration"], self.outside)  # the seek bar is ready when the track starts
         return url, meta
 

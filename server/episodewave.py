@@ -107,6 +107,9 @@ _fetched: list[tuple[float, int]] = []  # when, and how many bytes
 _seen: dict[tuple, tuple[float, dict]] = {}  # what `words` said last, and until when: every page asks each second
 
 
+can = True  # there is an ffmpeg (server/start.py)
+
+
 def folder() -> Path:
     return config.DATA_DIR / "episode"
 
@@ -216,7 +219,7 @@ def words(number: int, who: str, duration: float, outside: bool, quiet: bool) ->
         key = _key(number)
         points, _, due, fits = _row(number, key)
         said["meters"] = bool(mine and points and fits and episodelevels.known(key, _size(key)))
-        if not (said["meters"] or outside or quiet or asked[-1]) and podcasts.follows(number, who):
+        if can and not (said["meters"] or outside or quiet or asked[-1]) and podcasts.follows(number, who):
             job = _job
             said["meters_coming"] = bool(job and job.number == number and not job.stopped) or not (
                 _done.get(number, 0.0) > now or time.time() < due <= time.time() + AGAIN or _left_today() <= 0 or all_there(number, key)
@@ -230,7 +233,7 @@ def want(number: int, who: str) -> None:
     global _job
     if _job and _job.ahead and podcasts.follows(number, who) and not take_over(number):
         give_way()  # for this one, at the next look
-    if not config.WAVEFORM or _job or _done.get(number, 0.0) > time.monotonic() or not podcasts.ready() or not podcasts.follows(number, who):
+    if not can or not config.WAVEFORM or _job or _done.get(number, 0.0) > time.monotonic() or not podcasts.ready() or not podcasts.follows(number, who):
         return
     key = _key(number)
     due = _row(number, key)[2]
