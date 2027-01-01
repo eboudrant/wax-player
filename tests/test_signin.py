@@ -671,7 +671,7 @@ class SignInTest(test_door.Doors):
         class Pretend:
             def __init__(self, *_):
                 servers.append(self)
-                self.there = True
+                self.there = self.serves = True
 
             def serve_forever(self):
                 pass

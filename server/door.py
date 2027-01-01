@@ -185,6 +185,8 @@ MOST_LISTENING = 6  # of those that say what plays (/api/events)
 _server: DoorServer | None = None
 _following = threading.Lock()
 LOOK = 2  # seconds between two looks whether it may still be open
+LONGEST = 60  # seconds at most between two tries to open one that stopped by itself
+_looker: object | None = None  # who looks after the port that was opened last, also while it waits for its next try. None: nobody, it is closed
 
 
 class _Headers:
@@ -1124,64 +1126,103 @@ def follow() -> None:
         access.own_name = signin.host() or access.own_name
         if access.own_door and access.own_name and access.own_name == access.host_name(config.PUBLIC_HOST):
             print(f"  PUBLIC_HOST is the name for outside, {access.own_name}: the players at home get no music by it. Give one of them another name")
-        if wanted and not _server:
+        if wanted and not is_open():  # also one that stopped by itself and waits for its next try: at once
+            if _server:
+                _shut()
             _open()
         elif signin.is_over():
-            invitation.end()  # also of a port that could not be opened
-            if _server:
-                _close()
+            _close()  # also the invitations of a port that could not be opened
 
 
-def _look(server) -> None:
+def _look(me: object) -> None:
     """While it is open: the PIN's file may be deleted by hand. Nobody is signed in from that moment (signin.is_on); this closes the port. And a port
-    whose thread ended by itself is opened anew: else outside stays away until the server starts again."""
-    while _server is server:
+    that stopped by itself is closed at once and opened anew, else outside stays away until the server starts again: after a pause, longer each time."""
+    opened, pause, due, said = time.monotonic(), LOOK, None, False  # due: when to try again. None: it is open, as far as we know
+    while True:
+        time.sleep(LOOK)
+        if _looker is not me:
+            return
         if signin.is_over():
             follow()
-        elif not server.serves:
-            with _following:
-                if _server is server:  # not closed meanwhile, by the switch or with the server
-                    print("  outside: the port had stopped by itself")
-                    _close()
-                    if signin.is_on():
-                        _open()
-        time.sleep(LOOK)
+            continue
+        if due is None and is_open():
+            if said:
+                print("  outside: the port is open again")
+                said = False
+            continue
+        with _following:
+            if _looker is not me:
+                return  # closed meanwhile, by the switch or with the server, or opened by it
+            now = time.monotonic()
+            if due is None:  # it has just stopped
+                _shut()
+                if not said:
+                    print("  outside: the port stopped by itself, and is opened again in a moment")
+                    said = True
+                pause = LOOK if now - opened > LONGEST else min(LONGEST, 2 * pause)
+                due = now + pause
+            if now < due or not signin.is_on():
+                continue
+            if _serve(quiet=True):
+                opened, due = now, None
+            else:
+                pause = min(LONGEST, 2 * pause)
+                due = now + pause
 
 
-def _open() -> None:
+def _serve(quiet: bool = False) -> bool:
+    """(_following held) The port, and who answers there."""
     global _server
     if config.OUTSIDE_PORT == config.HTTP_PORT:
         print("  the port for outside has to be another one than home's (OUTSIDE_PORT)")
-        return
+        return False
+    server = None
     try:
-        _server = DoorServer(("0.0.0.0", config.OUTSIDE_PORT), DoorHandler)
-    except OSError as e:
-        print(f"  the port for outside, {config.OUTSIDE_PORT}, cannot be opened: {e.strerror}")
-        return
+        server = DoorServer(("0.0.0.0", config.OUTSIDE_PORT), DoorHandler)
+        threading.Thread(target=server.serve_forever, name="door", daemon=True).start()
+    except (OSError, RuntimeError) as e:  # taken, or no thread to be had: then nothing answers there, and nothing would end a wait for it (shutdown)
+        if server:
+            server.server_close()
+        if not quiet:
+            print(f"  the port for outside, {config.OUTSIDE_PORT}, cannot be opened: {getattr(e, 'strerror', None) or e}")
+        return False
+    _server = server
+    return True
+
+
+def _open() -> None:
+    """(_following held)"""
+    global _looker
+    if not _serve():
+        return  # if one is at it already, it goes on trying
+    _looker = me = object()
     try:
-        threading.Thread(target=_server.serve_forever, name="door", daemon=True).start()
-    except RuntimeError as e:  # no thread to be had: nothing answers there, and nothing would end a wait for it (shutdown)
-        server, _server = _server, None
-        server.server_close()
-        print(f"  the port for outside cannot be opened: {e}")
-        return
-    try:
-        threading.Thread(target=_look, args=(_server,), name="door-look", daemon=True).start()
+        threading.Thread(target=_look, args=(me,), name="door-look", daemon=True).start()
     except RuntimeError as e:  # nobody would see that the PIN is gone: then it is not open either
         _close()
         print(f"  the port for outside cannot be opened: {e}")
 
 
-def _close() -> None:
+def _shut() -> None:
+    """(_following held) Nobody is answered there any more, and no invitation waits. One whose thread has ended already does not keep us."""
     global _server
     server, _server = _server, None
     invitation.end()
-    server.shutdown()
-    server.server_close()
+    if server:
+        if server.serves:
+            server.shutdown()  # waits for its thread
+        server.server_close()
+
+
+def _close() -> None:
+    """(_following held) For good, until `follow` opens it."""
+    global _looker
+    _looker = None
+    _shut()
 
 
 def stop() -> None:
     """With the server: what is still being answered at home's port keeps to `own_door`."""
     with _following:
-        if _server:
+        if _server or _looker:
             _close()
