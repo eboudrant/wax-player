@@ -1081,6 +1081,7 @@ test.describe('Profiles: who is listening', () => {
     await page.evaluate(() => Toasts.clear());
     await expect(page.locator('.app-toast')).toHaveCount(0);
     await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(0, 0);  // the dialog's Save was above the dots of the first line
     await expect(page).toHaveScreenshot('settings-profiles.png');
 
     await page.goto('/#album/2');
