@@ -17,11 +17,21 @@ SERVER = Path(__file__).resolve().parent.parent / "server"
 GROUP, OTHER = "11111111-0000-0000-0000-000000000000", "22222222-0000-0000-0000-000000000000"
 
 
+def mbid(name):
+    """ "e1" as a number of MusicBrainz, and back."""
+    h = name.encode().hex().zfill(32)
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
+
+
+def named(number):
+    return bytes.fromhex(number.replace("-", "")).lstrip(b"\0").decode()
+
+
 def edition(i, tracks, date="2001-02-03", country="Japan", kind="CD", group=GROUP):
     """`tracks`: for each disc its [(title, seconds)], or one such list."""
     discs = tracks if isinstance(tracks[0], list) else [tracks]
     return {
-        "id": i, "date": date, "release-events": [{"area": {"name": country}}], "release-group": {"id": group}, "track-count": sum(map(len, discs)),
+        "id": mbid(i), "date": date, "release-events": [{"area": {"name": country}}], "release-group": {"id": group}, "track-count": sum(map(len, discs)),
         "media": [
             {"position": n, "format": kind, "tracks": [{"position": p, "title": t, "length": s and int(s * 1000)} for p, (t, s) in enumerate(d, 1)]}
             for n, d in enumerate(discs, 1)
@@ -70,7 +80,7 @@ class ChoicesTest(unittest.TestCase):
         a = [("One", 100), ("Two", 200), ("Three", 300)]
         silent = [(t, None) for t, _ in a]
         first, other = self.choices(edition("e0", silent, "1998"), edition("e1", a, "2021"), edition("e2", [("いち", 100), ("に", 200), ("さん", 340)], ""))
-        self.assertEqual((first["id"], first["editions"], first["from"], first["to"], first["country"]), ("e1", 2, 1998, 2021, ""))
+        self.assertEqual((named(first["id"]), first["editions"], first["from"], first["to"], first["country"]), ("e1", 2, 1998, 2021, ""))
         self.assertEqual((first["fits"], first["changes"], first["track_count"], first["first"]), (3, 2, 3, ["One", "Two", "Three"]))
         self.assertEqual([t["same"] for t in first["titles"]], [False, False, True])
         self.assertEqual((other["editions"], other["from"], other["country"], other["format"], other["fits"]), (1, 0, "Japan", "CD", 2))
@@ -87,7 +97,7 @@ class ChoicesTest(unittest.TestCase):
         poor = edition("poor", [("A", 10), ("Bb", 200), ("C", 30)])
         good = edition("good", [("A", 100), ("B", 200), ("C2", 300)])
         found = self.choices(silent, poor, good)
-        self.assertEqual([(c["id"], c["fits"]) for c in found], [("good", 3), ("poor", 1), ("silent", None)])
+        self.assertEqual([(named(c["id"]), c["fits"]) for c in found], [("good", 3), ("poor", 1), ("silent", None)])
         self.assertEqual({t["fits"] for t in found[2]["titles"]}, {None})
 
     def test_many_editions_are_not_all_compared_by_length(self):
@@ -97,16 +107,19 @@ class ChoicesTest(unittest.TestCase):
 
     def test_an_answer_that_is_something_else(self):
         strange = [
-            {}, {"id": 5}, {"id": "a", "media": "x"}, {"id": "b", "media": [None, {"tracks": [None, {"title": 7}]}]},
-            {**edition("c", [("A\u2028\x00b" + "c" * 900, 100), ("B", 200), ("C", 300)]), "date": None, "release-events": [{"area": "x"}]},
+            {}, {"id": 5}, {"id": mbid("a"), "media": "x"}, {**edition("x", [("A", 100)]), "id": "x" * 900},
+            {**edition("x", [("A", 100)]), "id": "\ud800" * 36},
+            {"id": mbid("b"), "media": [None, {"tracks": [None, {"title": 7}]}]},
+            {**edition("c", [("A\u2028\x00\ud800b" + "c" * 900, 100), ("B", 200), ("C", 300)]), "date": None, "release-events": [{"area": "x"}]},
             {**edition("d", [("A", 100)]), "date": "٢٠٠١", "release-events": None},
             edition("many", [("x", 1)] * (tracktitles.MAX_TRACKS + 1)),
         ]  # fmt: skip
         found = self.choices(*strange)
-        self.assertEqual([c["id"] for c in found], ["c", "d"])
+        self.assertEqual([named(c["id"]) for c in found], ["c", "d"])
         self.assertEqual(len(found[0]["titles"][0]["new"]), tracktitles.MAX_TEXT)
         self.assertTrue(found[0]["titles"][0]["new"].startswith("A bc"))
         self.assertEqual(found[1]["from"], 0)
+        json.dumps(found, ensure_ascii=False).encode()  # as it is sent: half a sign would end it
 
 
 class TitlesCase(EditsCase):
@@ -139,7 +152,7 @@ class TitlesCase(EditsCase):
 
     def keep(self, which=None):
         self.find()
-        tracktitles.save(self.album, {"edition": "e1", "tracks": [t["id"] for t in self.ours][:which]})
+        tracktitles.save(self.album, {"edition": mbid("e1"), "tracks": [t["id"] for t in self.ours][:which]})
 
     def titles(self):
         return [t["title"] for t in database.get_album(self.album)["tracks"]]
@@ -154,14 +167,14 @@ class FindTest(TitlesCase):
 
     def test_an_album_with_many_editions_comes_in_parts(self):
         metadata.store(self.key(self.album), {"status": "found", "mbid": GROUP})
-        parts = [{"releases": [{**self.edition, "id": f"p{i}", "date": str(1990 + i)}], "release-count": 5} for i in range(4)]
+        parts = [{"releases": [{**self.edition, "id": mbid(f"p{i}"), "date": str(1990 + i)}], "release-count": 5} for i in range(4)]
         self.assertEqual(self.find(*parts)[0]["editions"], 3, "no more than three")
         self.assertEqual([re.search(r"offset=(\d+)", u)[1] for u in self.asked], ["0", "1", "2"])
 
     def test_else_it_is_searched_and_only_names_are_sent(self):
         """The group with an edition of as many tracks is looked at first, and no more than two."""
         n = len(self.ours)
-        hits = [{"release-group": {"id": g}, "track-count": c} for g, c in ((OTHER, 99), (GROUP, n), ("33333333", 99))]
+        hits = [{"release-group": {"id": g}, "track-count": c} for g, c in ((OTHER, 99), (GROUP, n), ("33333333-0000-0000-0000-000000000000", 99))]
         self.find({"releases": [*hits, {"release-group": None}]}, {"releases": [self.edition]}, {"releases": []})
         self.assertEqual(len(self.asked), 3)
         self.assertIn(GROUP, self.asked[1])
@@ -179,14 +192,14 @@ class FindTest(TitlesCase):
     def test_when_it_cannot_be_asked(self):
         busy = urllib.error.HTTPError("u", 503, "busy", {}, None)
         for answer, why in ((busy, "busy"), (urllib.error.URLError("no route"), "offline"), (TimeoutError(), "offline"), (metadata.TooLong("x"), "busy"),
-                            (http.client.IncompleteRead(b"{"), "busy")):  # fmt: skip
+                            (http.client.IncompleteRead(b"{"), "busy"), (RecursionError(), "busy")):  # fmt: skip
             with self.assertRaises(tracktitles.TitlesError) as e:
                 self.find(answer)
             self.assertEqual(e.exception.why, why)
         config.METADATA_ONLINE = False
         with self.assertRaises(tracktitles.TitlesError) as e:
             self.find()
-        self.assertEqual((e.exception.why, len(self.asked)), ("off", 5))
+        self.assertEqual((e.exception.why, len(self.asked)), ("off", 6))
         with self.assertRaises(KeyError):
             tracktitles.find(999999)
 
@@ -229,16 +242,17 @@ class KeepTest(TitlesCase):
         ids = [t["id"] for t in self.ours]
         other = database.query("SELECT id FROM tracks WHERE album_id != ?", (self.album,))[0]["id"]
         with self.assertRaises(tracktitles.TitlesError) as e:
-            tracktitles.save(self.album, {"edition": "e1", "tracks": ids})
+            tracktitles.save(self.album, {"edition": mbid("e1"), "tracks": ids})
         self.assertEqual(e.exception.why, "old")
         self.find()
-        for body in ({"edition": "e1"}, {"edition": "e1", "tracks": []}, {"edition": "e1", "tracks": [other]}, {"edition": "e1", "tracks": [True]},
-                     {"edition": ["e1"], "tracks": ids}, {"edition": "e2", "tracks": ids}, {"files": "x"}):  # fmt: skip
+        for body in ({"edition": mbid("e1")}, {"edition": mbid("e1"), "tracks": []}, {"edition": mbid("e1"), "tracks": [other]},
+                     {"edition": mbid("e1"), "tracks": [True]},
+                     {"edition": [mbid("e1")], "tracks": ids}, {"edition": mbid("e2"), "tracks": ids}, {"files": "x"}):  # fmt: skip
             with self.assertRaises(tracktitles.TitlesError, msg=body):
                 tracktitles.save(self.album, body)
         tracktitles._found[self.album]["at"] -= tracktitles.KEEP_SECONDS
         with self.assertRaises(tracktitles.TitlesError):
-            tracktitles.save(self.album, {"edition": "e1", "tracks": ids})
+            tracktitles.save(self.album, {"edition": mbid("e1"), "tracks": ids})
         self.assertEqual(database.query("SELECT * FROM u.track_edits"), [])
 
     def test_files_that_took_each_others_names_meanwhile(self):
@@ -256,7 +270,7 @@ class KeepTest(TitlesCase):
         self.find()
         swap()
         with self.assertRaises(tracktitles.TitlesError) as e:
-            tracktitles.save(self.album, {"edition": "e1", "tracks": [a]})
+            tracktitles.save(self.album, {"edition": mbid("e1"), "tracks": [a]})
         self.assertEqual(e.exception.why, "old")
         self.keep()
         tracktitles.save(self.album, {"files": True})

@@ -15,6 +15,7 @@ two more). Nothing else is sent: the lengths are compared here. The answer stays
 from __future__ import annotations
 
 import http.client
+import re
 import threading
 import time
 import unicodedata
@@ -44,6 +45,8 @@ GROUPS = 2  # albums of that name that are looked at after a search
 KEEP_SECONDS = 1800
 WAIT_SECONDS = 10.0  # for the search before
 KEEP_ALBUMS = 4
+
+_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")  # a number of MusicBrainz
 
 _finding = threading.Lock()  # one search at a time
 _lock = threading.Lock()  # around what is kept in memory
@@ -89,9 +92,13 @@ def _ask(what: str, **params) -> dict:
         raise TitlesError("MusicBrainz is busy", "busy") from e
     except OSError as e:
         raise TitlesError("No internet", "offline") from e
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise TitlesError("MusicBrainz gave an answer that cannot be read", "busy") from e
     return answer if isinstance(answer, dict) else {}
+
+
+def _is_id(v) -> bool:
+    return isinstance(v, str) and _ID.fullmatch(v) is not None
 
 
 def _list(d, name: str) -> list[dict]:
@@ -104,7 +111,7 @@ def _text(v) -> str:
     """One line of text, as the library writes its own."""
     if not isinstance(v, str):
         return ""
-    v = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in v[: MAX_TEXT * 4])
+    v = "".join(" " if unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") else c for c in v[: MAX_TEXT * 4])  # Cs: half a sign
     return unicodedata.normalize("NFC", " ".join(v.split()))[:MAX_TEXT]
 
 
@@ -133,7 +140,7 @@ def _search(title: str, artist: str, tracks: int) -> list[str]:
     for r in _list(_ask("release", query=" AND ".join(words), limit=25), "releases"):
         group = r.get("release-group")
         i = group.get("id") if isinstance(group, dict) else None
-        if isinstance(i, str) and i:
+        if _is_id(i):
             groups[i] = groups.get(i, False) or r.get("track-count") == tracks
     return sorted(groups, key=lambda i: not groups[i])[:GROUPS]  # else as MusicBrainz has them: the best first
 
@@ -146,7 +153,7 @@ def _number(v) -> int:
 
 
 def _edition(r: dict) -> dict | None:
-    """One edition, from MusicBrainz's words to ours. None without an id or a title."""
+    """One edition, from MusicBrainz's words to ours. None without its number or a title."""
     tracks, formats = [], []
     for at, medium in enumerate(_list(r, "media"), 1):
         kind = _text(medium.get("format"))
@@ -157,7 +164,7 @@ def _edition(r: dict) -> dict | None:
             tracks.append(
                 {"disc": _number(medium.get("position")) or at, "no": _number(t.get("position")) or n, "title": _text(t.get("title")), "length": length / 1000}
             )
-    if not isinstance(r.get("id"), str) or not any(t["title"] for t in tracks) or len(tracks) > MAX_TRACKS:
+    if not _is_id(r.get("id")) or not any(t["title"] for t in tracks) or len(tracks) > MAX_TRACKS:
         return None
     date = _text(r.get("date"))[:4]
     event = next(iter(_list(r, "release-events")), {})
@@ -305,7 +312,7 @@ def find(album_id: int, title: str = "", artist: str = "") -> dict:
     try:
         found = []
         info = None if title or artist else metadata.get_info(album[0]["key"])
-        if info and info.get("status") == "found" and isinstance(info.get("mbid"), str) and info["mbid"]:
+        if info and info.get("status") == "found" and _is_id(info.get("mbid")):
             found = _choices(ours, _editions_of(info["mbid"], 3))
         if not found:
             words = (title, artist) if title or artist else (album[0]["title"], album[0]["artist"])
