@@ -125,6 +125,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-head-edge: 1px solid rgb(var(--wx-alu-600));
 }
 [data-theme="black-hifi"] { --wx-toast-action: var(--wx-lamp-400); }  /* lit, as on the player bar */
+[data-theme="silver-hifi"] { --wx-toast-action: var(--wx-on-surface); }  /* its red is too pale where something dark shines through */
 [data-theme="black-hifi"] [data-wx-part="chrome"] {
   --wx-part-image: repeating-linear-gradient(90deg, rgb(var(--wx-white) / 0.045) 0 1px, rgb(var(--wx-black) / 0.12) 1px 3px), linear-gradient(180deg, rgb(var(--wx-blackhifi-800)), rgb(var(--wx-blackhifi-950)));
   --wx-head-edge: 1px solid rgb(var(--wx-black));
@@ -511,7 +512,8 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
 .toast-text:has(+ .toast-small) { -webkit-line-clamp: 1; }
 .toast-small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; font-size: var(--wx-text-xs); line-height: 1.35; color: rgb(var(--wx-on-surface-v)); }
 .app-toast.whole .toast-text, .app-toast.whole .toast-small { -webkit-line-clamp: none; }
-.toast-do { flex: none; align-self: stretch; min-height: 48px; margin-left: -4px; padding: 0 24px 0 16px; color: rgb(var(--wx-toast-action)); font-size: calc(0.9375rem * var(--wx-scale)); font-weight: 600; }
+.toast-do { flex: none; max-width: 45%; align-self: stretch; min-height: 48px; margin-left: -4px; padding: 0 24px 0 16px; color: rgb(var(--wx-toast-action)); font-size: calc(0.9375rem * var(--wx-scale)); font-weight: 600; }
+@media (max-width: 374px) { .toast-in { gap: 10px; padding-left: 14px; } .toast-do { margin-left: 0; padding: 0 16px 0 8px; } }
 .toast-do:hover { text-decoration: underline; text-underline-offset: 3px; }
 .toast-do:focus-visible { outline: 2px solid currentColor; outline-offset: -8px; border-radius: min(var(--wx-radius-full), 30px); }
 @media (prefers-reduced-transparency: reduce) { .app-toast { background: rgb(var(--wx-surface-top)); backdrop-filter: none; -webkit-backdrop-filter: none; } }

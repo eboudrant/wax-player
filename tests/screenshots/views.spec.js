@@ -9839,4 +9839,22 @@ test.describe('Short messages have room', () => {
     await expect(told).toContainText('Long Train');
     await expect(told).toHaveScreenshot('toast-long.png');
   });
+
+  test('a narrow screen, large text and a long button: the words keep their room', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const theme of ['black-hifi', 'pixel']) {
+      await openLibrary(page);
+      await page.evaluate(t => {
+        document.documentElement.dataset.theme = t;
+        document.documentElement.style.setProperty('--wx-text-scale', '1.15');
+        Toasts.show({ text: 'Wax Player has a new version', kind: 'notify', key: `n-${t}`, action: ['How to update', () => {}] });
+      }, theme);
+      const told = page.locator('#toast-container .app-toast:not(.closing)');
+      await expect.poll(async () => (await told.boundingBox())?.width).toBeGreaterThan(250);
+      await expect(told.locator('.toast-was')).toHaveCount(0);
+      const [all, words, button] = await Promise.all(['.toast-in', '.toast-words', '.toast-do'].map(c => told.locator(c).boundingBox()));
+      expect(words.width, theme).toBeGreaterThan(90);
+      expect(button.x + button.width, theme).toBeLessThanOrEqual(all.x + all.width + 1);
+    }
+  });
 });
