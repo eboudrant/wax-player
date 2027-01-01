@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import config, covers, database, libraries, metadata, renderers, scanner
+from server import config, covers, database, libraries, metadata, news, renderers, scanner
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -108,6 +108,31 @@ class CoversTest(unittest.TestCase):
         self.assertEqual([c["label"] for c in found], ["back.jpg", "folder.jpg"])
         self.assertIn(self.jelly["art_hash"], [c["digest"] for c in found])  # folder.jpg is the automatic one
         self.assertEqual(covers.candidates(self.drukqs["id"], "files"), [])
+
+    def test_1b_whoever_changes_a_cover_it_is_told(self):
+        """To the open connections (server/news.py): once it is in the library, and only when it is another one."""
+        back = covers.candidates(self.jelly["id"], "files")[0]["digest"]
+
+        def told(what):
+            n = news.now()["library_turn"]
+            what()
+            return news.now()["library_turn"] != n
+
+        def choose():
+            covers.choose(self.jelly["id"], digest=back)
+
+        def lost():
+            with database.lock():
+                database.conn().execute("UPDATE albums SET art_hash = '' WHERE id = ?", (self.jelly["id"],))  # as in a folder with another name
+                database.conn().commit()
+
+        with mock.patch.object(news, "GAP", 0.0):
+            self.assertTrue(told(choose))
+            self.assertFalse(told(lambda: scanner.refresh_art(libraries.roots(), progress=False)))
+            lost()
+            self.assertTrue(told(lambda: scanner.refresh_art(libraries.roots(), progress=False)), "the chosen one is laid again")
+            self.assertTrue(told(lambda: covers.reset(self.jelly["id"])))
+            self.assertTrue(told(lambda: covers.upload(self.jelly["id"], "image/jpeg", self.online)))
 
     def test_2_chosen_cover_wins_and_survives_a_rescan(self):
         back = covers.candidates(self.jelly["id"], "files")[0]["digest"]

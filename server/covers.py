@@ -259,6 +259,9 @@ def _apply(album: dict, digest: str, source: str, url: str = "", auto: bool = Fa
         c = database.conn()
         c.execute("UPDATE albums SET art_hash = ? WHERE id = ?", (digest, album["id"]))
         c.commit()
+    from server import scanner
+
+    scanner.cover_changed()
     return digest
 
 

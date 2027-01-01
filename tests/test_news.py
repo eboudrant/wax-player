@@ -19,13 +19,11 @@ class News(unittest.TestCase):
             mock.patch.multiple(news, _told={}, _told_at=0.0),
             mock.patch.object(news.time, "monotonic", lambda: self.clock),
             mock.patch.object(scanner, "_state", {**scanner._state, "running": False}),
-            mock.patch.object(scanner, "arriving_folders", lambda: self.arriving),
             mock.patch.object(database, "query", side_effect=AssertionError("a table was read")),
             mock.patch.object(database, "counts", side_effect=AssertionError("a table was read")),
         ):
             p.start()
             self.addCleanup(p.stop)
-        self.arriving = set()
 
     def turn(self):
         return news.now()["library_turn"]
@@ -49,15 +47,23 @@ class News(unittest.TestCase):
         self.clock += news.GAP
         self.assertNotEqual(self.turn(), last, "the last one is never left out")
 
-    def test_music_that_arrives(self):
+    def test_covers_of_a_scan_are_told_at_its_end(self):
         was = self.turn()
         self.clock += 60
-        self.arriving = {"New/\udce9"}
-        here = self.turn()
-        self.assertNotEqual(here, was)
-        self.clock += 60
-        self.arriving = set()
-        self.assertEqual(self.turn(), was)
+        scanner.cover_changed()
+        one = self.turn()
+        self.assertNotEqual(one, was)
+        scanner._set(running=True)
+        for _ in range(50):
+            self.clock += 1
+            scanner.cover_changed()
+            self.assertEqual(self.turn(), one)
+        scanner._set(running=False)
+        self.assertNotEqual(self.turn(), one)
+
+    def test_it_waits_for_nothing_on_the_share(self):
+        with scanner._watch_lock:
+            self.assertGreater(self.turn(), 0)
 
     def test_a_scan_tells_how_far_it_is(self):
         self.assertIsNone(news.now()["scan"])

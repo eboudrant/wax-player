@@ -20,6 +20,7 @@ _key = secrets.token_bytes(
 _lock = threading.Lock()
 _told: dict = {}
 _told_at = 0.0
+_covers = 0  # as many were changed when it was told last, or when the scan began
 _choices: dict[str, int] = {}  # by profile
 _choices_of: tuple = ()  # the counts they were made at
 SEEN = ("theme", "meter_look", "cover_colors")
@@ -49,11 +50,15 @@ def _choices_turn() -> int:
 
 
 def _now() -> dict:
-    return {"library_turn": _number(f"{scanner.grouping_count()} {sorted(scanner.arriving_folders())}"), "scan": scanner.progress()}
+    global _covers
+    scan = scanner.progress()
+    if scan is None:  # a scan can make thousands: told once, at its end
+        _covers = scanner.covers_count()
+    return {"library_turn": _number(f"{scanner.grouping_count()} {_covers}"), "scan": scan}
 
 
 def now() -> dict:
-    """{"library_turn": another number each time the albums changed, or music began or ended to arrive, "scan": how far one is, or None}. A single
+    """{"library_turn": another one each time the albums or their covers changed, or music began or ended to arrive, "scan": how far one is, or None}. A single
     change is told at once, and so are the beginning and the end of a scan; of many, one every GAP seconds, and always the last. "choices_turn":
     `_choices_turn`, at once."""
     global _told, _told_at

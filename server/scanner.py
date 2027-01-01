@@ -422,8 +422,6 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         playlists.follow()
         _set(phase="cover art")
         arts = refresh_art(libs)
-        if arts:
-            albums_changed()
         changes = {"files": len(found), "probed": len(changed), "removed": len(removed), "albums": albums, "art_updated": arts}
         warning = f"not available, kept as is: {', '.join(str(r.path) for r in missing)}" if missing else ""
         if odd:
@@ -606,6 +604,18 @@ _grouped = 0  # albums regrouped (or their covers changed) since the server star
 
 def grouping_count() -> int:
     return _grouped
+
+
+_covers = 0  # covers that are another one now, since the server started, whoever changed them (server/news.py)
+
+
+def covers_count() -> int:
+    return _covers
+
+
+def cover_changed() -> None:
+    global _covers
+    _covers += 1
 
 
 def albums_changed() -> None:
@@ -927,11 +937,14 @@ def _store_art(album: dict, digest: str, src: str | None = None, mtime: float = 
     with database.lock():
         c = database.conn()
         # SQL is safe here: the table and column are the constants above
+        was = c.execute(f"SELECT art_hash FROM {table} WHERE {col}=?", (arg,)).fetchone()  # nosec B608
         if src is None:
             c.execute(f"UPDATE {table} SET art_hash=? WHERE {col}=?", (digest, arg))  # nosec B608
         else:
             c.execute(f"UPDATE {table} SET art_hash=?, art_src=?, art_src_mtime=? WHERE {col}=?", (digest, src, mtime, arg))  # nosec B608
         c.commit()
+    if was and was[0] != digest:
+        cover_changed()
 
 
 def set_covers() -> None:
@@ -1362,10 +1375,11 @@ def _around_arrivals(libs: list) -> set[str]:
                 vd = _virtual_dir(r, d.relative_to(r.path).as_posix())
                 look.add(vd)
                 try:
-                    with _watch_lock:
-                        _dirs[vd] = d.stat().st_mtime
+                    date = d.stat().st_mtime  # before the lock: a share that hangs would hold up who asks what arrives
                 except OSError:
-                    pass
+                    continue
+                with _watch_lock:
+                    _dirs[vd] = date
     return look
 
 
