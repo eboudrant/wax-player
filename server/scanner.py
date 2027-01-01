@@ -20,7 +20,6 @@ import json
 import math
 import os
 import re
-import shutil
 import stat
 import threading
 import time
@@ -29,7 +28,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from server import art, config, covers, database, libraries, loudness, moved, playlists, spelling, tags, userdata
+from server import art, config, covers, database, libraries, loudness, media, moved, playlists, spelling, tags, userdata
 
 _state_lock = threading.Lock()
 _state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
@@ -133,7 +132,7 @@ def _probe_one(libs: list, vpath: str, cue_cache: dict, cue_lock: threading.Lock
     path = libraries.real(vpath, libs)
     if path is None:
         return None
-    data = tags.probe(path)
+    data = media.about(path)
     if data is None:
         return None
     t = tags.parse_probe(data)
@@ -201,7 +200,7 @@ def _tried_again() -> set[str]:
 def _opens(rel: str, libs: list) -> bool:
     """A file that gave no tags can be read: the fault is in it, not in a share that went away or an ffmpeg that is not there."""
     path = libraries.real(rel, libs)
-    if path is None or shutil.which(config.FFPROBE) is None:
+    if path is None or not media.reads_tags():
         return False
     try:
         with open(path, "rb") as f:
