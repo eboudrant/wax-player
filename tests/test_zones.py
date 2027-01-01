@@ -109,6 +109,19 @@ class ZonesTest(Zones):
         self.assertEqual((s["zone"], s["track"]["title"], s["queue_length"]), (room.udn, "Song 2", 3))
         self.assertEqual((room.transport, self.evo.transport), ("PLAYING", "STOPPED"))
 
+    def test_a_choice_waits_for_one_that_leaves_the_same_device_and_for_no_other(self):
+        mac, phone = player.zone(browser.udn_of(MAC)), player.zone(browser.udn_of(PHONE))
+        mac.leaving.acquire()  # a choice from there waits for a silent device
+        done = []
+        same = threading.Thread(target=lambda: done.append(player.choose(MAC, mac, self.evo.udn)["zone"]))
+        same.start()
+        player.choose(PHONE, phone, browser.udn_of(PHONE))  # another room: at once
+        same.join(0.2)
+        self.assertEqual(done, [])
+        mac.leaving.release()
+        same.join(10)
+        self.assertEqual(done, [self.evo.udn])
+
     def test_a_device_that_plays_keeps_its_music(self):
         evo = player.zone(self.evo.udn)
         player.choose(PHONE, evo, self.evo.udn)

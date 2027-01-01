@@ -337,6 +337,7 @@ class Player:
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.times = PauseTimes()
+        self.leaving = threading.Lock()  # one choice of another device at a time moves its queue (choose). Taken before any other lock
         self._looks, self._last_look = itertools.count(1), 0  # several ask the device at once: its own thread, and who pressed a button
         self._commands = 0  # what a client asks (pause, play, stop, next, a start) is numbered as it comes: the last one wins
         self._waiting: set[int] = set()  # those that wait for the device to wake up, before their music starts
@@ -3499,30 +3500,33 @@ def zone_for(client: str, wanted: str, outside: bool = False) -> Player:
     return zone(wanted if ok else default_udn(client))
 
 
-_choosing = threading.Lock()
 _chosen: collections.OrderedDict[str, tuple[str, str, float]] = collections.OrderedDict()  # page -> what it chose last: from which device, to which, when
+_chosen_lock = threading.Lock()  # for the lines above alone: nothing else is taken inside
 CHOSEN_LATELY = 15.0  # seconds: a tap put right at once still names the device the page was on
 
 
 def choose(client: str, current: Player, udn: str) -> dict:
-    """A page chooses the device to play on (see the modes above); returns that device's state. One choice after the other: two taps in a row would
-    each move the queue from the same device, and the second would find none there."""
-    got = _choosing.acquire(timeout=20)  # a silent device does not hold the others for longer
+    """A page chooses the device to play on (see the modes above); returns that device's state. Of two choices that leave the same device one comes
+    after the other: two taps in a row would each move the queue from there, and the second would find none. Another room does not wait."""
+    left = zone(default_udn()) if queue_mode() == "shared" else current
+    got = left.leaving.acquire(timeout=20)  # a silent device does not hold the others for longer
     try:
-        was, to, at = _chosen.get(client, ("", "", 0.0))
+        with _chosen_lock:
+            was, to, at = _chosen.get(client, ("", "", 0.0))
         if client and was == current.zone_udn() and time.monotonic() - at < CHOSEN_LATELY and to in _zones and not current.queue:
             current = zone(to)  # the music went there a moment ago
         here = current.zone_udn()
         state = _choose(client, current, udn)
         if client and (target := renderers.plays_for(udn)) != here:
-            _chosen[client] = here, target, time.monotonic()
-            _chosen.move_to_end(client)
-            while len(_chosen) > 50:
-                _chosen.popitem(last=False)
+            with _chosen_lock:
+                _chosen[client] = here, target, time.monotonic()
+                _chosen.move_to_end(client)
+                while len(_chosen) > 50:
+                    _chosen.popitem(last=False)
         return state
     finally:
         if got:
-            _choosing.release()
+            left.leaving.release()
 
 
 def _choose(client: str, current: Player, udn: str) -> dict:

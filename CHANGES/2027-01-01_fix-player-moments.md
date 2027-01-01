@@ -8,7 +8,7 @@ Prompts summary: the server was read through for what goes wrong when two things
   thread that follows a device: it was not followed any more until the next start. An error about when to look again does not end that thread either.
 - Stop, and going to sleep, look once more whether something else was asked for since, as Pause did: an album chosen in that moment goes on playing.
 - A track that is to go on at its place does not hand that place to an album chosen just then.
-- Two devices chosen one right after the other: the music goes to the second, also when it has just left for the first. One choice is done after the other.
+- Two devices chosen one right after the other: the music goes to the second, also when it has just left for the first. Of two choices that leave the same device one is done after the other; another room does not wait.
 - Of two looks at a device at once, the one that began earlier and ends later is dropped: the page does not jump back a track.
 - A Sonos group that hands over its music, seen by two looks at once: the queue goes along once, and is not lost.
 - What another request may take away meanwhile (the sleep timer, the group of a speaker, the queue) is read once.
