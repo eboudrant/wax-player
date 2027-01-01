@@ -191,6 +191,22 @@ def _not_damaged(rel: str) -> None:
     _tries.pop(rel, None)
 
 
+def _left_out() -> dict[str, tuple[str, tuple[float, int]]]:
+    """The files that were left out as nothing here plays their kind: path -> (kind, (mtime, size))."""
+    rows = database.query("SELECT path, kind, mtime, size FROM left_out")
+    return {r["path"]: (r["kind"], (r["mtime"], r["size"])) for r in rows}
+
+
+def _leave_out(kinds: dict[str, str], found: dict, over: set[str]) -> None:
+    """`kinds`: what was found out now; `over`: those that are gone, or are read after all."""
+    if kinds or over:
+        with database.lock():
+            c = database.conn()
+            c.executemany("DELETE FROM left_out WHERE path = ?", [(p,) for p in over])
+            c.executemany("INSERT OR REPLACE INTO left_out (path, kind, mtime, size) VALUES (?, ?, ?, ?)", [(p, k, *found[p]) for p, k in kinds.items()])
+            c.commit()
+
+
 def _tried_again() -> set[str]:
     """The files that seemed damaged and are due for another try."""
     now = time.time()
@@ -259,7 +275,9 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             known_rows = database.query("SELECT path, folder, mtime, size, cue FROM tracks")
         known = {r["path"]: (r["mtime"], r["size"]) for r in known_rows}
         again = _tried_again()
-        changed = [rel for rel, sig in found.items() if known.get(rel) != sig and (_damaged.get(rel) != sig or rel in again)]
+        left = _left_out()
+        same = {p for p, (kind, sig) in left.items() if found.get(p) == sig and kind.lower() not in media.kinds()}
+        changed = [rel for rel, sig in found.items() if known.get(rel) != sig and rel not in same and (_damaged.get(rel) != sig or rel in again)]
 
         def under(vpath: str, r) -> bool:
             return vpath.startswith(r.prefix) if r.name else libraries.in_primary(vpath)
@@ -283,6 +301,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             if fine:
                 _not_damaged(rel)
 
+        _leave_out({}, found, {p for p in left if p not in found and (not quiet or Path(p).parent.as_posix() in folders) and not unavailable(p)})
+
         # gone files leave the library; so do files of a folder taken out of the settings
         removed = [rel for rel in known if rel not in found and not unavailable(rel)]
         dropped = [p for p in removed if not any(under(p, r) for r in libs)]  # of a folder taken out: nothing to doubt
@@ -294,7 +314,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         waiting = _unread_folders() if settle else set()
         # nor the others of such a folder that the library knows: half of an album numbered anew would show songs under names that are not theirs yet
         changed = [p for p in changed if p not in known or Path(p).parent.as_posix() not in waiting]
-        mine = {*changed, *_damaged}  # read anyway, or not to be read
+        mine = {*changed, *_damaged, *same}  # read anyway, or not to be read
         old = [
             r for r in known_rows if cues.get(r["folder"], r["cue"]) != r["cue"] and r["folder"] not in waiting and r["path"] in found and r["path"] not in mine
         ]
@@ -305,6 +325,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         cue_lock = threading.Lock()
         replaced: set[str] = set()  # albums with a track whose sound is another one now
         pending: list[tuple] = []
+        unplayed: dict[str, str] = {}  # files of a kind that is not played
         lost: set[str] = set()  # new or changed files that could not be read, though the fault is not in them
         moved.note(changed)
         moved.begin(again=waited)
@@ -330,7 +351,10 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
                 except Exception as e:  # noqa: BLE001 - one file that cannot be read must not keep the others out
                     print(f"  {rel} could not be read: {e!r}")
                     t = None
-                if t is None and _opens(rel, libs):
+                if t is None and (kind := media.unplayed(libraries.real(rel, libs))):
+                    _not_damaged(rel)
+                    unplayed[rel] = kind
+                elif t is None and _opens(rel, libs):
                     _is_damaged(rel, found[rel])
                 elif t is None:
                     lost.add(rel)
@@ -363,6 +387,8 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         soon = _still_lost(lost, over)
         _look_again(unread, lost & soon, {f for f in folders or () if _root_of(f, libs) in missing})
         changed = [p for p in changed if p not in lost]
+        _leave_out(unplayed, found, {p for p in changed if p in left and p not in unplayed})
+        removed += [p for p in unplayed if p in known]  # it was played before, and holds another sound now
         # what moved there is told when all of it is read; what seems damaged has two more tries for it, about an hour
         waiting |= {Path(p).parent.as_posix() for p in soon | {p for p, (n, _) in _tries.items() if n < 2}}
         if replaced:
@@ -427,11 +453,10 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             changes["odd_names"] = len(odd)
             what = "file or folder was left out: its name is" if len(odd) == 1 else "files or folders were left out: their names are"
             warning = warning or f"{len(odd)} {what} not valid text (UTF-8)"
-        kinds = {rel: media.unplayed(libraries.real(rel, libs)) for rel in _damaged}  # "" for one that is damaged indeed
-        other = Counter(other) + Counter(k for k in kinds.values() if k)
+        other = Counter(other) + Counter(kind for kind, _ in _left_out().values())
         if other:  # not a fault, so not in `error`: the page says it on a line of its own
             changes["left_out"] = dict(other.most_common())
-        if damaged := sorted(rel for rel, kind in kinds.items() if not kind):
+        if damaged := sorted(_damaged):
             changes["damaged"] = len(damaged)
             names = [libraries.display(p) for p in damaged]
             more = f" and {len(names) - 5} more" if len(names) > 5 else ""

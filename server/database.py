@@ -72,6 +72,14 @@ CREATE TABLE IF NOT EXISTS albums (
     file_values   TEXT NOT NULL DEFAULT ''  -- JSON: title, artist, year and genre from the tags, when the owner corrected one
 );
 
+-- files of a kind that is not played (media.unplayed), as they were: not asked again what they are until they change, or their kind is played
+CREATE TABLE IF NOT EXISTS left_out (
+    path  TEXT PRIMARY KEY,
+    kind  TEXT NOT NULL,                -- "ALAC"
+    mtime REAL NOT NULL,
+    size  INTEGER NOT NULL
+);
+
 -- one colour for each cover (server/covercolors.py), '' for a cover without one; no row: not looked for yet
 CREATE TABLE IF NOT EXISTS cover_colors (
     art_hash TEXT PRIMARY KEY,

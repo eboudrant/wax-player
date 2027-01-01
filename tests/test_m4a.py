@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -72,10 +73,48 @@ class M4aTest(unittest.TestCase):
         t = database.get_track(database.get_album(album["id"])["tracks"][0]["id"])
         self.assertEqual((t["title"], t["track_no"], t["disc_no"], t["codec"]), ("Song 1", 1, 1, "aac"))
         self.assertAlmostEqual(t["duration"], 2, delta=0.1)
-        self.assertEqual(scanner.scan()["probed"], 0, "the one left out is not read at each scan")
+        self.assertEqual(self.read(), 0, "the one left out is not read at each scan")
         stats = libstats.library_stats()
         self.assertEqual([f["label"] for f in stats["formats"]], ["AAC"])
         self.assertEqual([q["label"] for q in stats["quality"]], ["Lossy"])
+
+    def read(self, **at):
+        """How many files are asked what they are, in one scan."""
+        with mock.patch.object(media, "about", side_effect=media.about) as about:
+            self.assertEqual(scanner.scan().get("left_out"), at.get("left_out", {"ALAC": 1}))
+        return about.call_count
+
+    def test_what_is_left_out_is_read_once(self):
+        """Nothing about it is a fault that passes: neither a start of the server nor the time of the tries has it read again."""
+        f = self.music / "Lossless" / "1.m4a"
+        made(f, "alac")
+        self.assertEqual(self.read(), 1)
+        self.clear()  # the server started anew
+        self.assertEqual(self.read(), 0)
+        later = time.time() + 7 * 3600
+        with mock.patch.object(time, "time", lambda: later):
+            self.assertEqual(self.read(), 0)
+        made(f, "alac", seconds=3)
+        self.assertEqual(self.read(), 1, "it changed")
+        with mock.patch.object(media, "AAC", frozenset({"aac", "alac"})):
+            self.assertEqual(self.read(left_out=None), 1, "its kind is played now")
+        self.assertEqual(len(database.query("SELECT 1 FROM tracks")), 1)
+        made(f, "alac", seconds=4)
+        self.assertEqual(self.read(), 1, "and no more")
+        self.assertEqual(database.query("SELECT 1 FROM tracks"), [])
+        f.unlink()
+        self.read(left_out=None)
+        self.assertEqual(database.query("SELECT 1 FROM left_out"), [])
+
+    def test_a_folder_that_is_away_keeps_what_was_found_out(self):
+        made(self.music / "Lossless" / "1.m4a", "alac")
+        made(self.music / "1.m4a", "aac")
+        self.read()
+        away = self.music.rename(self.music.with_name("away"))
+        with self.assertRaises(FileNotFoundError):
+            scanner.scan()
+        away.rename(self.music)
+        self.assertEqual(self.read(), 0)
 
     def test_one_that_is_damaged_is_told_as_such(self):
         (self.music / "1.m4a").write_bytes(b"x")
