@@ -12,12 +12,18 @@ ways of their own."""
 
 from __future__ import annotations
 
+import functools
 import http.client
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import IO
+
+try:
+    import ssl
+except ImportError:  # a Python without it: see outward.lines_by
+    ssl = None
 
 PIECE = 256 * 1024
 MOST = 8_000_000  # bytes of an answer, where who asks says nothing smaller
@@ -56,8 +62,15 @@ class _Steps(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+@functools.cache
+def _tls() -> ssl.SSLContext:
+    """The same checks as Python's own, with the certificates read once and not for each question."""
+    return ssl.create_default_context()
+
+
 def _open(req: urllib.request.Request, timeout: float, hosts: tuple[str, ...] | None, follow: bool):
-    return urllib.request.build_opener(_Steps(hosts, follow)).open(req, timeout=timeout)
+    ways = [_Steps(hosts, follow)] + ([urllib.request.HTTPSHandler(context=_tls())] if ssl else [])
+    return urllib.request.build_opener(*ways).open(req, timeout=timeout)
 
 
 def _read(answer, most: int) -> bytes:

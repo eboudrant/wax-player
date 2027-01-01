@@ -3,6 +3,7 @@
 import http.server
 import io
 import json
+import ssl
 import threading
 import unittest
 import urllib.error
@@ -66,6 +67,14 @@ class FetchingTest(unittest.TestCase):
         self.server.asked.clear()
         self.assertEqual(gdrive._request("GET", f"{self.base}/", headers={"Authorization": "Bearer x"})[0], 302)
         self.assertEqual(self.server.asked, [("/", "Bearer x")])
+
+    def test_certificates_are_asked_for_and_read_once(self):
+        context = fetching._tls()
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertIs(fetching._tls(), fetching._tls())
+        with mock.patch.object(fetching, "ssl", None):  # a Python without it still asks the pretend one
+            self.assertEqual(self.ask(b"HTTP/1.0 200 OK\r\n\r\n{}")[2], b"{}")
 
     def test_only_https(self):
         for url in ("http://example.com/", "file:///etc/hosts", "ftp://example.com/", "https:///x", "http://127.0.0.1.example.com/"):
