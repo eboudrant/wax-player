@@ -18,7 +18,7 @@ Prompts summary: for an album of a series, as "Office 97", the automatic search 
   `discogs.run_cover_pass`. The text in Settings > Services.
 
 ## Verification
-- Tests with invented albums: the numbers in sixteen pairs of titles; Discogs against a pretend one: a page from before of another number, no front, no
+- Tests with invented albums: the numbers in twenty-six pairs of titles; Discogs against a pretend one: a page from before of another number, no front, no
   page, no token, out of order, a refused token.
 - Not tried: the real Discogs.
 

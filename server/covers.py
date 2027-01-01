@@ -310,11 +310,18 @@ def choose(album_id: int, url: str = "", digest: str = "", source: str = "", aut
 
 
 def _store(album_key: str, digest: str, source: str, url: str = "", auto: bool = False) -> bool:
-    """False: the automatic pass (`auto`), and the owner has chosen meanwhile. Theirs stays."""
+    """False: the automatic pass (`auto`), and the owner has chosen meanwhile. Theirs stays. Two threads look for covers: that nothing was found takes no
+    cover away, and what Discogs has is only for an album that still has none."""
     with database.lock():
         c = database.conn()
         if auto and _owner_chose(album_key):
             return False
+        if auto and source in ("none", "discogs"):
+            row = c.execute("SELECT source FROM u.album_covers WHERE album_key = ?", (album_key,)).fetchone()
+            if row and row[0] != "none" or source == "discogs" and not row:
+                return False
+            if source == "discogs" and not c.execute("SELECT 1 FROM albums WHERE key = ? AND art_hash = ''", (album_key,)).fetchone():
+                return False
         c.execute(
             "INSERT INTO u.album_covers (album_key, digest, source, url, chosen_at, auto) VALUES (?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(album_key) DO UPDATE SET digest = excluded.digest, source = excluded.source, url = excluded.url,"
@@ -387,7 +394,7 @@ def _sure(search, album: dict, failed: list) -> str:
 
 
 def auto_candidates(album: dict, failed: list):
-    """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz. (source, url)"""
+    """Covers that surely belong to the album, in the owner's order: Apple, then MusicBrainz, then Deezer. (source, url)"""
     if url := _sure(_apple, album, failed):
         yield "apple", url
     info = metadata.get_info(album["key"]) or {}

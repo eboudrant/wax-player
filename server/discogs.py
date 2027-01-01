@@ -24,7 +24,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 
 from server import config, database, metadata
@@ -366,7 +366,9 @@ def run_pass() -> int:
     return _pass["done"]
 
 
-_had_none: set[tuple] = set()  # (album, its page) without a front: not asked for again until the server starts anew
+_had_none: set[tuple] = set()  # (album, title, its page) without a front: not asked for again until the server starts anew
+_not_read: Counter[tuple] = Counter()  # the same -> how often its picture could not be had
+READS = 2  # tries of one picture
 
 
 def run_cover_pass() -> int:
@@ -376,8 +378,8 @@ def run_cover_pass() -> int:
     found = failures = 0
     arriving = scanner.arriving_album_ids()
     for album in covers.not_found():
-        at = (album["key"], *page(album["key"]))
-        if album["id"] in arriving or not at[1] or at in _had_none:
+        at = (album["key"], album["title"], *page(album["key"]))
+        if album["id"] in arriving or not at[2] or at in _had_none:
             continue
         if not enabled():
             break
@@ -389,13 +391,15 @@ def run_cover_pass() -> int:
             elif not url:
                 _had_none.add(at)
             failures = 0
-        except covers.CoverError:  # the picture could not be had: another time
-            continue
         except KeyError:  # the album is gone
             continue
-        except DiscogsError as e:
+        except (DiscogsError, covers.CoverError) as e:
             failures += 1
-            if e.status == 401 or failures >= 3:
+            if isinstance(e, covers.CoverError):  # the page was there, its picture not
+                _not_read[at] += 1
+                if _not_read[at] >= READS:
+                    _had_none.add(at)
+            if getattr(e, "status", 0) == 401 or failures >= 3:
                 print(f"  discogs: {e}")
                 break
     return found

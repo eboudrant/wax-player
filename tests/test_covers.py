@@ -71,6 +71,16 @@ class UrlTest(unittest.TestCase):
             ("Songs for the Night Bus (1964)", "Songs for the Night Bus", True),
             ("Songs for the Night Bus", "Songs for the Night Bus (2009 Mix)", True),
             ("Live at the Mill (1999)", "Live at the Mill (2005)", False),
+            ("Songs for the Night Bus (25th Anniversary Edition)", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus [2CD Deluxe]", "Songs for the Night Bus", True),
+            ("Symphonies Nos. 40-41", "Symphonies Nos. 40 & 41", True),
+            ("Live at the Mill 1999-07-12", "Live at the Mill 1999.07.12", True),
+            ("Hits of the 80s", "Hits of the 1980s", True),
+            ("Lamp Magazine Sampler CD 12", "Lamp Magazine Sampler CD 13", False),
+            ("Orbit XIV", "Orbit XVI", False),
+            ("Orbit XIV", "Orbit 14", True),
+            ("Night Bus Vol. V", "Night Bus Vol. X", False),
+            ("Night Bus Volume I", "Night Bus Volume 1", True),
         ):
             for x, y in ((a, b), (b, a)):
                 self.assertEqual(metadata.same_numbers(x, y), same, (x, y))
@@ -134,6 +144,25 @@ class CoversTest(unittest.TestCase):
         self.assertEqual([c["label"] for c in found], ["back.jpg", "folder.jpg"])
         self.assertIn(self.jelly["art_hash"], [c["digest"] for c in found])  # folder.jpg is the automatic one
         self.assertEqual(covers.candidates(self.drukqs["id"], "files"), [])
+
+    def test_2b_two_threads_look_for_covers(self):
+        key = self.drukqs["key"]
+
+        def row():
+            return tuple(dict(database.query("SELECT digest, source FROM u.album_covers WHERE album_key = ?", (key,))[0]).values())
+
+        with self._fake_download():
+            self.assertEqual(
+                covers.choose(self.drukqs["id"], url="https://i.discogs.com/1.jpg", source="discogs", auto=True), "", "nobody looked at the others yet"
+            )
+            self.assertTrue(covers._store(key, "", "none", auto=True))
+            pick = covers.choose(self.drukqs["id"], url="https://i.discogs.com/1.jpg", source="discogs", auto=True)
+            self.assertEqual(row(), (pick, "discogs"))
+            self.assertFalse(covers._store(key, "", "none", auto=True), "it found nothing, and takes nothing away")
+            self.assertEqual(row(), (pick, "discogs"))
+            covers.choose(self.drukqs["id"], url="https://is1-ssl.mzstatic.com/1.jpg", source="apple", auto=True)
+            self.assertEqual(covers.choose(self.drukqs["id"], url="https://i.discogs.com/1.jpg", source="discogs", auto=True), "", "Apple goes first")
+            self.assertEqual(row()[1], "apple")
 
     def test_2_chosen_cover_wins_and_survives_a_rescan(self):
         back = covers.candidates(self.jelly["id"], "files")[0]["digest"]

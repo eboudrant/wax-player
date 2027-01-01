@@ -110,43 +110,55 @@ def _similar(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, x, y).ratio()
 
 
-_ROMAN = {"ii": 2, "iii": 3, "iv": 4, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "xi": 11, "xii": 12}
 _YEAR = r"(?:19|20)\d\d"
+_ROMAN = r"x{0,3}(?:ix|iv|v?i{0,3})"
+_SHORT_YEARS = re.compile(rf"(?<![\d-])({_YEAR}|\d\d)\s*[-–/]\s*(\d\d)(?![\d-])|['’](\d\d)\b|\b(\d\d)s\b")  # "85-92", "1985-92", "'69", "80s"
+
+
+def _roman(said: str) -> str:
+    """Up to 39: "xiv" -> "14". What is no such number stays as it is."""
+    if not said or not re.fullmatch(_ROMAN, said):
+        return said
+    worth = [{"x": 10, "v": 5, "i": 1}[c] for c in said]
+    return str(sum(-n if n < max(worth[i:]) else n for i, n in enumerate(worth)))
 
 
 def _in_digits(title: str) -> str:
-    """Its numbers as they are written most: "10,000", "Volume II", "'69" and "85-92" are 10000, 2, 1969, and 1985 and 1992."""
-
-    def year(two: str) -> str:
-        return two if len(two) == 4 else ("19" if int(two) >= 30 else "20") + two
-
-    t = unicodedata.normalize("NFKC", title or "").casefold()
+    """A title with its numbers as they are written most: "10,000", "Volume V" and "Night Bus XIV" are 10000, 5 and 14. Without which of its discs it is,
+    and without the words about the edition."""
+    t = unicodedata.normalize("NFKC", clean_title(title)).casefold()
     t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
-    t = re.sub(r"\b(?:disc|disk|cd)\s*\d+\b", " ", t)  # which of its discs: no other album
-    t = re.sub(rf"\b({_YEAR}|\d\d)\s*[-–/]\s*({_YEAR}|\d\d)\b", lambda m: f"{year(m[1])} {year(m[2])}", t)
-    t = re.sub(r"['’](\d\d)\b", lambda m: f" {year(m[1])}", t)
-    return re.sub(r"\b[ivx]{2,4}\b", lambda m: str(_ROMAN.get(m[0], m[0])), t)
+    t = re.sub(r"[(\[]\s*(?:disc|disk|cd)\s*\d+\s*[)\]]|(?:\s-|,)\s*(?:disc|disk|cd)\s*\d+\s*$", " ", t)
+    t = re.sub(r"\b(vol\.?|volume|part|pt\.?|book|no\.?)\s*([ivx]+)\b", lambda m: f"{m[1]} {_roman(m[2])}", t)
+    return re.sub(r"\b[ivx]{2,}\b", lambda m: _roman(m[0]), t)
 
 
-def _numbers(title: str) -> set[int]:
-    return {int(n) for n in re.findall(r"\d{1,9}", title)}
+def _unlike(a: str, b: str) -> tuple[set[int], set[int]]:
+    """The numbers that only one of the two has, both as `_in_digits` writes them. A year may be written short in a range, after an apostrophe, or as "80s"."""
+    x, y = ({int(n) for n in re.findall(r"\d{1,9}", t)} for t in (a, b))
+    only_a, only_b = x - y, y - x
+    for text, mine, theirs in ((a, only_a, only_b), (b, only_b, only_a)):
+        for short in {int(n) for m in _SHORT_YEARS.finditer(text) for n in m.groups() if n and len(n) == 2} & mine:
+            if year := next((n for n in theirs if 1930 <= n < 2030 and n % 100 == short), 0):
+                mine.discard(short)
+                theirs.discard(year)
+    return only_a, only_b
 
 
 def same_numbers(a: str, b: str) -> bool:
     """Of a series, the very same one: "Office 97" and "Office 2007" are nearly the same letters, and two albums. A year in brackets that only one of
     them has is a word about the edition."""
     a, b = _in_digits(a), _in_digits(b)
-    x, y = _numbers(a), _numbers(b)
-    if x == y:
-        return True
-    more, text = (x - y, a) if y < x else (y - x, b) if x < y else (set(), "")
-    return bool(more) and more <= {int(n) for said in re.findall(r"[(\[][^)\]]*[)\]]", text) for n in re.findall(rf"\b{_YEAR}\b", said)}
+    only_a, only_b = _unlike(a, b)
+    if only_a and only_b:
+        return False
+    in_brackets = re.findall(r"[(\[][^)\]]*[)\]]", a if only_a else b)
+    return only_a | only_b <= {int(n) for said in in_brackets for n in re.findall(rf"\b{_YEAR}\b", said)}
 
 
 def other_number(a: str, b: str) -> bool:
     """Each title has a number that the other one lacks. One more on one side alone can be a year that somebody added."""
-    x, y = _numbers(_in_digits(a)), _numbers(_in_digits(b))
-    return bool(x - y and y - x)
+    return all(_unlike(_in_digits(a), _in_digits(b)))
 
 
 def _lucene(s: str) -> str:

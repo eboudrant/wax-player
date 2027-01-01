@@ -336,6 +336,31 @@ class DiscogsTest(unittest.TestCase):
         self.assertEqual(discogs.run_cover_pass(), 0)
         self.assertEqual(self.d["asked"], [], "not at every scan")
 
+    def test_a_picture_that_cannot_be_had(self):
+        for n in range(5):
+            self.without_a_cover(f"Album of Ada {n}", 10 + n)
+        self.connect()
+        self.d["pages"] = {f"/masters/{10 + n}": self.page(f"Album of Ada {n}", "primary") for n in range(5)}
+        discogs._had_none.clear()
+        discogs._not_read.clear()
+        asked = []
+        with mock.patch.object(covers, "fetch_image", side_effect=covers.CoverError("gone")):
+            for _ in range(6):
+                self.d["asked"].clear()
+                discogs.run_cover_pass()
+                asked.append(len(self.d["asked"]))
+        self.assertEqual(asked, [3, 3, 2, 2, 0, 0], "three in a row end a pass, and nothing is tried for ever")
+
+    def test_a_title_that_was_corrected_is_looked_at_again(self):
+        a = self.without_a_cover("Night Bus 3", 7)
+        self.connect()
+        self.d["pages"] = {"/masters/7": self.page("Night Bus 2", "primary")}
+        self.assertEqual(self.cover_pass(), 0)
+        self.c.execute("UPDATE albums SET title = 'Night Bus 2' WHERE id = ?", (a["id"],))
+        self.c.commit()
+        with mock.patch.object(covers, "choose", return_value="x"):
+            self.assertEqual(discogs.run_cover_pass(), 1)
+
     def test_the_cover_pass_ends_when_discogs_fails(self):
         for n in range(6):
             self.without_a_cover(f"Album of Ada {n}", 10 + n)
