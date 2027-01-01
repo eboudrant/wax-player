@@ -8,7 +8,7 @@ const WaveFront = (() => {
   const BEHIND = 1.6;      // pieces that it stays behind: what one more piece takes may be that much longer than the last ones
   const FIRST_MS = 9000;   // between two pieces, until two have come
   const EASES_MS = 2500;   // a change of speed takes about so long to be there
-  const WHOLE_MS = 8000;   // never faster than all of it in so long: a short episode is there at once, and is still seen to grow
+  const WHOLE_MS = 8000;   // never faster than all of it in so long: a short episode is there at once, and is still seen growing
   const ENDS_MS = 2500;    // all of it is here: the rest in about so long
   const SLOPE = 0.07;      // of the whole: so wide is the piece at the front that is still rising
 
