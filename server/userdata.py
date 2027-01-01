@@ -81,8 +81,13 @@ def clean_tag(tag: str) -> str:
     return " ".join(str(tag).encode("utf-8", "ignore").decode().split())[:MAX_TAG_LENGTH]  # half a character is none
 
 
+tags_count = 0  # changes of albums' tags since the start: server/news.py tells of them
+
+
 def changed(c, what: str, profile: str, key: str, at: float, tag: str = "") -> None:
     """A like or a tag was changed at that time; the latest time stays. Inside the caller's lock."""
+    global tags_count
+    tags_count += what == "tag"
     c.execute(
         "INSERT INTO u.last_changes (what, profile, key, tag, at) VALUES (?, ?, ?, ?, ?)"
         " ON CONFLICT (what, profile, key, tag) DO UPDATE SET at = MAX(at, excluded.at)",

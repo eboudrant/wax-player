@@ -1046,7 +1046,7 @@
       const t = s.stopped ? null : current();
       const a = !t ? null : isEpisode(t.id) ? { id: 0, title: t.of.title, art_hash: t.of.art_hash, cover_color: t.of.cover_color } : albumNow(t.album_id);
       return {
-        library_turn: s.regrouped + 1, choices_turn: [...JSON.stringify([look(), profiles(), admin().pin])].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 4294967291, 7), scan: null,
+        library_turn: s.regrouped + (s.tagged || 0) + 1, choices_turn: [...JSON.stringify([look(), profiles(), admin().pin])].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 4294967291, 7), scan: null,
         zone: s.selected,
         renderer: dev,
         transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
@@ -1986,6 +1986,7 @@
           if (tag && !clean.some(c => c.toLowerCase() === tag.toLowerCase())) clean.push(tag);
         }
         s.tags[id] = clean.slice(0, 30).map(t => ((s.tags[id] || []).includes(t) ? t : asWritten(id, t)));
+        s.tagged = (s.tagged || 0) + 1;
         changed();
         return ok(albumDetail(id));
       }

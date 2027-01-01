@@ -38,7 +38,7 @@ the answer: `cases/asleep.json`. No server field is new: `standby` in `/api/play
 **A client that plays is a device for itself only.** Nobody else is shown it, can choose it or plays on it, also with one queue for every device; who plays on it has a
 queue of their own there. A client goes by the `zone` of the answers, as before: `cases/own-device.json`.
 
-**The library changed** (`"library_news"` in `can`): `library_turn` in `/api/player` and `/api/events` is another number when the albums or their covers changed, when music began or ended to arrive, and
+**The library changed** (`"library_news"` in `can`): `library_turn` in `/api/player` and `/api/events` is another number when the albums, their covers or their tags changed, when music began or ended to arrive, and
 after a start of the server: read the library again then, and never ask on a timer. `scan` is `{"phase", "done", "total"}` while a scan goes on, else null. While much happens both change every
 five seconds at most, and the last change is never left out. `choices_turn` is another number when something changed that `/api/status` says of this profile or of the server: its theme, its meters'
 look, its cover colours, the profiles, that there is a PIN, or that podcasts are on: ask `/api/status` once then. They come with or without a device. Not in the answers to a command: there a missing one means nothing.
@@ -66,7 +66,7 @@ null or not, and it is passed over. It is no track whose file is gone: whoever f
 In the queue `position` and `played` are there for whoever it plays for only. Each goes on at its listener's place. The title beside the podcast's name: `cases/podcasts.json`, `beside`.
 
 **An episode can be liked** (`"episode_likes"` in `can`): `POST /api/like` `{"kind": "episode", "id": <its number>, "liked": true}`, by who follows its podcast; taking a like back
-always works. `liked` is in every answer about an episode and in `/api/player`, and `likes` there tells of it with the kind `episode`. `GET /api/podcasts/liked?start=0`: those of all
+always works. `liked` is in every answer about an episode and in `/api/player`, and `likes` there tells of it with the kind `episode`; the `n` of `likes` only goes up, also over a start of the server, so the last one seen can be kept. `GET /api/podcasts/liked?start=0`: those of all
 podcasts, the last liked first, 50 at a time; a like that changes between two pages moves the rest by one, so pass over a number that is there already, and read again when `likes` tells of a change. Told later: the line `like` with `"kind": "episode"` and the names that the line `episode` has. A like goes with the podcast, 30 days after
 this profile stopped following it.
 
