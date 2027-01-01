@@ -172,6 +172,16 @@ class BrowserTest(unittest.TestCase):
         self.pl.poll_once()
         self.assertTrue(self.pl.state()["connected"])
 
+    def test_one_that_is_just_being_added_is_not_forgotten(self):
+        """Two pages open at the same moment: the second is registered before the first has said anything. And one that closed goes, as before."""
+        first = browser.register("first-browser-1", "Chrome")
+        browser.register("second-browser-1", "Safari")
+        self.assertIs(renderers.get(first.udn), first)
+        first.sync("tab-1", {}, claim=True)
+        first.bye("tab-1")
+        browser.register("third-browser-1", "Firefox")
+        self.assertIsNone(renderers.get(first.udn))
+
     def test_other_browsers_are_not_listed(self):
         browser.register("other-browser-1", "Safari on iPhone")
         mine = browser.udn_of(CLIENT)
