@@ -6,9 +6,11 @@ It is off, and for most people it should stay off.
 
 ## Before you turn it on
 
-**What the agent reads goes to the company that runs it.** That is the server's log, the names of your devices, and the titles of what plays. It never gets your PIN, passwords or keys, the names of people, or your listening history.
+**What the agent reads goes to the company that runs it, under that company's terms.** That is the server's log, which can name your albums and files, the names of your devices, and the titles of what plays now, also what others at home play: tell them. A device's name can hold a person's name, such as "Anna's speaker".
 
-It works at home only, never from outside.
+Wax Player leaves out your PIN, passwords and keys, who listens, and what was played before. An agent that looks often can still note what plays.
+
+It works at home, or over a private network of your own such as Tailscale, never from the internet.
 
 ## Turn it on
 
