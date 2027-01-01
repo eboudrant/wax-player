@@ -18,6 +18,7 @@ RC = "urn:schemas-upnp-org:service:RenderingControl:1"
 CM = "urn:schemas-upnp-org:service:ConnectionManager:1"
 MEDIA_RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
 TIMEOUT = 5
+MOST = 1_000_000  # bytes of an answer: a description or a state is some thousand
 
 
 class UpnpError(Exception):
@@ -25,6 +26,31 @@ class UpnpError(Exception):
         super().__init__(message)
         self.code = code
         self.status = 0  # the HTTP status of its answer, when that was an error: 0 when it did not answer
+
+
+class Elsewhere(UpnpError):
+    """Its description sends the commands for it to another address."""
+
+
+class _Stays(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None  # a device answers for itself
+
+
+_opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), _Stays()
+)  # one for all: making it costs some milliseconds, and a player is asked each second
+
+
+def _open(req, timeout: float):
+    return _opener.open(req, timeout=timeout)
+
+
+def _read(answer) -> bytes:
+    data = answer.read(MOST + 1)
+    if len(data) > MOST:
+        raise UpnpError("its answer has no end")
+    return data
 
 
 def _local(tag: str) -> str:
@@ -45,8 +71,8 @@ def http_get(url: str, timeout: float = TIMEOUT) -> bytes:
     if urllib.parse.urlparse(url).scheme not in ("http", "https"):
         raise UpnpError(f"unsupported URL: {url}")
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:  # nosec B310 - scheme checked above
-            return r.read()
+        with _open(url, timeout) as r:
+            return _read(r)
     except http.client.HTTPException as e:  # not an OSError: something that is not HTTP answered, or stopped half way
         raise UpnpError(f"no proper answer from {url}: {type(e).__name__}") from None
 
@@ -103,11 +129,12 @@ class Device:
             headers={"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": f'"{service_type}#{action}"'},
         )
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # nosec B310 - http scheme checked above
-                data = r.read()
+            with _open(req, TIMEOUT) as r:
+                data = _read(r)
         except urllib.error.HTTPError as e:
             try:
-                why = e.read()
+                with e:
+                    why = e.read(MOST)
             except (OSError, http.client.HTTPException):  # it broke off: refused all the same
                 why = b""
             fault = _soap_fault(action, why)
@@ -136,8 +163,16 @@ def _soap_fault(action: str, data: bytes) -> UpnpError:
     return UpnpError(f"{action} failed: {desc or 'UPnP error'} {code}".strip(), code)
 
 
+def _host(url: str) -> str:
+    try:
+        return urllib.parse.urlsplit(url).hostname or ""
+    except ValueError:
+        raise UpnpError("no address") from None
+
+
 def load(location: str) -> Device:
-    """Fetch and parse a device description. Raises UpnpError or OSError."""
+    """Fetch and parse a device description. Raises UpnpError or OSError. What it names for its commands has to be at its own address: else whoever
+    announces a player could send ours anywhere."""
     root = parse_xml(http_get(location))
     base = location
     for el in root:
@@ -156,15 +191,15 @@ def load(location: str) -> Device:
         if _local(svc.tag) != "service":
             continue
         st = text(svc, "serviceType")
-        services.setdefault(
-            st,
-            Service(
-                st,
-                urllib.parse.urljoin(base, text(svc, "controlURL")),
-                urllib.parse.urljoin(base, text(svc, "eventSubURL")),
-                urllib.parse.urljoin(base, text(svc, "SCPDURL")),
-            ),
-        )
+        try:
+            found = Service(st, *(urllib.parse.urljoin(base, text(svc, where)) for where in ("controlURL", "eventSubURL", "SCPDURL")))
+        except ValueError:
+            raise UpnpError("its description names no address") from None
+        if any(_host(url) != _host(location) for url in (found.control_url, found.event_url, found.scpd_url)):
+            if st in (AVT, RC, CM):
+                raise Elsewhere("its description names another address for its commands")
+            continue  # not one we need
+        services.setdefault(st, found)
     return Device(
         location=location,
         udn=text(dev_el, "UDN"),

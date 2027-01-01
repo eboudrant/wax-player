@@ -24,13 +24,14 @@ from pathlib import Path
 
 from server import config, sonos
 from server.upnp import ssdp
-from server.upnp.device import AVT, MEDIA_RENDERER, Device, UpnpError, http_get, load
+from server.upnp.device import AVT, MEDIA_RENDERER, Device, Elsewhere, UpnpError, http_get, load
 
 SETTINGS_FILE = config.DATA_DIR / "settings.json"
 
 _lock = threading.RLock()
 _devices: dict[str, Device] = {}  # udn -> device
 _seen_at: dict[str, float] = {}  # udn -> last time seen
+MOST_REJECTED = 500  # anybody at home can announce a new address each second
 _rejected: dict[str, float] = {}  # location -> not asked again before this time (see the two delays below)
 _state = {"searching": False, "last_search": 0.0, "listener_error": ""}
 
@@ -367,6 +368,17 @@ def matches(dev: Device) -> bool:
     return not f or f in f"{dev.manufacturer} {dev.model} {dev.name}".lower()
 
 
+def _reject(location: str, hold: float) -> None:
+    now = time.time()
+    with _lock:
+        for old in [at for at, until in _rejected.items() if until <= now]:
+            del _rejected[old]
+        _rejected.pop(location, None)
+        while len(_rejected) >= MOST_REJECTED:
+            del _rejected[next(iter(_rejected))]
+        _rejected[location] = now + hold
+
+
 def add_location(location: str, force: bool = False) -> Device | None:
     """Load a description URL and register it if it is a matching renderer."""
     with _lock:
@@ -379,14 +391,12 @@ def add_location(location: str, force: bool = False) -> Device | None:
     try:
         dev = load(location)
     except (UpnpError, OSError, ValueError) as e:
-        with _lock:
-            _rejected[location] = time.time() + UNREACHABLE_HOLD
-        if force:
+        _reject(location, UNREACHABLE_HOLD)
+        if force or isinstance(e, Elsewhere):
             print(f"  renderer at {location} not usable: {e}")
         return None
     if not matches(dev):
-        with _lock:
-            _rejected[location] = time.time() + NOT_MATCHING_HOLD
+        _reject(location, NOT_MATCHING_HOLD)
         return None
     if sonos.is_sonos(dev) and dev.room:
         dev.name = dev.room  # its own name is an address and a serial number
@@ -496,6 +506,7 @@ def search(sweep: bool = True) -> None:
         local_ips = ssdp.lan_ips()
         with ThreadPoolExecutor(max_workers=len(local_ips)) as pool:
             locations = set().union(*pool.map(lambda ip: ssdp.msearch(MEDIA_RENDERER, timeout=3, source_ip=ip), local_ips))
+        locations = {loc for loc in locations if ssdp.is_at_home(loc)}
         saved = load_settings().get("renderer_location")
         if saved:
             locations.add(saved)
@@ -519,7 +530,7 @@ def request_search(sweep: bool = True) -> None:
 
 
 def _on_notify(location: str, nt: str) -> None:
-    if "MediaRenderer" in nt or nt == "upnp:rootdevice" or "AVTransport" in nt:
+    if ("MediaRenderer" in nt or nt == "upnp:rootdevice" or "AVTransport" in nt) and ssdp.is_at_home(location):
         add_location(location)
 
 

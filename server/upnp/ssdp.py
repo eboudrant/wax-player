@@ -14,6 +14,7 @@ import struct
 import sys
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 
 GROUP = ("239.255.255.250", 1900)
@@ -75,6 +76,21 @@ def lan_ips() -> list[str]:
 def own_ips() -> set[str]:
     """Every address of this machine, on any network."""
     return {address for _, address, _ in _interfaces()} | {"127.0.0.1"}
+
+
+def is_at_home(location: str) -> bool:
+    """An address that anybody may have announced: asked only when it is that of a device in a home network, in numbers, and not loopback. A player on
+    this very machine, under its address at home, is one like the others."""
+    if not location.isprintable() or " " in location:
+        return False
+    try:
+        url = urllib.parse.urlsplit(location)
+        ip = ipaddress.ip_address(url.hostname or "")
+        if url.port == 0 or "@" in url.netloc:  # a port that is none is a ValueError
+            return False
+    except ValueError:
+        return False
+    return url.scheme == "http" and ip.is_private and not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved)
 
 
 def _header(text: str, name: str) -> str:
