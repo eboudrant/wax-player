@@ -414,7 +414,7 @@ test('Now Playing\'s sizes: the cases, on the page\'s own code', () => {
   for (const c of cases) {
     const { oneLine, twoLines, breakAt, ...m } = { ...measures, ...c.measures };
     const r = NpLayout.solve({ W: c.W, H: c.H, stage: c.stage, measure: () => ({ ...m, infoAt: w => (w >= breakAt ? oneLine : twoLines) }) });
-    for (const k of ['wide', 'across', 'gap', 'art', 'panel', 'meters', 'big', 'split', 'halves', 'pad']) assert.equal(r[k] || 0, c.is[k] || 0, `${c.name}: ${k}`);
+    for (const k of ['wide', 'across', 'gap', 'art', 'panel', 'meters', 'big', 'halves', 'pad', 'one', 'wave', 'under', 'row', 'block']) assert.equal(r[k] || 0, c.is[k] || 0, `${c.name}: ${k}`);
   }
 });
 

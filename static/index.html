@@ -947,6 +947,7 @@
 <div id="np-full" data-wx-part="now" class="np-full" role="dialog" aria-modal="false" aria-label="Now playing" hidden>
   <div id="npf-bg" class="npf-bg" aria-hidden="true"></div>
   <div id="npf-mark-tip" class="npf-mark-tip"></div>
+  <div id="npf-title-tip" class="npf-title-tip" aria-hidden="true"></div>
   <div class="npf-top">
     <div class="flex items-center gap-1">
       <button class="npf-icon" data-on-click="closeNowPlaying()" title="Close (Esc)" aria-label="Close"><i class="bi bi-chevron-down"></i></button>
@@ -1013,6 +1014,7 @@
       <div id="npf-actions" class="npf-actions">
         <span id="npf-heart" class="npf-heart"></span>
         <div id="npf-volume" class="npf-volume hidden" title="Volume (drag, or scroll anywhere on this screen)">
+          <i class="npf-volume-sign bi bi-volume-down-fill" aria-hidden="true"></i>
           <button class="npf-icon" data-on-click="volumeStep(-2)" title="Quieter" aria-label="Quieter"><i class="bi bi-volume-down-fill"></i></button>
           <input id="npf-volume-range" type="range" min="0" max="100" class="np-volume npf-volume-range" aria-label="Volume" data-on-input="setVolume(this.value)">
           <span class="npf-volume-level"><span id="npf-volume-value" class="npf-volume-value"></span><span id="npf-volume-db" class="npf-volume-db"></span></span>

@@ -4,47 +4,57 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../static/js/np-layout.js');
 
-/** Measures like the page's: top bar 70, waveform 56 + times 20, buttons 84, volume row 48, meters 12 apart. */
+/** Measures like the page's: top bar 70, waveform 56 + times 20, buttons 84 (324 wide at least), volume row 48, meters 12 apart. */
 function page({ oneLine = 150, twoLines = 200, breakAt = 520, top = 70 } = {}) {
   return () => ({
-    top, scrub: 76, wave: 56, transport: 84, actions: 48, mg: 12, note: 0,
+    top, scrub: 76, wave: 56, waveMost: 80, bar: true, transport: 84, buttons: 324, actions: 48, mg: 12, note: 0,
     infoAt: w => (w >= breakAt ? oneLine : twoLines),
   });
 }
 
 const solve = (W, H, stage = 'cover', measure = page()) => L.solve({ W, H, stage, measure });
 
-/** The right column beside the cover, top to bottom: text, (meters,) buttons, volume and the room under it. */
+/** The right column beside the cover, top to bottom: text, (meters,) buttons, (the volume's row); each gap the least there is. */
 function rightColumn(r, m) {
-  return m.infoAt(r.panel) + m.transport + m.actions + 2 * r.gap + r.pad + (r.meters ? r.gap + r.meters : 0);
+  return m.infoAt(r.panel) + (r.meters ? r.block + r.meters : 0) + r.block + m.transport + (r.row ? 0 : r.block + m.actions);
 }
 
-test('a laptop: two columns, the right one as tall as the cover and its waveform', () => {
+test('a laptop: two columns, the right one as tall as the cover, the waveform under both', () => {
   const m = page()();
   const r = solve(1280, 800);
-  assert.equal(r.wide, true);
-  assert.equal(r.aligned, true);
-  assert.equal(r.panelH, r.art + r.gap + m.scrub);
-  assert.ok(Math.abs(rightColumn(r, m) - r.panelH) <= 1, 'title at the top of the cover, volume level with the waveform');
-  assert.ok(r.meters >= L.MIN_METERS, 'small meters in what the text leaves');
-  // the cover, the gaps and the edges fill the width and fit the height
+  assert.deepEqual([r.wide, r.under, r.row, r.aligned, r.block], [true, true, true, true, 28]);
+  assert.equal(r.panelH, r.art);
+  assert.equal(r.wave, 80);
+  assert.equal(70 + 3 * r.gap + r.art + 20 + r.wave, 800, 'the cover as large as the height allows');
   assert.equal(r.gap * 3 + r.art + r.panel, 1280);
-  assert.ok(70 + 2 * r.gap + r.panelH <= 800);
+  assert.ok(r.meters >= L.MIN_METERS, 'small meters in what the text leaves');
+  assert.ok(rightColumn(r, m) <= r.art + 1);
 });
 
-test('the text beside the cover on one line each (the details on the cover\'s other side): larger meters', () => {
-  const before = solve(1280, 800, 'cover', page({ oneLine: 150 }));  // title, artist, album, facts and story
+test('the meters as high as the room between the text and the buttons, and never wider than the column', () => {
   const m = page({ oneLine: 85, twoLines: 85 })();
-  const r = solve(1280, 800, 'cover', () => m);  // title, artist, album: one line each, at any width
-  assert.ok(r.meters > before.meters, `${r.meters} <= ${before.meters}`);
-  assert.ok(r.meters * L.METER * 2 + m.mg <= r.panel + 1, 'as wide as the column at most');
-  assert.ok(Math.abs(rightColumn(r, m) - r.panelH) <= 1, 'still level with the cover and the waveform');
-  assert.equal(r.split, false);
+  const tall = solve(1600, 760, 'cover', () => m);
+  assert.ok(Math.abs(rightColumn(tall, m) - tall.art) <= 1, 'all of the height');
+  const narrow = solve(1180, 900, 'cover', () => m);
+  assert.ok(Math.abs(narrow.meters * L.METER * 2 + m.mg - narrow.panel) <= 4, 'all of the width');
+  assert.ok(rightColumn(narrow, m) < narrow.art);
 });
 
-test('the volume row\'s middle level with the waveform\'s: the room under it', () => {
-  const r = solve(1280, 800);
-  assert.equal(r.pad, 76 - 56 / 2 - 48 / 2);
+test('the volume in the top bar where the device keeps its place beside it, else in a row of its own', () => {
+  const m = { ...page()(), bar: false };
+  assert.equal(solve(1100, 800).row, true);
+  const r = solve(1100, 800, 'cover', () => m);
+  assert.deepEqual([r.wide, r.row], [true, false]);
+  assert.ok(rightColumn(r, m) <= r.art + 1, 'its row fits beside the cover');
+  const none = solve(1100, 800, 'cover', () => ({ ...m, actions: 0 }));
+  assert.deepEqual([none.art, none.panel, none.wave], [r.art, r.panel, r.wave], 'without a volume nothing else moves');
+});
+
+test('the buttons and the heart always fit the right column', () => {
+  for (const [W, H] of [[1100, 1000], [1180, 900], [1280, 1000], [1440, 1200]]) {
+    const r = solve(W, H, 'cover', () => ({ ...page()(), buttons: 400 }));
+    if (r.row) assert.ok(r.panel >= 400 + 112, `${W}x${H}: ${r.panel}`);
+  }
 });
 
 test('a phone: one column, the cover as wide as the text, everything fits the height', () => {
@@ -53,8 +63,21 @@ test('a phone: one column, the cover as wide as the text, everything fits the he
   assert.equal(r.wide, false);
   assert.ok(r.art <= 390 - 2 * r.gap);
   assert.equal(r.panel, Math.max(r.art, 300));
-  const used = 70 + 2 * r.gap + r.art + m.scrub + m.infoAt(r.panel) + m.transport + m.actions + 4 * r.gap;
+  const used = 70 + 2 * r.gap + r.art + 20 + r.wave + m.infoAt(r.panel) + m.transport + m.actions + 4 * r.gap;
   assert.ok(used <= 844 + 1, `${used} > 844`);
+});
+
+test('one column: the waveform takes the room that is left, and a little of the cover; on a tight screen it stays as it was', () => {
+  const m = page({ oneLine: 85, twoLines: 85 })();
+  const low = { ...m, waveMost: 56 };
+  for (const [W, H] of [[390, 844], [430, 932], [375, 667], [820, 1180]]) {
+    const before = solve(W, H, 'cover', () => low), r = solve(W, H, 'cover', () => m);
+    assert.ok(r.wave >= 56 && r.wave <= 80, `${W}x${H}: ${r.wave}`);
+    assert.ok(r.art >= Math.floor(before.art * 0.95), `${W}x${H}: ${r.art} of ${before.art}`);
+    assert.ok(r.wave === 80 || r.art <= Math.ceil(before.art * 0.95) + 1 || r.art === before.art, 'all that it may have');
+  }
+  const more = solve(390, 844, 'cover', () => ({ ...m, actions: 0 }));
+  assert.ok(more.art >= solve(390, 844, 'cover', () => m).art, 'without a volume its place goes to the cover');
 });
 
 test('a tablet upright: one column, small meters only in room the cover cannot use', () => {
@@ -66,21 +89,18 @@ test('a tablet upright: one column, small meters only in room the cover cannot u
   assert.ok(tall.meters >= L.MIN_METERS, 'the room left: small meters');
 });
 
-test('no room for small meters: the cover keeps its size, the buttons stay with the volume', () => {
-  const m = page({ oneLine: 230, twoLines: 230 })();
-  const r = solve(1280, 720, 'cover', page({ oneLine: 230, twoLines: 230 }));
-  assert.equal(r.wide, true);
-  assert.equal(r.meters, 0);
-  assert.equal(r.split, true);
-  assert.equal(r.aligned, true);
-  assert.ok(rightColumn(r, m) < r.panelH, 'the rest between the text and the buttons');
+test('no room for small meters: none, the rest stays as it is', () => {
+  const m = page({ oneLine: 290, twoLines: 290 })();
+  const r = solve(1280, 720, 'cover', () => m);
+  assert.deepEqual([r.wide, r.meters, r.aligned], [true, 0, true]);
+  assert.ok(rightColumn(r, m) < r.panelH);
 });
 
 test('the drawer open beside a laptop screen: still two columns, the cover not squeezed', () => {
   const r = solve(860, 800);
   assert.equal(r.wide, true);
   assert.ok(r.panel >= L.MIN_PANEL);
-  assert.ok(r.art >= 300);
+  assert.ok(r.art >= 280, `${r.art}`);
 });
 
 test('a phone on its side: the small spacing, two halves', () => {

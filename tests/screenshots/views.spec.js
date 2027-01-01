@@ -3831,17 +3831,19 @@ test.describe('Now Playing screen', () => {
     await expect.poll(() => lit(page.locator('#npf-wave'))).toBeGreaterThan(500);
     await expect(page.locator('#npf-title')).toHaveText(await page.locator('#np-title').textContent());
     await expect(page.locator('#now-playing')).toBeHidden();  // the bar steps aside
-    const art = await page.locator('#npf-art').boundingBox();  // the waveform under the cover, as wide as it
+    const art = await page.locator('#npf-art').boundingBox();
     const wave = await page.locator('#npf-seek').boundingBox();
     expect(Math.abs(wave.x - art.x)).toBeLessThan(2);
-    expect(Math.abs(wave.width - art.width)).toBeLessThan(2);
     expect(wave.y).toBeGreaterThan(art.y + art.height);
-    if (isDesktop(page)) {  // two columns: the title level with the cover's top, the volume with the waveform's middle
-      const title = await page.locator('#npf-title').boundingBox();
-      const volume = await page.locator('#npf-volume-range').boundingBox();
+    if (isDesktop(page)) {  // two columns: the waveform under both, the title level with the cover's top, the volume in the top bar
+      const title = await page.locator('#npf-title').boundingBox(), panel = await page.locator('.npf-panel').boundingBox();
+      const volume = await page.locator('#npf-volume').boundingBox(), meters = await page.locator('#npf-stage-btn').boundingBox();
       expect(Math.abs(title.y - art.y), 'title top').toBeLessThan(8);
-      expect(Math.abs(volume.y + volume.height / 2 - (wave.y + wave.height / 2)), 'volume middle').toBeLessThan(3);
-    }
+      expect(Math.abs(wave.x + wave.width - panel.x - panel.width), 'as wide as both').toBeLessThan(2);
+      expect(wave.height).toBe(80);
+      expect(Math.abs(volume.y + volume.height / 2 - meters.y - meters.height / 2), 'level with the sign of the VU meters').toBeLessThan(2);
+      expect(volume.x + volume.width).toBeLessThan(meters.x);
+    } else expect(Math.abs(wave.width - art.width), 'as wide as the cover').toBeLessThan(2);
     if (isDesktop(page)) {
       await expect.poll(() => lit(page.locator('.npf-meter').first())).toBeGreaterThan(1000);
     } else {  // a phone: no room for the small meters (the big meters button)
@@ -4077,7 +4079,8 @@ test.describe('Now Playing screen', () => {
 
   test('Up next is in the top bar: opens the drawer on its tab, and closes it', async ({ page }) => {
     await openScreen(page);
-    await expect(page.locator('#npf-actions button')).toHaveCount(3);  // the heart, quieter, louder
+    await expect(page.locator('#np-full :is(.npf-info, .npf-actions) button[data-like]')).toHaveCount(1);  // the heart
+    await expect(page.locator('#npf-volume button')).toHaveCount(2);  // quieter, louder: seen with the big meters
     await page.evaluate(() => setDrawerTab('history'));
     await page.locator('#npf-queue').click();
     await expect(page.locator('#drawer-tab-queue')).toHaveClass(/active/);
@@ -4199,6 +4202,8 @@ test.describe('Now Playing screen', () => {
     });
     await page.goto('/?now');
     await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await expect(page.getByRole('button', { name: 'Louder' })).toBeHidden();  // under the cover: one sign, the slider, the number
+    await page.locator('#npf-stage-btn').tap();
     await page.getByRole('button', { name: 'Louder' }).tap();
     await expect.poll(() => sent).toEqual([34]);  // once, not twice
     await page.getByRole('button', { name: 'Quieter' }).tap();
@@ -4267,7 +4272,7 @@ test.describe('Now Playing screen', () => {
       await swipe(0, 600, null, 0.5, 6, 60);
       expect(await value(), 'down: quieter').toBeLessThan(before);
       before = await value();
-      await swipe(60, 600, null, 0.5, 6, 0, page.locator(sel === '#np-volume' ? '#np-volume-wrap i' : '#npf-volume .bi-volume-down-fill'));
+      await swipe(60, 600, null, 0.5, 6, 0, page.locator(sel === '#np-volume' ? '#np-volume-wrap i' : '#npf-volume .npf-volume-sign'));
       expect(await value(), 'from the speaker icon beside the slider too').toBeGreaterThan(before);
       before = await value();
       await swipe(-60, 600);
@@ -4401,14 +4406,14 @@ test.describe('Now Playing screen', () => {
       const blocks = {};
       for (const [k, s] of Object.entries({ top: '.npf-top', art: '#npf-art', big: '#npf-stage .npf-meters', scrub: '#npf-scrub', wave: '#npf-seek',
         info: '.npf-info', title: '#npf-title', meters: '#npf-meters-slot .npf-meters', transport: '.npf-transport', actions: '.npf-actions', panel: '.npf-panel',
-        device: '#npf-device' })) {
+        device: '#npf-device', volume: '#npf-volume' })) {
         const el = document.querySelector(s);
         if (!shown(el)) continue;
         const r = el.getBoundingClientRect();
         blocks[k] = { x: r.left - np.left, y: r.top - np.top, w: r.width, h: r.height, r: r.right - np.left, b: r.bottom - np.top };
       }
-      return { W: np.width, H: np.height, g: parseFloat(getComputedStyle(body).rowGap), wide: getComputedStyle(body).flexDirection === 'row',
-        split: document.getElementById('np-full').classList.contains('npf-split'), halves: document.getElementById('np-full').classList.contains('npf-halves'), blocks };
+      return { W: np.width, H: np.height, g: parseFloat(getComputedStyle(body).rowGap), wide: document.getElementById('np-full').classList.contains('npf-wide'),
+        block: parseFloat(getComputedStyle(document.querySelector('.npf-panel')).rowGap), row: document.getElementById('np-full').classList.contains('npf-one-row'), halves: document.getElementById('np-full').classList.contains('npf-halves'), blocks };
     });
     const { W, H, g, blocks: b } = m;
     const near = (a, c, tol = 2) => Math.abs(a - c) <= tol;
@@ -4432,26 +4437,31 @@ test.describe('Now Playing screen', () => {
     const right = W - Math.max(...content.map(k => b[k].r));
     const top = Math.min(...content.map(k => b[k].y)) - b.top.b;
     const bottom = H - Math.max(...content.map(k => b[k].b));
+    const under = m.wide && b.art;  // the waveform under both columns
     if (!near(left, right) || !near(top, bottom)) issues.push(`not centred: left ${left}, right ${right}, top ${top}, bottom ${bottom}`);
     if (left < g - 1 || top < g - 1) issues.push('an edge closer than the spacing');
     let cols = [content];
     if (m.wide) {
-      const first = content.filter(k => b[k].r <= b.panel.x + 2);
-      cols = [first, content.filter(k => !first.includes(k))];
+      const beside = content.filter(k => !(under && (k === 'scrub' || (m.row && k === 'actions'))));
+      const first = beside.filter(k => b[k].r <= b.panel.x + 2);
+      cols = [first, beside.filter(k => !first.includes(k))];
       if (!near(b.panel.x - Math.max(...first.map(k => b[k].r)), g)) issues.push('the gap between the columns');
     }
     for (const col of cols) {
       col.sort((p, q) => b[p].y - b[q].y);
       for (let i = 1; i < col.length; i++) {
         const d = b[col[i]].y - b[col[i - 1]].b;
-        const splitGap = m.split && col[i - 1] === 'info' && col[i] === 'transport';  // no room for meters: the buttons stay with the volume
-        if (!near(d, g) && !(splitGap && d > g)) issues.push(`${col[i - 1]} to ${col[i]}: ${d.toFixed(1)} for ${g}`);
+        if (under ? d < m.block - 2 : !near(d, g)) issues.push(`${col[i - 1]} to ${col[i]}: ${d.toFixed(1)} for ${under ? m.block : g}`);
       }
     }
     if (!near(b.device.x + b.device.w / 2, W / 2)) issues.push(`the device not in the middle of the top bar: ${b.device.x + b.device.w / 2} for ${W / 2}`);
     if (m.wide && b.art) {
       if (!(b.title.y - b.art.y >= -7 && b.title.y - b.art.y <= 1)) issues.push('the title not level with the cover');
-      if (!near(b.actions.y + b.actions.h / 2, b.wave.y + b.wave.h / 2)) issues.push('the volume row not level with the waveform');
+      const last = b.transport;
+      if (!near(last.b, b.art.b)) issues.push('the buttons not level with the cover\'s foot');
+      if (!near(b.scrub.x, b.art.x) || !near(b.scrub.r, b.panel.r) || !near(b.scrub.y - b.art.b, g)) issues.push('the waveform not under both columns');
+      if (m.row && !near(b.actions.y + b.actions.h / 2, b.transport.y + b.transport.h / 2)) issues.push('the heart not level with the buttons');
+      if (b.volume && m.row !== (b.volume.b <= b.top.b + 1)) issues.push('the volume not in its place');
     }
     return issues;
   }
@@ -4497,6 +4507,72 @@ test.describe('Now Playing screen', () => {
       expect(title.h, 'two lines').toBeGreaterThan(title.line * 1.5);
     });
   }
+
+  test('a cut title beside the cover: it slides once, and the mouse on it shows the whole name', async ({ page }) => {
+    test.skip(!isDesktop(page), 'two columns');
+    const base = FAKE.player(), whole = 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions';
+    await openScreen(page, { slides: true, player: { track: { ...base.track, title: whole } } });
+    const title = page.locator('#npf-title'), tip = page.locator('#npf-title-tip');
+    await expect(title).toHaveClass(/cut/);
+    await expect(title).toHaveClass(/sliding/);  // by itself, with a mouse too
+    await title.hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toHaveText(whole);
+    await expect(title).not.toHaveClass(/sliding/);
+    expect(await title.getAttribute('title')).toBeFalsy();  // one tooltip, not two
+    const box = await tip.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(1280);
+    await page.mouse.move(5, 795);
+    await expect(tip).toBeHidden();
+    await page.waitForTimeout(2000);
+    await expect(title).not.toHaveClass(/sliding/);  // once for each track
+  });
+
+  test('one column: the heart beside the artist, the volume above the buttons, a higher waveform', async ({ page }) => {
+    test.skip(isDesktop(page), 'a phone');
+    const base = FAKE.player();
+    await openScreen(page, { player: { track: { ...base.track, title: 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions' } } });
+    const at = async sel => { const b = await page.locator(sel).boundingBox(); return { ...b, foot: b.y + b.height, right: b.x + b.width }; };
+    const [heart, title, album, volume, play, cover] = [await at('#npf-heart'), await at('#npf-title'), await at('#npf-album'), await at('#npf-volume'), await at('#npf-play'), await at('#npf-art')];
+    expect(heart.y).toBeGreaterThanOrEqual(title.foot - 6);
+    expect(heart.width).toBe(48);
+    expect(album.right).toBeLessThanOrEqual(heart.x + 1);
+    expect(volume.y).toBeGreaterThanOrEqual(album.foot);
+    expect(volume.foot).toBeLessThan(play.y);
+    expect(844 - volume.foot, 'far from the edge, whose drags are the system\'s').toBeGreaterThan(90);
+    expect((await at('#npf-seek')).height).toBe(68);
+    expect(cover.width).toBeGreaterThan(315);
+    await expect(page.locator('#npf-title')).toHaveClass(/cut/);
+    for (const sel of ['#npf-volume .npf-volume-db', '#npf-volume .bi-volume-up-fill']) await expect(page.locator(sel)).toBeHidden();
+  });
+
+  test('a title that fits has no tooltip and does not fade', async ({ page }) => {
+    test.skip(!isDesktop(page), 'two columns');
+    await openScreen(page);
+    await expect(page.locator('#np-full')).toHaveClass(/npf-under/);
+    await expect(page.locator('#npf-title')).not.toHaveClass(/cut/);
+    await page.locator('#npf-title').hover();
+    await page.waitForTimeout(500);
+    await expect(page.locator('#npf-title-tip')).toBeHidden();
+  });
+
+  test('the volume: in the top bar on a wide screen, under the buttons on a narrower one and with the big meters', async ({ page }) => {
+    test.skip(!isDesktop(page), 'every size from one project');
+    await openScreen(page);
+    const inTop = page.locator('.npf-top #npf-volume'), below = page.locator('#npf-actions #npf-volume');
+    await expect(inTop).toBeVisible();
+    await expect(page.locator('#npf-heart button')).toBeVisible();
+    await page.locator('#npf-volume-range').focus();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(below).toBeVisible();
+    await expect(page.locator('#npf-volume-range')).toBeFocused();  // the keyboard stays on it
+    await expect(page.locator('#npf-heart button')).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(inTop).toBeVisible();
+    await expect(page.locator('#npf-volume-range')).toBeFocused();
+    await page.locator('#npf-stage-btn').click();
+    await expect(below).toBeVisible();
+  });
 
   test('every control fits the screen', async ({ page }) => {
     await openScreen(page);
@@ -8499,6 +8575,21 @@ test.describe('podcasts', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('.pod-line.current')).toHaveCount(1);
     await expect(title(1)).toBeFocused();
+  });
+
+  test('one column: an episode\'s title has one line too, and two only where less movement is asked for', async ({ page }) => {
+    test.skip(isDesktop(page), 'a phone');
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => openNowPlaying());
+    await landed(page);
+    const title = page.locator('#npf-title'), lines = () => title.evaluate(e => Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight)));
+    await expect(title).toHaveClass(/cut/);
+    expect(await lines()).toBe(1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => NowPlaying.fitSoon());
+    await expect.poll(lines).toBe(2);
   });
 
   test('an episode plays: 10 seconds back and forward, no shuffle, a heart, its notes, what its file is', async ({ page }) => {

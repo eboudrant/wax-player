@@ -1,7 +1,7 @@
 // The Now Playing screen's sizes: nowplaying.js measures the text and the controls, this decides.
 // One spacing everywhere (the screen's edges, between the blocks, between the two columns), the cover or the big meters
-// as large as the room allows, and on two columns the title level with the top of the cover and the volume row's middle
-// level with the waveform's. The text beside the cover is one line each (the whole of it on the details side, a tap on the
+// as large as the room allows, and on two columns the title level with the top of the cover, the buttons' row with its foot, and the
+// waveform under both. The text beside the cover is one line each (the whole of it on the details side, a tap on the
 // cover), so the right column keeps its height whatever plays; how the room goes to the cover and the meters is decided here.
 // Pure (no page): tests/np-layout.test.js.
 const NpLayout = (() => {
@@ -14,6 +14,9 @@ const NpLayout = (() => {
   const MAX_TEXT = 640; // under the big meters: the text and the controls at most this wide
   const BIG_PANEL = 0.36; // beside the big meters: this share of the width for the rest
   const MIN_COVER = 0.4; // a cover smaller than this share of the screen's short side: a smaller spacing
+  const BLOCK = 28; // beside the cover: between the text, the meters and the buttons, at least
+  const HEART = 56; // the heart at the buttons' left, and as much at their right: they stay in the middle
+  const COVER_GIVES = 0.05; // one column: as much of the cover, at most, for a higher waveform
   const PHONE = 520; // a screen on its side no higher than this is a phone's
   const SCALES = [1, 0.75, 0.5]; // the spacing tried, until everything fits
 
@@ -25,62 +28,73 @@ const NpLayout = (() => {
     return Math.max(8, Math.round(g * scale));
   }
 
-  /** One column: cover, waveform, text, (small meters,) buttons, volume, top to bottom. m: the measures (see solve). */
+  /**
+   * One column, top to bottom: cover, waveform, text (with the heart), (small meters,) volume, buttons: the buttons last, as a drag at the
+   * screen's edge is the system's. The waveform is as high as it may be (waveMost) where there is room: the small meters come before it, and
+   * the cover gives a little for it. m: the measures (see solve).
+   */
   function coverOne(W, H, m, g) {
     const roomW = W - 2 * g;
     const roomH = H - m.top - 2 * g;
+    const volume = m.actions ? m.actions + g : 0;
     let panel = roomW;
     let art = 0;
     let fixed = 0;
     for (let i = 0; i < 3; i++) {
-      fixed = m.scrub + m.infoAt(panel) + m.transport + m.actions + 4 * g;
+      fixed = m.scrub + m.infoAt(panel) + m.transport + volume + 3 * g;
       art = Math.floor(clamp(0, roomH - fixed, roomW));
       panel = Math.max(art, Math.min(roomW, MIN_COLUMN)); // the text as wide as the cover: one column, one edge
     }
+    const ok = fixed + art <= roomH + 1 && art >= MIN_COVER * Math.min(W, H - m.top);
     // small meters only in the room the cover cannot use (a tall screen): never at the cover's expense
-    const spare = roomH - fixed - art - g - m.note;
-    let meters = spare >= MIN_METERS ? Math.floor(Math.min(spare, (panel - m.mg) / PAIR)) : 0;
+    let spare = roomH - fixed - art;
+    let meters = spare - g - m.note >= MIN_METERS ? Math.floor(Math.min(spare - g - m.note, (panel - m.mg) / PAIR)) : 0;
     if (meters < MIN_METERS || m.none) meters = 0;
-    return { wide: false, gap: g, art, panel, meters, size: art, ok: fixed + art <= roomH + 1 && art >= MIN_COVER * Math.min(W, H - m.top) };
+    if (meters) spare -= g + meters + m.note;
+    const more = Math.max(0, m.waveMost - m.wave);
+    const room = clamp(0, Math.floor(spare), more);
+    let less = Math.min(more - room, Math.floor(art * COVER_GIVES));
+    const narrow = Math.max(art - less, Math.min(roomW, MIN_COLUMN));
+    if (m.infoAt(narrow) > m.infoAt(panel)) less = 0; // the text would take another line
+    else panel = narrow;
+    if (meters) meters = Math.floor(Math.min(meters, (panel - m.mg) / PAIR));
+    return { wide: false, one: true, gap: g, art: art - less, wave: m.wave + room + less, panel, meters, size: art, ok };
   }
 
   /**
-   * Two columns: the cover and its waveform on the left; the text, (small meters,) buttons and volume on the right, as
-   * tall: the small meters take what the text and the controls leave.
+   * Two columns: the cover, as large as it can be, and beside it, as tall, the text, the small meters and the buttons; the waveform under
+   * both. The meters are as high as the room between allows. With the volume in the top bar (`bar`) the heart is in the buttons' row
+   * (`row`); else both are where one column has them.
    */
   function coverTwo(W, H, m, g) {
     const roomW = W - 2 * g;
     const roomH = H - m.top - 2 * g;
-    const pad = Math.max(0, m.scrub - m.wave / 2 - m.actions / 2); // under the volume row: its middle level with the waveform's
-    const artMax = Math.floor(Math.min(roomH - g - m.scrub, roomW - g - MIN_PANEL));
-    const rest = art => m.infoAt(roomW - g - art) + m.transport + m.actions + 2 * g + pad; // the right column but the meters
-    // with small meters: as wide as the column (art + scrub - F - note = (roomW - g - art - mg) / PAIR), or as tall as the room leaves
-    let art = artMax;
-    for (let i = 0; i < 4; i++) {
-      const fit = (rest(art) + m.note - m.scrub + (roomW - g - m.mg) / PAIR) / (1 + 1 / PAIR);
-      const next = Math.floor(Math.min(fit, artMax));
-      if (next === art) break;
-      art = next;
-    }
-    let F = rest(art);
-    let meters = Math.floor(Math.min(art + m.scrub - F - m.note, (roomW - g - art - m.mg) / PAIR));
-    let split = false;
-    if (meters < MIN_METERS || m.none) {
-      // no meters: the right column is shorter than the cover and its waveform. By a gap or less, a smaller cover keeps
-      // every gap equal; by more, the cover stays as large as it can be and the rest goes between the text and the buttons.
-      meters = 0;
-      art = artMax;
-      for (let i = 0; i < 3; i++) {
-        const art0 = Math.floor(rest(art) - g - m.scrub);
-        art = artMax - art0 <= g ? Math.min(art0, artMax) : artMax;
-      }
-      F = rest(art);
-      split = art + g + m.scrub - F > 1;
-    }
-    const panelH = art + g + m.scrub;
-    const aligned = F + (meters ? g + meters + m.note : 0) <= panelH + 1;
+    const row = !!m.bar;
+    const block = Math.min(BLOCK, g);
+    const scrub = m.scrub - m.wave + m.waveMost;
+    const least = Math.max(MIN_PANEL, m.buttons + (row ? 2 * HEART : 0));
+    const art = Math.floor(Math.min(roomH - g - scrub, roomW - g - least));
+    const panel = roomW - g - art;
+    const rest = m.infoAt(panel) + block + m.transport + (row || !m.actions ? 0 : block + m.actions);
+    let meters = Math.floor(Math.min(art - rest - block - m.note, (panel - m.mg) / PAIR));
+    if (meters < MIN_METERS || m.none) meters = 0;
+    const aligned = rest <= art + 1;
     const ok = aligned && art >= MIN_COVER * Math.min(W, H - m.top);
-    return { wide: true, gap: g, art, panel: roomW - g - art, meters, size: art, aligned, split, panelH, pad, ok };
+    return { wide: true, under: true, row, block, gap: g, art, wave: m.waveMost, panel, meters, size: art, aligned, panelH: art, ok };
+  }
+
+  /** A phone on its side whose text is too large for two halves: the waveform under the cover, the rest beside both, as tall. */
+  function coverLow(W, H, m, g) {
+    const roomW = W - 2 * g;
+    const roomH = H - m.top - 2 * g;
+    const pad = Math.max(0, m.scrub - m.wave / 2 - m.actions / 2); // under the volume row: its middle level with the waveform's
+    const most = Math.floor(Math.min(roomH - g - m.scrub, roomW - g - MIN_PANEL));
+    const rest = m.infoAt(roomW - g - most) + m.transport + m.actions + 2 * g + pad;
+    const level = Math.floor(rest - g - m.scrub);
+    const art = most - level <= g ? Math.min(level, most) : most; // a little smaller: every gap is equal then
+    const panelH = art + g + m.scrub;
+    const aligned = rest <= panelH + 1;
+    return { wide: true, gap: g, art, panel: roomW - g - art, meters: 0, size: art, aligned, panelH, pad, ok: aligned && art >= MIN_COVER * Math.min(W, H - m.top) };
   }
 
   /** A phone on its side: two halves, the cover in one and all the rest in the other, in the order of a phone held upright. */
@@ -133,19 +147,20 @@ const NpLayout = (() => {
     }
     const one = coverOne(W, H, measure(false, false), gap(W, H, false, scale));
     const gw = gap(W, H, true, scale);
-    const two = W - 2 * gw > MIN_PANEL * 1.5 ? coverTwo(W, H, measure(true, false), gw) : null;
+    const two = W - 2 * gw > MIN_PANEL * 1.5 ? (H <= PHONE ? coverLow(W, H, measure(true, false), gw) : coverTwo(W, H, measure(true, false, true), gw)) : null;
     if (two && two.aligned && two.art >= 120 && two.size >= one.size) return two;
     return one;
   }
 
   /**
    * The layout for a screen W x H (the Now Playing screen's box, top bar included) showing the cover or the big meters.
-   * measure(wide, across): sets that layout on the page and gives its measures: top (the top bar's height), scrub (the
-   * waveform and its times), wave (the waveform), transport, actions (the volume row), mg (between the two meters),
+   * measure(wide, across, under): sets that layout on the page and gives its measures: top (the top bar's height), scrub (the
+   * waveform and its times), wave (the waveform), waveMost (as high as it may be), bar (room for the
+   * volume in the top bar), transport, buttons (the least width of their row), actions (the volume's row, 0 without one; with the heart where that is beside it), mg (between the two meters),
    * note (under the meters, 0 when none), none (true: no small meters, whatever the room), infoAt(width) (the title block at that width).
-   * Gives: wide (two columns), halves (a phone on its side: the cover alone in one of them), across (big meters above the rest), gap, art, panel (the text column's width), meters
-   * (the small meters' height, 0: none), big (the big meters' width), and on two columns beside the cover: aligned
-   * (panelH, pad: the right column's height, the room under the volume row), split (room between the text and the buttons).
+   * Gives: one (one column with the cover), wave (the waveform's height there and beside two columns), wide (two columns), halves (a phone on its side: the cover alone in one of them), across (big meters above the rest), gap, art, panel (the text column's width), meters
+   * (the small meters' height, 0: none), big (the big meters' width), and on two columns beside the cover: under (the waveform
+   * under both), aligned (panelH, pad: the right column's height, the room under it), block (between its blocks, at least), row (the heart in the buttons' row).
    */
   function solve({ W, H, stage, measure }) {
     if (stage !== 'meters' && W > H && H <= PHONE) {
