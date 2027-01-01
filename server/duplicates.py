@@ -41,7 +41,7 @@ def _albums() -> list[dict]:
     return database.query(
         "SELECT a.id, a.title, a.artist, a.year, a.folder, a.format, a.track_count, a.duration, a.art_hash,"
         " (SELECT group_concat(size) FROM (SELECT size FROM tracks t WHERE t.album_id = a.id ORDER BY size)) AS sizes,"
-        " (SELECT MAX(codec IN ('mp3')) FROM tracks t WHERE t.album_id = a.id) AS lossy,"
+        " (SELECT MAX(codec IN ('mp3', 'aac')) FROM tracks t WHERE t.album_id = a.id) AS lossy,"
         " (SELECT MIN(bits) FROM tracks t WHERE t.album_id = a.id) AS bits,"
         " (SELECT MIN(sample_rate) FROM tracks t WHERE t.album_id = a.id) AS sample_rate"
         " FROM albums a WHERE a.track_count > 0 AND substr(a.key, 1, 4) != 'set' || char(31)"  # a set the owner made is not a copy

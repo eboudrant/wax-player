@@ -1,6 +1,6 @@
 ---
 name: set-up-wax-player
-description: Set up and look after a Wax Player server that is already installed (the self-hosted music server for your own FLAC, MP3, WAV and AIFF files). Use when the user wants to add or change a music folder, make their player show up, choose where backups go, change a setting or an environment variable, move the port, or get ready to listen away from home. To install, upgrade or remove Wax Player, use install-wax-player, or install-on-synology on a Synology.
+description: Set up and look after a Wax Player server that is already installed (the self-hosted music server for your own FLAC, MP3, WAV, AIFF and AAC (.m4a) files). Use when the user wants to add or change a music folder, make their player show up, choose where backups go, change a setting or an environment variable, move the port, or get ready to listen away from home. To install, upgrade or remove Wax Player, use install-wax-player, or install-on-synology on a Synology.
 ---
 
 # Set up a Wax Player that is installed
@@ -74,7 +74,7 @@ group has it. Elsewhere, the owner of the data folder and `PUID` / `PGID` have t
 once more. Show the user what is to be changed and let them do it. Never delete the data folder or make a new one in its place: the likes and the history are in it.
 
 **No albums, or some are missing.** Settings > Folders and scans says how many files were left out, and so does
-`scan.changes.left_out` in `/api/status`. Only FLAC, MP3, WAV and AIFF are read. The log
+`scan.changes.left_out` in `/api/status`. Only FLAC, MP3, WAV, AIFF and AAC (.m4a) are read. The log
 says `cannot read the music folder` in Docker when the user that Wax Player runs as has no permission. From the source it says `music folder not found`, or
 `not available or empty`: a share that is not mounted, for example.
 

@@ -12,16 +12,19 @@ from collections import Counter, defaultdict
 from server import database, libraries
 
 TOP = 12
+LOSSY = ("MP3", "AAC")
 
 
 def _format_of(path: str, codec: str) -> str:
     ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-    return {"flac": "FLAC", "mp3": "MP3", "wav": "WAV", "aif": "AIFF", "aiff": "AIFF"}.get(ext) or (codec or "?").upper()
+    return {"flac": "FLAC", "mp3": "MP3", "wav": "WAV", "aif": "AIFF", "aiff": "AIFF", "aac": "AAC"}.get(codec if ext == "m4a" else ext) or (
+        codec or "?"
+    ).upper()
 
 
 def quality_of(fmt: str, sample_rate: int, bits: int) -> str:
     """Lossy, CD quality (16 bit, 44.1/48 kHz) or hi-res (more bits or a higher rate)."""
-    if fmt == "MP3":
+    if fmt in LOSSY:
         return "Lossy"
     if not sample_rate:
         return "Unknown"
@@ -68,7 +71,7 @@ def library_stats() -> dict:
         f["size"] += t["size"]
         f["duration"] += t["duration"]
         quality[quality_of(fmt, t["sample_rate"], t["bits"])] += 1
-        if fmt != "MP3" and t["sample_rate"]:
+        if fmt not in LOSSY and t["sample_rate"]:
             resolutions[_resolution(t["sample_rate"], t["bits"])] += 1
         album_size[t["album_id"]] += t["size"]
         if t["artist"]:

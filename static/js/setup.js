@@ -49,7 +49,7 @@ function _setupFolderStep() {
   document.getElementById('setup-step').dataset.html = '';  // the device step draws itself again after Back
   document.getElementById('setup-step').innerHTML = `
     <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Where is your music?</h2>
-    <p class="text-sm text-on-surface-v mb-8">Choose the folder that holds your FLAC, MP3, WAV and AIFF files. Wax Player only reads it:
+    <p class="text-sm text-on-surface-v mb-8">Choose the folder that holds your FLAC, MP3, WAV, AIFF and AAC (.m4a) files. Wax Player only reads it:
       nothing is moved, renamed or retagged. You can add more folders later in Settings.</p>
     <div id="setup-folders" class="space-y-2 mb-6">${folders.map(f => `
       <div class="flex items-center gap-3 bg-surface-low rounded-lg px-4 py-3">

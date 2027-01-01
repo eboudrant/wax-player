@@ -1,6 +1,6 @@
 ---
 name: install-wax-player
-description: Install, upgrade or troubleshoot Wax Player, the self-hosted music library that plays FLAC, MP3, WAV and AIFF files on UPnP / DLNA network players (streamers, amplifiers, AV receivers). Use when the user wants to set up Wax Player on a NAS (Synology, QNAP), a Linux box, a Raspberry Pi, a Mac or a Windows PC, run it as a service, upgrade it, or fix "no device found", "the player does not play", or permission problems after an install.
+description: Install, upgrade or troubleshoot Wax Player, the self-hosted music library that plays FLAC, MP3, WAV, AIFF and AAC (.m4a) files on UPnP / DLNA network players (streamers, amplifiers, AV receivers). Use when the user wants to set up Wax Player on a NAS (Synology, QNAP), a Linux box, a Raspberry Pi, a Mac or a Windows PC, run it as a service, upgrade it, or fix "no device found", "the player does not play", or permission problems after an install.
 ---
 
 # Install Wax Player
@@ -32,7 +32,7 @@ Ask, or find out on the machine:
 1. **Which machine will run it.** It must stay on while music plays (the queue lives in Wax Player, not in the
    phone). Good hosts: a NAS, a home server, a Raspberry Pi 4 or 5, a Mac mini. A laptop works for a try.
 2. **Where the music is**: a local folder, or a NAS share (`/volume1/music` on Synology, an SMB mount on a Mac such
-   as `/Volumes/music`). Formats read: FLAC, MP3, WAV, AIFF (with `.cue` sheets).
+   as `/Volumes/music`). Formats read: FLAC, MP3, WAV, AIFF, AAC in `.m4a` (with `.cue` sheets).
 3. **What plays it**: a UPnP / DLNA "MediaRenderer" (most network streamers, AV receivers, some speakers and TVs).
    Brand and model help with troubleshooting. Cambridge Audio StreamMagic devices are found even when they ignore
    discovery. AirPlay-only, Chromecast-only and Bluetooth speakers are **not** supported.

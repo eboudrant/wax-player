@@ -1597,9 +1597,9 @@
         const g = (a.genre || '').split(/[,;/]/)[0].trim();
         add(genres, g ? g[0].toUpperCase() + g.slice(1) : 'Unknown', heard);
         add(decades, a.year ? `${Math.floor(a.year / 10) * 10}s` : 'Unknown', heard);
-        const fmt = { flac: 'FLAC', mp3: 'MP3', wav: 'WAV', aif: 'AIFF', aiff: 'AIFF' }[t.codec] || (t.codec || '?').toUpperCase();
+        const fmt = { flac: 'FLAC', mp3: 'MP3', wav: 'WAV', aif: 'AIFF', aiff: 'AIFF', aac: 'AAC' }[t.codec] || (t.codec || '?').toUpperCase();
         add(formats, fmt, heard);
-        add(quality, fmt === 'MP3' ? 'Lossy' : !t.sample_rate ? 'Unknown' : t.bits > 16 || t.sample_rate > 48000 ? 'Hi-res' : 'CD quality', heard);
+        add(quality, fmt === 'MP3' || fmt === 'AAC' ? 'Lossy' : !t.sample_rate ? 'Unknown' : t.bits > 16 || t.sample_rate > 48000 ? 'Hi-res' : 'CD quality', heard);
         if (a.year) {
           const age = w.getUTCFullYear() - a.year;
           add(ages, AGES[age <= 0 ? 0 : age < 5 ? 1 : age < 20 ? 2 : age < 50 ? 3 : 4], heard);

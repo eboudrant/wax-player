@@ -83,14 +83,14 @@ class NewMusicTest(unittest.TestCase):
         folder = self.music / "Kim" / "Two"
         folder.mkdir(parents=True)
         shutil.copy(self.whole, folder / "1.flac")
-        for name in ("2.m4a", "3.M4A", "4.ogg", "cover.jpg", "rip.log", "list.m3u", "._5.m4a"):
+        for name in ("2.dsf", "3.DSF", "4.ogg", "cover.jpg", "rip.log", "list.m3u", "._5.dsf"):
             (folder / name).write_bytes(b"x")
         (self.music / "@eaDir").mkdir()  # the NAS's own
-        (self.music / "@eaDir" / "6.m4a").write_bytes(b"x")
+        (self.music / "@eaDir" / "6.dsf").write_bytes(b"x")
         changes = scanner.scan()
-        self.assertEqual((changes["files"], changes["left_out"]), (1, {"M4A": 2, "OGG": 1}))
+        self.assertEqual((changes["files"], changes["left_out"]), (1, {"DSF": 2, "OGG": 1}))
         self.assertEqual(scanner.state()["error"], "", "nothing is wrong with them")
-        for f in [*folder.glob("*.[mM]4[aA]"), folder / "4.ogg"]:
+        for f in [*folder.glob("*.[dD][sS][fF]"), folder / "4.ogg"]:
             f.unlink()
         self.assertNotIn("left_out", scanner.scan(), "nothing is said when there are none")
 
