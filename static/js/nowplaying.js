@@ -778,6 +778,7 @@ const NowPlaying = (() => {
 
   let fitFrame = 0;
   let fitKey = '';
+  const VOLUME_ON_TOP = 1100;  // two columns as wide as this have the volume in the top bar: there is room for the device's name in the middle
 
   /** Lay the screen out again at the next frame (a resize, the drawer, another title, the fonts). */
   function _fitSoon() {
@@ -796,19 +797,24 @@ const NowPlaying = (() => {
     if (document.fonts?.status === 'loading') document.fonts.ready.then(_fitSoon);  // the title's font: again once it is in
     // measured free of the last layout: its column height and meters would squeeze the blocks (the drawer just opened)
     full.classList.remove('npf-aligned', 'npf-halves', 'npf-small-meters', 'npf-one-row');
+    body.style.removeProperty('--npf-wave');
     const measure = (wide, across, under = false) => {
       full.classList.toggle('npf-wide', wide);
       full.classList.toggle('npf-across', across);
       full.classList.toggle('npf-under', under);
+      full.classList.toggle('npf-one', !wide && !across && stage === 'cover');
+      const volume = !$('npf-volume').classList.contains('hidden'), seek = $('npf-seek');
       const row = full.querySelector('.npf-transport');
       const meters = getComputedStyle($('npf-meters'));
       return {
         top,
         scrub: $('npf-scrub').offsetHeight,
-        wave: $('npf-seek').offsetHeight,
+        wave: seek.offsetHeight,
+        waveMost: !seek.classList.contains('tall') ? seek.offsetHeight : !wide && W <= 600 ? 68 : 80,
+        bar: !volume || W >= VOLUME_ON_TOP,
         transport: row.offsetHeight,
         buttons: [...row.querySelectorAll('button')].filter(b => b.offsetWidth).reduce((all, b) => all + b.offsetWidth + 8, -8),
-        actions: $('npf-actions').offsetHeight,
+        actions: !under && !full.classList.contains('npf-one') ? $('npf-actions').offsetHeight : volume ? 48 : 0,
         mg: parseFloat(meters.columnGap) || 0,
         none: episodeHas?.small === 'none',
         note: note.classList.contains('hidden') ? 0 : note.offsetHeight + (parseFloat(meters.rowGap) || 0),
@@ -828,7 +834,8 @@ const NowPlaying = (() => {
     full.classList.toggle('npf-aligned', !!r.aligned);
     full.classList.toggle('npf-under', !!r.under);
     full.classList.toggle('npf-one-row', !!r.row);
-    _placeVolume(!!r.row);
+    full.classList.toggle('npf-one', !!r.one);
+    _placeControls(r);
     full.classList.toggle('npf-small-meters', r.meters > 0);
     const set = (name, v) => body.style.setProperty(name, v === undefined ? '' : `${v}px`);
     set('--npf-gap', r.gap);
@@ -838,6 +845,7 @@ const NowPlaying = (() => {
     set('--npf-big', r.big);
     set('--npf-panel-h', r.panelH);
     set('--npf-pad', r.pad);
+    set('--npf-wave', r.wave);
     set('--npf-block', r.block);
     set('--npf-row', r.row ? full.querySelector('.npf-transport').offsetHeight : undefined);
     _cutTitle();
@@ -846,14 +854,22 @@ const NowPlaying = (() => {
     _kick();
   }
 
-  /** In the top bar on a wide screen, else beside the heart. The same one: a finger or the keyboard on it stays there. */
-  function _placeVolume(top) {
-    const volume = $('npf-volume'), to = top ? $('npf-stage-btn').parentElement : $('npf-actions');
-    if (volume.parentElement === to) return;
-    const held = volume.contains(document.activeElement) ? document.activeElement : null;
-    if (top) $('npf-stage-btn').before(volume);
-    else to.append(volume);
+  /** Put where it is not yet. The keyboard stays on it. */
+  function _put(el, parent, before = null) {
+    if (el.parentElement === parent && el.nextElementSibling === before) return;
+    const held = el.contains(document.activeElement) ? document.activeElement : null;
+    parent.insertBefore(el, before);
     if (held?.offsetWidth) held.focus({ preventScroll: true });
+  }
+
+  /** The volume: in the top bar, or a row above the buttons; the heart: in the buttons' row, or beside the artist. With the big meters and on
+   * a phone's side both are in one row under the buttons. */
+  function _placeControls(r) {
+    const full = $('np-full'), actions = $('npf-actions'), transport = full.querySelector('.npf-transport'), above = (r.one || r.under) && !r.row;
+    if (above) _put(actions, transport.parentElement, transport);
+    else _put(actions, transport.parentElement);
+    _put($('npf-heart'), above ? full.querySelector('.npf-info') : actions, above ? null : actions.querySelector('#npf-volume'));
+    _put($('npf-volume'), r.row ? $('npf-stage-btn').parentElement : actions, r.row ? $('npf-stage-btn') : null);
   }
 
   const _isUnder = () => $('np-full').classList.contains('npf-under');
@@ -862,11 +878,12 @@ const NowPlaying = (() => {
    * Beside the cover each title has one, and fades out where it is cut. */
   function _cutTitle() {
     const title = $('npf-title'), under = _isUnder();
-    title.classList.toggle('cut', under && (title.classList.contains('sliding') || title.scrollWidth > title.clientWidth + 1));
-    if (under) { title.classList.add('one-line'); return; }
+    const cut = () => title.classList.toggle('cut', title.classList.contains('sliding') || title.scrollWidth > title.clientWidth + 1);
+    if (under) { title.classList.add('one-line'); cut(); return; }
     if (title.classList.contains('sliding')) return;
     title.classList.remove('one-line');
     if (isEpisode(playerState?.track)) title.classList.toggle('one-line', title.scrollHeight > title.clientHeight + parseFloat(getComputedStyle(title).fontSize) / 2);
+    cut();
   }
 
   let tipWait = 0;
@@ -890,7 +907,7 @@ const NowPlaying = (() => {
 
   /** The text beside the cover (one line each, an empty one none) or the big meters (a title on two lines) changed: lay out again. */
   function _fitIfChanged() {
-    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden') + isEpisode(playerState?.track);
+    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden') + isEpisode(playerState?.track) + $('npf-volume').classList.contains('hidden');
     if (key !== fitKey) { fitKey = key; _fitSoon(); }
   }
 
@@ -903,6 +920,7 @@ const NowPlaying = (() => {
     // the waveform: under the cover, or above the volume when the big meters take the cover's place
     const scrub = $('npf-scrub');
     if (stage === 'meters') {
+      _put($('npf-actions'), $('npf-actions').parentElement);
       if (scrub.nextElementSibling !== $('npf-actions')) $('npf-actions').before(scrub);
     } else if (scrub.previousElementSibling !== $('npf-art')) $('npf-art').after(scrub);
     $('np-full').classList.toggle('stage-meters', stage === 'meters');
@@ -1076,7 +1094,7 @@ const NowPlaying = (() => {
     attachTouchVolume($('npf-volume-range'), $('npf-volume'));  // a finger: a swipe anywhere on the volume row, any direction
   }
 
-  return { show, hide, update, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), showVolume, openDrawer, toggleQueue, init, isStand, isOpen: () => open };
+  return { show, hide, update, fitSoon: _fitSoon, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), showVolume, openDrawer, toggleQueue, init, isStand, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }

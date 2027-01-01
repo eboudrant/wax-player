@@ -1726,9 +1726,7 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .np-full.npf-under .npf-scrub { grid-row: 2; grid-column: 1 / -1; }
 .np-full.npf-under .npf-panel { position: relative; grid-row: 1; grid-column: 2; width: 100%; gap: var(--npf-block); }
 .np-full.npf-under.npf-aligned .npf-panel { height: var(--npf-panel-h); justify-content: space-between; }
-.npf-under .npf-seek.tall { height: 80px; }
-.npf-under .npf-scrub:has(.tall) { --seek-h: 80px; }
-.npf-under .npf-title.cut:not(.sliding) { text-overflow: clip; -webkit-mask-image: linear-gradient(to left, transparent, black 3rem); mask-image: linear-gradient(to left, transparent, black 3rem); }
+:is(.npf-under, .npf-one) .npf-title.cut:not(.sliding) { text-overflow: clip; -webkit-mask-image: linear-gradient(to left, transparent, black 3rem); mask-image: linear-gradient(to left, transparent, black 3rem); }
 .npf-title-tip {
   position: absolute; z-index: 6; width: max-content; padding: 8px 12px; border-radius: var(--wx-radius); background: rgb(var(--wx-surface-top)); color: rgb(var(--wx-on-surface));
   font-size: var(--wx-text-sm); line-height: 1.35; box-shadow: 0 8px 24px rgb(var(--wx-scrim) / 0.5); pointer-events: none; visibility: hidden; opacity: 0; transition: opacity 0.12s;
@@ -1737,12 +1735,19 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 /* wide enough: the heart at the left of the buttons' row, and a short volume in the top bar. As much room at its left: the device stays in the middle */
 .npf-one-row .npf-transport { padding: 0 56px; }
 .np-full.npf-under.npf-one-row .npf-panel .npf-actions { position: absolute; left: -8px; bottom: 0; width: 48px; height: var(--npf-row); }
-.np-full.npf-under .npf-actions { container-type: normal; }  /* Chrome draws nothing in a container of its own here */
 .npf-volume-sign { display: none; }
+/* the volume above the buttons: one sign, the slider, the number; and the heart at the right of the artist and the small line */
+.np-full.npf-under .npf-actions { container-type: normal; }  /* Chrome draws nothing in a container of its own here */
+:is(.npf-one, .npf-under:not(.npf-one-row)) :is(.npf-actions .npf-icon, .npf-volume-db) { display: none; }
+:is(.npf-one, .npf-under:not(.npf-one-row)) .npf-actions .npf-volume { gap: 16px; }
+:is(.npf-one, .npf-under:not(.npf-one-row)) .npf-actions:has(.npf-volume.hidden) { display: none; }
+.npf-info { position: relative; }
+.npf-info .npf-heart { position: absolute; right: -10px; bottom: -4px; width: 48px; height: 48px; align-items: center; }
+.npf-info:has(.npf-heart:not(:empty)) :is(.npf-artist, .npf-album) { padding-right: 48px; }
 .npf-top .npf-volume { flex: none; width: 190px; margin-right: 14px; gap: 12px; }
 .npf-top .npf-volume .npf-icon, .npf-top .npf-volume-db { display: none; }
-.npf-top .npf-volume-sign { display: inline; font-size: var(--wx-text-xl); color: rgb(var(--wx-on-surface-v)); }
-.npf-top .npf-volume-level { min-width: 2rem; }
+:is(.npf-top, .npf-one, .npf-under) .npf-volume-sign { display: inline; font-size: var(--wx-text-xl); color: rgb(var(--wx-on-surface-v)); }
+:is(.npf-top, .npf-one, .npf-under) .npf-volume-level { min-width: 2rem; align-items: flex-end; }
 .npf-top:has(.npf-volume:not(.hidden)) > div:first-child { min-width: 412px; }
 .np-full.npf-wide:not(.stage-meters) .npf-actions { height: 48px; }
 .np-full.npf-wide:not(.stage-meters) .npf-title { margin-top: -0.08em; }  /* the letters' top, not the line's, level with the cover */
@@ -1815,10 +1820,10 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 /* the Now Playing seek bar as a waveform (waveform.js), when the track has one: the line and thumb give way to it */
 .npf-wave { display: none; }
 .npf-scrub { --seek-h: 32px; }
-.npf-scrub:has(.tall) { --seek-h: 56px; }
-.npf-seek.tall { height: 56px; }
+.npf-scrub:has(.tall) { --seek-h: var(--npf-wave, 56px); }  /* --npf-wave: np-layout.js */
+.npf-seek.tall { height: var(--npf-wave, 56px); }
 .npf-seek.wave .seek-tip { bottom: calc(100% + 4px); }
-@container npfull (max-width: 600px) { .npf-seek.tall { height: 44px; } .npf-scrub:has(.tall) { --seek-h: 44px; } }
+@container npfull (max-width: 600px) { .npf-seek.tall { height: var(--npf-wave, 44px); } .npf-scrub:has(.tall) { --seek-h: var(--npf-wave, 44px); } }
 @container npfull (max-height: 520px) { .npf-seek.tall { height: 32px; } .npf-scrub:has(.tall) { --seek-h: 32px; } }
 
 /* ── sets: albums grouped into one (albumsets.js) ───────── */

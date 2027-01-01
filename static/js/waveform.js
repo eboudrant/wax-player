@@ -93,7 +93,10 @@ const Waveform = (() => {
     if (waits) return;
     const tall = !!wave || room;
     for (const e of seeks) {
-      e.classList.toggle('tall', tall);
+      if (e.classList.contains('tall') !== tall) {
+        e.classList.toggle('tall', tall);
+        if (e.id === TARGETS.full.seek && typeof NowPlaying !== 'undefined') NowPlaying.fitSoon();  // as high as there is room
+      }
       e.classList.toggle('wave', !!wave);
     }
     document.body.classList.toggle('np-tall-seek', tall);  // the bar is taller: dialogs keep clear of it

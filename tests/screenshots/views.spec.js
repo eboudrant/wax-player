@@ -4067,7 +4067,8 @@ test.describe('Now Playing screen', () => {
 
   test('Up next is in the top bar: opens the drawer on its tab, and closes it', async ({ page }) => {
     await openScreen(page);
-    await expect(page.locator('#npf-actions button')).toHaveCount(3);  // the heart, quieter, louder
+    await expect(page.locator('#np-full :is(.npf-info, .npf-actions) button[data-like]')).toHaveCount(1);  // the heart
+    await expect(page.locator('#npf-volume button')).toHaveCount(2);  // quieter, louder: seen with the big meters
     await page.evaluate(() => setDrawerTab('history'));
     await page.locator('#npf-queue').click();
     await expect(page.locator('#drawer-tab-queue')).toHaveClass(/active/);
@@ -4189,6 +4190,8 @@ test.describe('Now Playing screen', () => {
     });
     await page.goto('/?now');
     await expect(page.locator('#npf-volume-value')).toHaveText('32');
+    await expect(page.getByRole('button', { name: 'Louder' })).toBeHidden();  // under the cover: one sign, the slider, the number
+    await page.locator('#npf-stage-btn').tap();
     await page.getByRole('button', { name: 'Louder' }).tap();
     await expect.poll(() => sent).toEqual([34]);  // once, not twice
     await page.getByRole('button', { name: 'Quieter' }).tap();
@@ -4257,7 +4260,7 @@ test.describe('Now Playing screen', () => {
       await swipe(0, 600, null, 0.5, 6, 60);
       expect(await value(), 'down: quieter').toBeLessThan(before);
       before = await value();
-      await swipe(60, 600, null, 0.5, 6, 0, page.locator(sel === '#np-volume' ? '#np-volume-wrap i' : '#npf-volume .bi-volume-down-fill'));
+      await swipe(60, 600, null, 0.5, 6, 0, page.locator(sel === '#np-volume' ? '#np-volume-wrap i' : '#npf-volume .npf-volume-sign'));
       expect(await value(), 'from the speaker icon beside the slider too').toBeGreaterThan(before);
       before = await value();
       await swipe(-60, 600);
@@ -4442,7 +4445,7 @@ test.describe('Now Playing screen', () => {
     if (!near(b.device.x + b.device.w / 2, W / 2)) issues.push(`the device not in the middle of the top bar: ${b.device.x + b.device.w / 2} for ${W / 2}`);
     if (m.wide && b.art) {
       if (!(b.title.y - b.art.y >= -7 && b.title.y - b.art.y <= 1)) issues.push('the title not level with the cover');
-      const last = m.row ? b.transport : b.actions;
+      const last = b.transport;
       if (!near(last.b, b.art.b)) issues.push('the buttons not level with the cover\'s foot');
       if (!near(b.scrub.x, b.art.x) || !near(b.scrub.r, b.panel.r) || !near(b.scrub.y - b.art.b, g)) issues.push('the waveform not under both columns');
       if (m.row && !near(b.actions.y + b.actions.h / 2, b.transport.y + b.transport.h / 2)) issues.push('the heart not level with the buttons');
@@ -4511,6 +4514,24 @@ test.describe('Now Playing screen', () => {
     await expect(tip).toBeHidden();
     await page.waitForTimeout(2000);
     await expect(title).not.toHaveClass(/sliding/);  // once for each track
+  });
+
+  test('one column: the heart beside the artist, the volume above the buttons, a higher waveform', async ({ page }) => {
+    test.skip(isDesktop(page), 'a phone');
+    const base = FAKE.player();
+    await openScreen(page, { player: { track: { ...base.track, title: 'Endless, Nameless (Hidden Track) and the Long Winter Morning Sessions' } } });
+    const at = async sel => { const b = await page.locator(sel).boundingBox(); return { ...b, foot: b.y + b.height, right: b.x + b.width }; };
+    const [heart, title, album, volume, play, cover] = [await at('#npf-heart'), await at('#npf-title'), await at('#npf-album'), await at('#npf-volume'), await at('#npf-play'), await at('#npf-art')];
+    expect(heart.y).toBeGreaterThanOrEqual(title.foot - 6);
+    expect(heart.width).toBe(48);
+    expect(album.right).toBeLessThanOrEqual(heart.x + 1);
+    expect(volume.y).toBeGreaterThanOrEqual(album.foot);
+    expect(volume.foot).toBeLessThan(play.y);
+    expect(844 - volume.foot, 'far from the edge, whose drags are the system\'s').toBeGreaterThan(90);
+    expect((await at('#npf-seek')).height).toBe(68);
+    expect(cover.width).toBeGreaterThan(315);
+    await expect(page.locator('#npf-title')).toHaveClass(/cut/);
+    for (const sel of ['#npf-volume .npf-volume-db', '#npf-volume .bi-volume-up-fill']) await expect(page.locator(sel)).toBeHidden();
   });
 
   test('a title that fits has no tooltip and does not fade', async ({ page }) => {
