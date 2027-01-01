@@ -64,7 +64,7 @@ there is none, or the part was dropped again. The same with `"meters"` and `/api
 be, as long as it plays: a place for them can be kept free. Both false, or missing: there will be none, for whatever reason. None for an episode of more than six hours. From
 outside `"meters_coming"` is always false. The server keeps the place, not in private listening. Where Play begins and when one counts as played, for a client that plays by itself:
 `cases/podcasts.json`. 404: not one of this profile's.
-How it is drawn while it grows, smooth and without a stop: `cases/wave-front.json`.
+How it is drawn while it grows, smoothly: `cases/wave-front.json`. Fifteen pictures a second are enough while it waits for pieces, which takes minutes, and thirty for the end.
 
 **An episode can stand in a playlist and in the queue** (`"episodes_in_lists"` in `can`; without it send no episode's number there): its number may be among `track_ids`
 wherever tracks are put in. One that this profile does not follow, or that is gone, is left out and counted in `missing`; nothing left: 404. Its line in a playlist has

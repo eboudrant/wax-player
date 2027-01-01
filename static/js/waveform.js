@@ -180,11 +180,12 @@ const Waveform = (() => {
     for (const t of Object.values(TARGETS)) _draw(t);
   }
 
-  /** Drawn again in a moment: thirty times a second are enough for what moves so slowly. */
+  /** Drawn again in a moment: fifteen times a second are enough for a front that moves so slowly, for minutes; thirty for what is over soon. */
   function _again(t, now) {
     if (t.next) return;
+    const pause = t.cache.rises || front.ends ? 30 : 62;
     const look = at => {
-      if (at - now < 30) t.next = requestAnimationFrame(look);
+      if (at - now < pause) t.next = requestAnimationFrame(look);
       else { t.next = 0; _draw(t); }
     };
     t.next = requestAnimationFrame(look);

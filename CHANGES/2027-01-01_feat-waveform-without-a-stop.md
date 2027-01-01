@@ -9,7 +9,7 @@ Prompts summary: "waveform load progressively! I wonder if we can animate slower
 - It begins some seconds later. Once all of it is here, the rest follows in about three seconds. A short episode is still seen to grow.
 - What was there when the page was opened stands at once. Nothing moves under a finger, or where less motion is wished for.
 - The sums are a rule for every client: `shared/cases/wave-front.json`.
-- Drawn thirty times a second while it grows, and not at all afterwards. Nothing more is asked of the server.
+- Drawn fifteen times a second while it grows, thirty at its end, and not at all afterwards. Nothing more is asked of the server.
 
 ## Changes
 - New `static/js/wave-front.js`, used by `waveform.js`.
