@@ -388,7 +388,7 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
         _look_again(unread, lost & soon, {f for f in folders or () if _root_of(f, libs) in missing})
         changed = [p for p in changed if p not in lost]
         _leave_out(unplayed, found, {p for p in changed if p in left and p not in unplayed})
-        removed += [p for p in unplayed if p in known]  # it was played before, and holds another sound now
+        removed += [p for p in (*unplayed, *same) if p in known]  # it was played before, and holds another sound now (`same`: a scan was cut short)
         # what moved there is told when all of it is read; what seems damaged has two more tries for it, about an hour
         waiting |= {Path(p).parent.as_posix() for p in soon | {p for p, (n, _) in _tries.items() if n < 2}}
         if replaced:
