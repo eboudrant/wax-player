@@ -61,6 +61,7 @@ class AsFfprobe(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    @mock.patch.object(media, "AAC", frozenset({"aac", "alac"}))  # what ffprobe says of each, also of one that is left out
     def test_the_same_words_the_same_picture(self):
         for name in KINDS:
             with self.subTest(name):
