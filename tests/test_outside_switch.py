@@ -2,6 +2,8 @@
 
 import json
 import os
+import socket
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -57,6 +59,56 @@ class SwitchTest(test_door.Doors):
         self.saved()
         self.assertEqual(self.turn(True)[0], 200)
         self.assertTrue(door.is_open())
+
+    def test_a_port_that_stopped_by_itself_is_opened_anew(self):
+        self.opened()
+        first, failed = door._server, []
+
+        def fails():
+            if not failed:
+                failed.append(door.is_open())
+                raise OSError("odd")
+
+        with mock.patch.object(first, "service_actions", fails), mock.patch.object(first, "handle_error"), mock.patch.object(threading, "excepthook"):
+            until = time.monotonic() + 5
+            while (door._server is first or not door.is_open()) and time.monotonic() < until:
+                time.sleep(0.01)
+        self.assertEqual((failed, first.serves, door.is_open()), ([True], False, True))
+        self.assertIsNot(door._server, first)
+        with socket.create_connection(("127.0.0.1", door._server.server_address[1]), timeout=5) as c:
+            c.sendall(b"GET /auth/ HTTP/1.0\r\n\r\n")
+            self.assertIn(b"HTTP/1", c.recv(100), "it answers")
+
+    def test_one_that_stopped_is_not_open_and_stays_closed_after_the_switch(self):
+        self.opened()
+        with mock.patch.object(door, "_open") as again:
+            door._server.shutdown()
+            self.assertFalse(door.is_open())
+            door.stop()
+            time.sleep(0.1)
+        again.assert_not_called()
+        self.assertIsNone(door._server)
+
+    def test_no_thread_to_be_had(self):
+        self.pin()
+        real = threading.Thread.start
+        for name in ("door", "door-look"):
+            with self.subTest(name):
+
+                def start(thread, name=name):
+                    if thread.name == name:
+                        raise RuntimeError("can't start new thread")
+                    real(thread)
+
+                with mock.patch.object(threading.Thread, "start", start):
+                    self.opened_as(False)
+                door.stop()  # comes back
+                self.assertEqual(self.turn(False)[0], 200)
+
+    def opened_as(self, there):
+        self.saved()
+        self.assertEqual(self.turn(True)[0], 200)
+        self.assertEqual((door.is_open(), door._server is not None), (there, there))
 
     def test_a_fresh_server_is_closed_whatever_the_file_of_the_project_says(self):
         for asked, never in ((False, False), (True, False), (False, True)):

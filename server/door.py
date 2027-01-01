@@ -296,7 +296,14 @@ class DoorServer(Server):
         self._open: dict = {}  # connection -> until when a stranger's may stay; None: somebody's
         self.most = room()
         self.each = min(MOST_EACH, self.most // 2)  # nobody fills it for all the others
+        self.serves = True  # until its thread ends, for whatever reason
         super().__init__(*args, **kw)
+
+    def serve_forever(self, poll_interval=0.5):
+        try:
+            super().serve_forever(poll_interval)
+        finally:
+            self.serves = False
 
     def process_request(self, request, client_address):
         with self._lock:
@@ -1090,7 +1097,8 @@ class DoorHandler(Handler):
 
 
 def is_open() -> bool:
-    return _server is not None
+    server = _server
+    return server is not None and server.serves
 
 
 def start() -> None:
@@ -1125,10 +1133,18 @@ def follow() -> None:
 
 
 def _look(server) -> None:
-    """While it is open: the PIN's file may be deleted by hand. Nobody is signed in from that moment (signin.is_on); this closes the port."""
+    """While it is open: the PIN's file may be deleted by hand. Nobody is signed in from that moment (signin.is_on); this closes the port. And a port
+    whose thread ended by itself is opened anew: else outside stays away until the server starts again."""
     while _server is server:
         if signin.is_over():
             follow()
+        elif not server.serves:
+            with _following:
+                if _server is server:  # not closed meanwhile, by the switch or with the server
+                    print("  outside: the port had stopped by itself")
+                    _close()
+                    if signin.is_on():
+                        _open()
         time.sleep(LOOK)
 
 
@@ -1142,8 +1158,18 @@ def _open() -> None:
     except OSError as e:
         print(f"  the port for outside, {config.OUTSIDE_PORT}, cannot be opened: {e.strerror}")
         return
-    threading.Thread(target=_server.serve_forever, name="door", daemon=True).start()
-    threading.Thread(target=_look, args=(_server,), name="door-look", daemon=True).start()
+    try:
+        threading.Thread(target=_server.serve_forever, name="door", daemon=True).start()
+    except RuntimeError as e:  # no thread to be had: nothing answers there, and nothing would end a wait for it (shutdown)
+        server, _server = _server, None
+        server.server_close()
+        print(f"  the port for outside cannot be opened: {e}")
+        return
+    try:
+        threading.Thread(target=_look, args=(_server,), name="door-look", daemon=True).start()
+    except RuntimeError as e:  # nobody would see that the PIN is gone: then it is not open either
+        _close()
+        print(f"  the port for outside cannot be opened: {e}")
 
 
 def _close() -> None:
