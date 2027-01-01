@@ -756,13 +756,14 @@ body.has-now-playing .app-modal-scrollable .app-modal-content { max-height: calc
 }
 .np-seek.tall { height: 44px; }
 .np-seek.tall::before { inset: 0; }
-.np-seek.tall .np-seek-line { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; }
+.np-seek.tall .np-seek-line { position: absolute; left: 0; right: 0; height: 4px; margin-top: -2px; }
+.tall :is(.np-seek-line, .np-thumb, .npf-seek-line, .npf-thumb) { top: 68%; }  /* at the foot of the bars that can come (waveform.js SPLIT): nothing steps then */
 .np-seek.wave .np-seek-line, .np-seek.wave .np-thumb, .npf-seek.wave .npf-seek-line, .npf-seek.wave .npf-thumb { visibility: hidden; opacity: 0; }
 .np-seek.tall .np-wave, .npf-seek.tall .npf-wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .np-seek.wave .np-wave, .npf-seek.wave .npf-wave { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {  /* it comes over the line */
-  .plays-episode .wave .np-wave, .plays-episode .wave .npf-wave { transition: opacity 0.3s; }
-  .plays-episode .wave .np-seek-line, .plays-episode .wave .np-thumb, .plays-episode .wave .npf-seek-line, .plays-episode .wave .npf-thumb { transition: opacity 0.3s, visibility 0.3s; }
+  .plays-episode .tall .np-wave, .plays-episode .tall .npf-wave { transition: opacity 0.2s; }  /* it comes, and goes again when its fetch breaks off */
+  .plays-episode .tall:is(.wave, :not(.dragging, :hover)) :is(.np-seek-line, .np-thumb, .npf-seek-line, .npf-thumb) { transition: opacity 0.2s, visibility 0.2s; }
 }
 .np-seek.tall .np-wave-time {
   display: block;
@@ -1119,7 +1120,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .npf-marks { display: none; position: absolute; top: 0; left: 0; right: 0; height: var(--seek-h); pointer-events: none; }  /* the timeline under it has the finger (bookmarks.js) */
 .plays-episode .npf-marks { display: block; }
 .npf-dot { position: absolute; top: var(--mark-at, 50%); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgb(var(--mark)); }
-.npf-scrub:has(.wave) .npf-marks, .mark-piece { --mark-at: 68%; }  /* where the bars stand (waveform.js SPLIT) */
+.npf-scrub:has(.tall) .npf-marks, .mark-piece { --mark-at: 68%; }  /* where the bars stand (waveform.js SPLIT) */
 .npf-dot, .mark-choice::before { box-shadow: 0 0 0 var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7), 0 0 0 calc(2px + var(--wx-mark-edge)) rgb(var(--dot-ground, var(--wx-bg))); }
 .npf-dot.held { width: 12px; height: 12px; margin: -6px 0 0 -6px; z-index: 1; }
 .npf-dot:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; }

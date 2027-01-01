@@ -45,7 +45,7 @@ import sqlite3
 import time
 from functools import partial
 
-from server import albumsets, database, episodewave, history, podcastmarks, podcasts, profiles, spelling, userdata
+from server import albumsets, database, episodeahead, episodewave, history, podcastmarks, podcasts, profiles, spelling, userdata
 
 OUTBOX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS u.outbox_seen (
@@ -108,22 +108,25 @@ def take(body: dict, only: str = "") -> dict:
     return {"now": now, "again": again, "lines": answers}
 
 
-# The episodes that clients play by themselves: (who, the episode) -> (where this stretch of playing began, when and where it was last). The
-# server sees only the places it is told, now and then, while one plays.
-_plays: dict[tuple[str, int], tuple[float, float, float]] = {}
+# The episodes that clients play by themselves: (who, the episode) -> where and when this stretch of playing began, and where and when it was last.
+# The server sees only the places it is told, now and then, while one plays.
+_plays: dict[tuple[str, int], tuple[float, float, float, float]] = {}
 
 
 def _outlines(places: list[tuple[str, int, float, float]], now: float) -> None:
     """An episode that a client at home has played for as long as one that the server plays gets its waveform and levels too
     (server/episodewave.py), under the same rules. A place alone says nothing: it may have been set by hand, or told days later."""
     for who, number, at, position in places:
-        began, last, was = _plays.pop((who, number), (position, at, position))
+        begun, since, was, last = _plays.pop((who, number), (position, at, position, at))
         if not (0 <= at - last <= STRETCH and 0 <= position - was <= (at - last) * FASTEST + 5):
-            began = position  # paused for long, or moved
-        _plays[who, number] = began, at, position
+            begun, since, was = position, at, position  # paused for long, or moved
+        _plays[who, number] = begun, since, position, at
         for old in list(_plays)[:-20]:
             _plays.pop(old, None)
-        if position - began >= episodewave.WAITS and now - at <= STRETCH and not profiles.setting("incognito", who):
+        if position == was or now - at > STRETCH:
+            continue
+        episodeahead.client_plays()
+        if min(position - begun, at - since) >= episodewave.WAITS and not profiles.setting("incognito", who):
             with contextlib.suppress(sqlite3.Error):  # the lines are taken
                 episodewave.want(number, who)
 
