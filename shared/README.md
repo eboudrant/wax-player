@@ -41,7 +41,10 @@ queue of their own there. A client goes by the `zone` of the answers, as before:
 **The library changed** (`"library_news"` in `can`): `library_turn` in `/api/player` and `/api/events` is another number when the albums, their covers or their tags changed, when music began or ended to arrive, and
 after a start of the server: read the library again then, and never ask on a timer. `scan` is `{"phase", "done", "total"}` while a scan goes on, else null. While much happens both change every
 five seconds at most, and the last change is never left out. `choices_turn` is another number when something changed that `/api/status` says of this profile or of the server: its theme, its meters'
-look, its cover colours, the profiles, that there is a PIN, or that podcasts are on: ask `/api/status` once then. They come with or without a device. Not in the answers to a command: there a missing one means nothing.
+look, its cover colours, the profiles, that there is a PIN, or that podcasts are on: ask `/api/status` once then.
+`labels_turn` (a server of before has none) is another number when record labels were found, or the search for them began: once a minute at most while it goes on, and always at its end.
+Ask `/api/status` for `labels`, and `/api/labels` if it is shown, then; the albums need not be read again.
+A client that shows no labels leaves this number alone. They come with or without a device. Not in the answers to a command: there a missing one means nothing.
 
 **A jump** (`"jump"` in `can`): `POST /api/player/jump` `{"seconds": 30}` or `-30`, 600 at most each way, counted by the server from where the device is at that moment, not from what
 a client last saw. Several quick presses add up. Where one leads, for a client that shows it at once or plays by itself: `cases/jump.json`. 409: nothing plays.

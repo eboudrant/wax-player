@@ -176,7 +176,11 @@ class LabelsTest(unittest.TestCase):
         self.album("Not found", 0, status="not_found")
         for n in (7, 8):
             self.album(f"Album {n}", n)
+        was = labels.progress()[0]
         labels.run_pass()
+        self.assertEqual(labels.progress(), (was + 4, False), "its beginning, two albums, its end")
+        labels.run_pass()
+        self.assertEqual(labels.progress()[0], was + 4, "nothing was asked")
         self.assertEqual(seen, [{"running": True, "done": 1, "total": 3}, {"running": True, "done": 2, "total": 3}])
         self.assertEqual(labels.state(), {"running": False, "done": 3, "total": 3})
         with mock.patch.object(labels, "_store", side_effect=OSError("disk full")):

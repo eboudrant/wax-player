@@ -234,11 +234,23 @@ def albums_to_ask() -> list[dict]:
 
 
 _state = {"running": False, "done": 0, "total": 0}
+_changes = 0  # of this start: each album that got its answer, and each beginning and end of a pass
 
 
 def state() -> dict:
     """How far the asking is: of all the albums, those there is nothing more to ask about. Two numbers, no album's name."""
     return dict(_state)
+
+
+def progress() -> tuple[int, bool]:
+    """(how often the answers here or `state` changed, whether a pass goes on), from memory, for `news`."""
+    return _changes, _state["running"]
+
+
+def _changed(**now) -> None:
+    global _changes
+    _state.update(now)
+    _changes += 1  # after it: who looks in between learns it at the next look
 
 
 def run_pass() -> tuple[int, int, bool]:
@@ -249,11 +261,11 @@ def run_pass() -> tuple[int, int, bool]:
     if not todo:
         return 0, 0, True
     total = database.query("SELECT (SELECT COUNT(*) FROM albums) + (SELECT COUNT(*) FROM set_discs) AS n")[0]["n"]
-    _state.update(running=True, done=total - len(todo), total=total)
+    _changed(running=True, done=total - len(todo), total=total)
     try:
         return _ask_for(todo, answers)
     finally:
-        _state["running"] = False
+        _changed(running=False)
 
 
 def _ask_for(todo: list[dict], answers: dict[str, tuple | None]) -> tuple[int, int, bool]:
@@ -280,7 +292,7 @@ def _ask_for(todo: list[dict], answers: dict[str, tuple | None]) -> tuple[int, i
         if answers[mbid] is not None:
             _store(album["key"], mbid, *answers[mbid])  # a full disk ends the pass: no request after request that cannot be kept
             done, found = done + 1, found + bool(answers[mbid][0])
-            _state["done"] += 1
+            _changed(done=_state["done"] + 1)
     return done, found, None not in answers.values()
 
 
