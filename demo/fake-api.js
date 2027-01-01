@@ -1057,7 +1057,7 @@
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: isEpisode(t.id) ? !!likedOf()[t.id] : mine().likedTracks.includes(t.id),
-          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, published: t.published, waveform: true, meters: true, meters_coming: false, marks_turn: marksTurn(t.id), ...soundOf(t) } : {}) },
+          ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, published: t.published, waveform: true, waveform_part: 0, meters: true, meters_coming: false, marks_turn: marksTurn(t.id), ...soundOf(t) } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
         queue_length: s.queue.length,
