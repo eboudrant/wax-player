@@ -86,6 +86,7 @@ class BrowserDevice(Device):
         self.seek_seq, self.seek_to = 0, 0.0
         self.volume: int | None = None  # the page's own level until a command sets one
         self.error = ""
+        self.last: dict = {}  # what its page said last, as it was (server/debugmcp.py)
         self._warned = False
 
     def to_json(self) -> dict:
@@ -180,6 +181,7 @@ class BrowserDevice(Device):
             if self.tab != tab:
                 return {"active": False}
             away = now - self.heard if self.heard else 0.0
+            self.last = {k: v for k in ("state", "volume", "cmd", "load", "position", "error") if isinstance(v := report.get(k), (str, int, float))}
             self.seen = now
             self._warned = False
             paused = not claim and away >= STALE and self.want == "PLAYING" and not self._plays_on(report, away)

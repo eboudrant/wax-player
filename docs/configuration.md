@@ -24,6 +24,7 @@ that file, as the file is in that folder.
 | `METERS_CACHE_MB` | `100` | Room for the VU meters' levels in `data/meters` |
 | `DLNA_TIME_SEEK` | `1` | Offer seeking by time (DLNA `OP=11`); `0` offers byte seeking only |
 | `DEBUG_MEDIA` | | `1` logs every request a player makes for music: to see how it seeks |
+| `DEBUG_MCP` | | `1` lets an AI agent with a key look inside the server, at home only, to [find a fault](debug-mcp.md). It can change nothing |
 | `UPDATE_CHECK` | `1` | `0`: never ask GitHub for new versions |
 | `RENDERER_FILTER` | | List only the players whose maker, model or name contains this; empty lists every one |
 | `RENDERER_HOSTS` | | Addresses of Cambridge StreamMagic players to ask directly, comma separated. Other players have to answer discovery |

@@ -7816,6 +7816,10 @@ test.describe('new versions (updates.js)', () => {
     await bare(page);
     await page.waitForLoadState('networkidle');
     await expect(box).toHaveScreenshot('settings-updates-log.png');
+    await expect(page.locator('#debug-is-on')).toHaveCount(0);  // no word of it while it is off
+    await page.route('**/api/log', async r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [], debug: 'debug-mcp.key' } }));
+    await page.reload();
+    await expect(page.locator('#debug-is-on')).toContainText('the key in debug-mcp.key');
     await page.route('**/api/log', r => r.fulfill({ status: 403, json: { error: 'only an admin', admin: true } }));
     await page.reload();
     await expect(page.locator('#updates-version')).toBeVisible();

@@ -101,6 +101,8 @@ WAVEFORM = os.environ.get("WAVEFORM", "1").lower() not in ("0", "false", "no", "
 DLNA_TIME_SEEK = os.environ.get("DLNA_TIME_SEEK", "1").lower() not in ("0", "false", "no", "off")
 # Log every media request a renderer makes (Range, TimeSeekRange, user agent): to see how a device seeks.
 DEBUG_MEDIA = os.environ.get("DEBUG_MEDIA", "").lower() in ("1", "true", "yes", "on")
+# An AI agent with the key may look inside, to find a fault: server/debugmcp.py
+DEBUG_MCP = os.environ.get("DEBUG_MCP", "").strip().lower() in ("1", "true", "yes", "on")
 
 AUDIO_EXTENSIONS = {".flac", ".mp3", ".wav", ".aif", ".aiff", ".m4a"}  # an .m4a only with a sound that is played: media.kinds
 # music that is not read: a scan counts these, so that the page can say why an album is not there (server/scanner.py)

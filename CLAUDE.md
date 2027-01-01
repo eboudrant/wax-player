@@ -161,6 +161,8 @@ runs by itself becomes a part; every module must load without `ssl`, `resource` 
 no permission; a new name in the data folder goes in `OTHERS`), `tests/test_datafolder.py`,
 `server/serverlog.py` (what the server prints, kept for 7 days in `data/log/`, no request's line; Settings > Updates > Server log: `/api/log`, `/api/log/file`, an admin at home, the web page only; so a new
 `print` holds no title that was played, no search, no secret), `tests/test_serverlog.py`,
+`server/debugmcp.py` (`DEBUG_MCP=1` in the container: an AI agent with the key in `data/debug-mcp.key` looks inside, `POST /mcp` at home's port; off it is a 404 like any other; it only reads, no tool takes a path or a pattern,
+and nothing of it says a secret, a person or what was heard; `docs/debug-mcp.md`), `tests/test_debugmcp.py`,
 `server/outward.py` (the one way out to an address that a person typed or a feed named, for podcasts: https to a public address only, each redirect looked at anew, limits; nothing
 else may fetch one, and no check can be turned off; `tests/test_outward.py`),
 `server/fetching.py` (the one way to ask the services the server knows by name, MusicBrainz, the cover shops, Discogs, Google, GitHub: https at each step, `hosts`, `follow=False` with a token along, an end to
