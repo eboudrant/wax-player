@@ -4557,6 +4557,7 @@ test.describe('Now Playing screen', () => {
     await expect(page.locator('#npf-heart button')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(inTop).toBeVisible();
+    await expect(page.locator('#npf-volume-range')).toBeFocused();
     await page.locator('#npf-stage-btn').click();
     await expect(below).toBeVisible();
   });

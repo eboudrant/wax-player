@@ -866,10 +866,12 @@ const NowPlaying = (() => {
    * a phone's side both are in one row under the buttons. */
   function _placeControls(r) {
     const full = $('np-full'), actions = $('npf-actions'), transport = full.querySelector('.npf-transport'), above = (r.one || r.under) && !r.row;
+    const held = document.activeElement;  // may have no width between two of these moves
     if (above) _put(actions, transport.parentElement, transport);
     else _put(actions, transport.parentElement);
     _put($('npf-heart'), above ? full.querySelector('.npf-info') : actions, above ? null : actions.querySelector('#npf-volume'));
     _put($('npf-volume'), r.row ? $('npf-stage-btn').parentElement : actions, r.row ? $('npf-stage-btn') : null);
+    if (held !== document.activeElement && full.contains(held) && held.offsetWidth) held.focus({ preventScroll: true });
   }
 
   const _isUnder = () => $('np-full').classList.contains('npf-under');
