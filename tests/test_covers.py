@@ -74,6 +74,8 @@ class UrlTest(unittest.TestCase):
             ("Live at the Mill (1999)", "Live at the Mill (2005)", False),
             ("Songs for the Night Bus (25th Anniversary Edition)", "Songs for the Night Bus", True),
             ("Songs for the Night Bus [2CD Deluxe]", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus Disc 1", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus - CD 1", "Songs for the Night Bus", True),
             ("Symphonies Nos. 40-41", "Symphonies Nos. 40 & 41", True),
             ("Live at the Mill 1999-07-12", "Live at the Mill 1999.07.12", True),
             ("Hits of the 80s", "Hits of the 1980s", True),

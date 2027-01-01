@@ -132,7 +132,7 @@ def _in_digits(title: str) -> str:
     and without the words about the edition."""
     t = unicodedata.normalize("NFKC", clean_title(title)).casefold()
     t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
-    t = re.sub(r"[(\[]\s*(?:disc|disk|cd)\s*\d+\s*[)\]]|(?:\s-|,)\s*(?:disc|disk|cd)\s*\d+\s*$", " ", t)
+    t = re.sub(r"[(\[]\s*(?:disc|disk|cd)\s*\d+\s*[)\]]|(?:\s-|,)\s*cd\s*\d+\s*$|[\s,-]+(?:disc|disk)\s*\d+\s*$", " ", t)
     t = re.sub(r"\b(vol\.?|volume|part|pt\.?|book|no\.?)\s*([ivx]+)\b", lambda m: f"{m[1]} {_roman(m[2])}", t)
     return re.sub(r"\b[ivx]{2,}\b", lambda m: _roman(m[0]), t)
 
