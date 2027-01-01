@@ -8,6 +8,7 @@
   --wx-chart-skipped: var(--wx-blue-500);
   --wx-chart-stopped: var(--wx-pink-500);
   --wx-chart-hover: var(--wx-sand-50);        /* a timeline column under the pointer */
+  --wx-toast-action: var(--wx-primary);       /* the one word that can be pressed in a short message */
   --wx-scrim-deep: var(--wx-ink-990);         /* the remove-music dialog's backdrop */
   --wx-nav-shadow: var(--wx-ink-980);         /* the bottom nav's shadow, upwards */
   --wx-wave-played: var(--wx-primary);        /* waveform.js: the played part */
@@ -123,6 +124,8 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-part-image: repeating-linear-gradient(90deg, rgb(var(--wx-white) / 0.18) 0 1px, rgb(var(--wx-engraved-700) / 0.05) 1px 3px), linear-gradient(180deg, rgb(var(--wx-alu-50)), rgb(var(--wx-alu-300)));
   --wx-head-edge: 1px solid rgb(var(--wx-alu-600));
 }
+[data-theme="black-hifi"] { --wx-toast-action: var(--wx-lamp-400); }  /* lit, as on the player bar */
+[data-theme="silver-hifi"] { --wx-toast-action: var(--wx-on-surface); }  /* its red is too pale where something dark shines through */
 [data-theme="black-hifi"] [data-wx-part="chrome"] {
   --wx-part-image: repeating-linear-gradient(90deg, rgb(var(--wx-white) / 0.045) 0 1px, rgb(var(--wx-black) / 0.12) 1px 3px), linear-gradient(180deg, rgb(var(--wx-blackhifi-800)), rgb(var(--wx-blackhifi-950)));
   --wx-head-edge: 1px solid rgb(var(--wx-black));
@@ -488,7 +491,7 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
 #toast-container { position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%); z-index: 9999; width: min(480px, calc(100vw - 24px)); padding: 48px 0 12px; overflow-y: clip; pointer-events: none; }
 .toast-list { display: flex; justify-content: center; align-items: flex-end; }  /* at the bottom also while it leaves */
 .app-toast {
-  position: relative; overflow: hidden; min-width: 48px; max-width: 100%; border-radius: min(var(--wx-radius-full), 24px);
+  position: relative; overflow: hidden; min-width: 60px; max-width: 100%; border-radius: min(var(--wx-radius-full), 30px);
   background: rgb(var(--wx-surface-top) / 0.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   color: rgb(var(--wx-on-surface)); box-shadow: var(--wx-elevation-3);
   pointer-events: auto; touch-action: none;  /* a drag is the message's: it is swiped away */
@@ -496,22 +499,23 @@ body[data-page="album"] :is(#renderer-btn, #profile-btn) { display: none; }
 }
 .app-toast.dragging { transition: none; cursor: grabbing; }
 .app-toast.closing { position: absolute; pointer-events: none; }  /* the next one has its place already */
-.toast-in { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 18px 6px 12px; }
-.toast-in.covered { padding-left: 7px; }
-.toast-in:has(.toast-do) { padding-right: 7px; }
+.toast-in { display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 0 24px 0 20px; }
+.toast-in:has(.toast-do) { padding-right: 0; }  /* the button reaches the edge */
 .toast-was { position: absolute; inset: 0 auto auto 0; pointer-events: none; }
 .toast-sign { width: 24px; height: 24px; flex: none; border-radius: 50%; background: rgb(var(--wx-on-surface)); color: rgb(var(--wx-surface)); }
 .toast-sign.error { background: rgb(var(--wx-danger)); }
 .toast-sign svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .toast-sign.done path { stroke-dasharray: 1; }
-.toast-cover { width: 34px; height: 34px; flex: none; border-radius: var(--wx-radius-md); object-fit: cover; pointer-events: none; }
-.toast-words { flex: 0 1 auto; min-width: 0; }
+.toast-cover { width: 32px; height: 32px; flex: none; border-radius: min(var(--wx-radius-md), 5px); object-fit: cover; pointer-events: none; }
+.toast-words { flex: 0 1 auto; min-width: 0; padding: 14px 0; }
 .toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: calc(0.9375rem * var(--wx-scale)); font-weight: 500; line-height: 1.3; }
 .toast-text:has(+ .toast-small) { -webkit-line-clamp: 1; }
 .toast-small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; font-size: var(--wx-text-xs); line-height: 1.35; color: rgb(var(--wx-on-surface-v)); }
 .app-toast.whole .toast-text, .app-toast.whole .toast-small { -webkit-line-clamp: none; }
-.toast-do { flex: none; min-height: 34px; padding: 0 14px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-on-surface) / 0.14); font-size: var(--wx-text-sm); font-weight: 600; }
-.toast-do:hover { background: rgb(var(--wx-on-surface) / 0.22); }
+.toast-do { flex: none; max-width: 45%; align-self: stretch; min-height: 48px; margin-left: -4px; padding: 0 24px 0 16px; color: rgb(var(--wx-toast-action)); font-size: calc(0.9375rem * var(--wx-scale)); font-weight: 600; }
+@media (max-width: 374px) { .toast-in { gap: 10px; padding-left: 14px; } .toast-do { margin-left: 0; padding: 0 16px 0 8px; } }
+.toast-do:hover { text-decoration: underline; text-underline-offset: 3px; }
+.toast-do:focus-visible { outline: 2px solid currentColor; outline-offset: -8px; border-radius: min(var(--wx-radius-full), 30px); }
 @media (prefers-reduced-transparency: reduce) { .app-toast { background: rgb(var(--wx-surface-top)); backdrop-filter: none; -webkit-backdrop-filter: none; } }
 @media (prefers-reduced-motion: reduce) { .app-toast { transition: opacity 0.2s; } }
 /* ── WALL VIEW (cover grid with 3D flip) ──────────────── */
