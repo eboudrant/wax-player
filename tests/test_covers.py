@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -51,6 +52,48 @@ class UrlTest(unittest.TestCase):
         self.assertFalse(covers._matches({"label": "20 All-Time Greatest Hits!", "artist": "James Brown"}, album))
         self.assertFalse(covers._matches({"label": "Hi Scores", "artist": "Someone Else"}, album))
         self.assertTrue(covers._matches({"label": "Hi Scores", "artist": "Anyone"}, {"title": "Hi Scores", "artist": "Various Artists"}))
+
+    def test_of_a_series_only_the_very_one(self):
+        """Nearly the same letters, and another album."""
+        for a, b, same in (
+            ("Desk Lamp Office 97", "Desk Lamp Office 97", True),
+            ("Desk Lamp Office 97", "Desk Lamp Office 2007", False),
+            ("Desk Lamp Office 97", "Desk Lamp Office 98", False),
+            ("Desk Lamp Office 97", "Desk Lamp Office", False),
+            ("Night Bus Vol. 2", "Night Bus Vol. 02", True),
+            ("Night Bus Vol. 2", "Night Bus Volume II", True),
+            ("Night Bus Vol.\uff12", "Night Bus Vol.2", True),
+            ("Orbit Rising II", "Orbit Rising III", False),
+            ("Orbit Rising", "Orbit Rising II", False),
+            ("10000 Nights", "10,000 Nights", True),
+            ("Selected Lamp Works 85-92", "Selected Lamp Works 1985-1992", True),
+            ("Live at the Old Mill '69", "Live at the Old Mill 1969", True),
+            ("Songs for the Night Bus (Disc 1)", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus (1964)", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus", "Songs for the Night Bus (2009 Mix)", True),
+            ("Live at the Mill (1999)", "Live at the Mill (2005)", False),
+            ("Songs for the Night Bus (25th Anniversary Edition)", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus [2CD Deluxe]", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus Disc 1", "Songs for the Night Bus", True),
+            ("Songs for the Night Bus - CD 1", "Songs for the Night Bus", True),
+            ("Symphonies Nos. 40-41", "Symphonies Nos. 40 & 41", True),
+            ("Live at the Mill 1999-07-12", "Live at the Mill 1999.07.12", True),
+            ("Hits of the 80s", "Hits of the 1980s", True),
+            ("Lamp Magazine Sampler CD 12", "Lamp Magazine Sampler CD 13", False),
+            ("Orbit XIV", "Orbit XVI", False),
+            ("Orbit XIV", "Orbit 14", True),
+            ("Night Bus Vol. V", "Night Bus Vol. X", False),
+            ("Night Bus Volume I", "Night Bus Volume 1", True),
+        ):
+            for x, y in ((a, b), (b, a)):
+                self.assertEqual(metadata.same_numbers(x, y), same, (x, y))
+        began = time.monotonic()
+        for odd in ("(cd " * 20_000, "(" * 50_000, " " * 50_000, "1985 -" * 9_000):
+            metadata.same_numbers(odd, odd + "x")
+        self.assertLess(time.monotonic() - began, 2, "a title made to be searched for long")
+        album = {"title": "Desk Lamp Office 97", "artist": "Various Artists"}
+        self.assertFalse(covers._matches({"label": "Desk Lamp Office 2007", "artist": "Various Artists"}, album))
+        self.assertTrue(covers._matches({"label": "Desk Lamp Office 97", "artist": "Various Artists"}, album))
 
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
