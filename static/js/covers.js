@@ -75,7 +75,7 @@ function _renderCoverSource(source, list, error) {
         <span class="block text-xs text-on-surface truncate mt-1">${esc(c.label || '')}</span>
         <span class="block text-3xs text-outline truncate">${esc(c.detail || '')}</span>
       </button>`;
-  }).join('');
+  }).join('') + (source === 'discogs' ? discogsCredit(_coverAlbum.discogs_url) : '');
 }
 
 async function chooseCover(source, index, btn) {

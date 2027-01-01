@@ -43,6 +43,8 @@ With a [personal access token](https://www.discogs.com/settings/developers) of y
 Services, Wax Player finds more Discogs links and offers Discogs covers in **Change cover**. The token is never in a backup.
 Discogs' images are for personal use: see its [API terms](https://support.discogs.com/hc/en-us/articles/360009334593).
 
+This application uses Discogs' API but is not affiliated with, sponsored or endorsed by Discogs. 'Discogs' is a trademark of Zink Media, LLC.
+
 ## Fixing duplicate copies
 
 Settings > Tidy up > Duplicate albums > **Review…** lists the albums found twice, and the copy to keep (lossless, then the

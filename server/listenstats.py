@@ -56,7 +56,7 @@ def _rows(since: float) -> list[dict]:
     # without a genre tag, the first MusicBrainz genre of the album (album info)
     # the artist and album are the library's now (an album may have been corrected since), the genre and year a correction's first
     return database.query(
-        f"SELECT l.id, l.track_path, CASE WHEN d.merged THEN d.album_key ELSE l.album_key END AS album_key, l.title,"
+        f"SELECT l.id, l.track_path, CASE WHEN d.merged THEN d.album_key ELSE l.album_key END AS album_key, COALESCE({database.TITLE}, l.title) AS title,"
         f" CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
         f" COALESCE({database.ALBUM}, l.album) AS album, l.duration, {_HEARD} AS started_at, l.ended_at, l.listened,"
         " l.outcome, l.counted, COALESCE(t.edit_genre, NULLIF(l.genre, ''), NULLIF(t.genre, ''), NULLIF(a.genre, ''),"
