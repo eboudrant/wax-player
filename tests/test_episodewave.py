@@ -21,7 +21,7 @@ from unittest import mock
 import test_old_python
 import test_podcastrelay
 
-from server import config, database, episodelevels, episodewave, outward, player, podcastrelay, podcasts, profiles, renderers
+from server import config, database, episodeahead, episodelevels, episodewave, outbox, outward, player, podcastrelay, podcasts, profiles, renderers
 
 PLAYLIST = b"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttps://files.example/part.ts\n#EXT-X-ENDLIST\n"
 PACE = episodewave.PACE
@@ -84,7 +84,7 @@ class Outlines(test_podcastrelay.Publisher):
         return episodewave.get(self.number, mine=False)
 
     def again(self):
-        """As if nothing was tried yet."""
+        """As if nothing was tried yet, but for how often its publisher did not answer."""
         episodewave._done.clear()
         episodewave._seen.clear()
         shutil.rmtree(episodelevels.folder(), ignore_errors=True)
@@ -114,6 +114,45 @@ class Outlines(test_podcastrelay.Publisher):
         episodewave._done.clear()  # the server started anew
         self.wants()
         self.assertEqual((self.fetched(), len(self.ran)), (1, 2), "once and for all: the outline and the levels")
+
+    def test_played_by_a_client_itself(self):
+        """The server plays nothing and has not seen the file: two places that it is told, half a minute apart, are enough."""
+        podcastrelay._known.clear()
+        outbox._plays.clear()
+        self.addCleanup(setattr, episodeahead, "_client_at", episodeahead._client_at)
+        row = database.query("SELECT podcast, title, published FROM u.podcast_episodes WHERE id = ?", (self.number - podcasts.NUMBERS,))[0]
+        for n, (ago, position) in enumerate(((40, 1.0), (5, 36.0))):
+            line = {"id": f"wave-{n:020d}", "what": "episode", "at": time.time() - ago, "profile": "main", "episode": self.number, "position": position}
+            body = {"server": database.server_id(), "now": time.time(), "before": None, "lines": [{**line, **row, "played": False}]}
+            self.assertEqual(outbox.take(body)["lines"][0]["is"], "taken")
+        self.over()
+        self.assertEqual(len(episodewave.get(self.number, mine=False)["points"]), 1000)
+
+    def test_a_publisher_that_has_it_no_more_is_not_asked_all_the_time(self):
+        podcastrelay._known.clear()
+        rests = 3600, 4 * 3600, 16 * 3600, 86_400, 86_400
+        for status, again in (*((404, r) for r in rests), (503, episodewave.SOON)):  # 503: no room here, not its fault
+            self.again()
+            with mock.patch.object(podcastrelay, "file", side_effect=podcastrelay.Failed(status)):
+                episodewave.want(self.number, "main")
+                self.over()
+            self.assertAlmostEqual(self.due(), again, delta=30)
+        self.again()
+        self.assertIsNotNone(self.wants())
+        self.assertEqual(episodewave._refused, {}, "it answered: from the beginning the next time")
+
+    def test_a_job_that_ends_while_somebody_looks(self):
+        job = episodewave._Job(self.number, who="main")
+        job.part = [-20.0] * 50
+
+        def ends(*_):
+            episodewave._job, job.part = None, []
+            return True
+
+        with mock.patch.object(podcasts, "follows", side_effect=ends):
+            for look in (lambda: episodewave.step(self.number, "main", 60), lambda: episodewave.part(self.number, "main")["until"]):
+                episodewave._job, job.part = job, [-20.0] * 50
+                self.assertGreater(look(), 0)
 
     def test_every_kind_that_plays(self):
         for kind, how in (
@@ -784,7 +823,7 @@ class Outlines(test_podcastrelay.Publisher):
         self.no_levels()
         self.server.answers["/walk1.mp3"] = lambda h: h.say(404, b"")
         self.assertEqual(self.wants(), before)
-        self.assertGreater(self.due(), 80_000)
+        self.assertAlmostEqual(self.due(), 3600, delta=30, msg="the publisher did not answer: the first time it is asked again soon")
         self.assertEqual(self.says(), (False, False))
         self.no_levels()
         self.server.answers["/walk1.mp3"] = self.publisher

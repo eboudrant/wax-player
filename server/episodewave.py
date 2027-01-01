@@ -4,12 +4,14 @@ What plays comes only as fast as it is heard (server/podcastrelay.py), and an ou
 plays at home, the whole of it is fetched once more, into a file of ours. ffmpeg reads that file twice, for the outline and then for the levels
 (server/episodelevels.py), and the file goes.
 
-- Only the player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
+- The player asks for one (`want`), after WAITS seconds of an episode that somebody plays at home who follows it, never in private listening:
   the outline is seen by the others. A page that asks for the outline is given what is here, and starts nothing.
+- Or a client at home that plays one by itself, as it tells how far it is (server/outbox.py): under the same rules, with the file that it gets here.
 - Or server/episodeahead.py, for a new episode that nobody has played yet, by rules of its own (`ahead`): it gives way to any play, and leaves no
   trace that a play would have to wait for.
 - One at a time. Whoever plays asks again with each look at the device, so the next one starts when there is room, and one that no longer plays is
-  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile. One that an orderly
+  not fetched. DAY bytes in a day at most, and one that failed waits for AGAIN, also when the server starts anew meanwhile
+  (less at first when it was the publisher that did not answer: `_rest`). One that an orderly
   stop has cut off, as for an update, waits for SOON only: nothing was wrong with it.
 - It must be the file that plays, by its place and its size, whole: another one can have other advertising in it, and other lengths.
 - It comes in by the one way out (server/outward.py). ffmpeg never gets an address. An MP3 or AAC file is read for the outline while it comes
@@ -47,6 +49,7 @@ log = logging.getLogger("wax-player")
 
 WAITS = 30.0  # seconds an episode has played: who looks for one through twenty of them fetches none
 AGAIN = 86_400.0  # seconds before one that failed is tried again
+FIRST_REST = 3600.0  # the same the first time that a publisher did not answer: see `_rest`
 AHEAD_KINDS = ("audio/mpeg", "audio/aac", "audio/mp4")  # what a file may be that comes without anybody having asked for it
 MEMORY = 100_000_000  # bytes, the largest piece that ffmpeg may ask for at once
 SOON = 600.0  # when it was us who had no room
@@ -77,7 +80,7 @@ class _No(Exception):
 
 
 class _Refused(_No):
-    """The publisher was not to be had, or hung up."""
+    """The publisher was not to be had, or hung up. Perhaps in an hour: `_rest`."""
 
 
 class _Job:
@@ -98,6 +101,7 @@ class _Job:
 
 _turn = threading.Lock()
 _job: _Job | None = None
+_refused: dict[str, int] = {}  # how often its publisher did not answer, one time after the other
 _done: dict[int, float] = {}  # a number that needs nothing now -> until when (time.monotonic)
 _fetched: list[tuple[float, int]] = []  # when, and how many bytes
 _seen: dict[tuple, tuple[float, dict]] = {}  # what `words` said last, and until when: every page asks each second
@@ -158,28 +162,29 @@ def levels(number: int, mine: bool) -> dict | None:
     return episodelevels.get(key, _size(key), duration) if points and fits else None
 
 
-def coming(number: int, who: str) -> bool:
-    """A part of its outline can be had, and the rest is on its way. Only for whom it is made: a line that grows tells that somebody listens now."""
-    job = _job
-    mine = job and job.number == number and job.part and not job.stopped and job.who == who and not profiles.setting("incognito", who)
+def coming(number: int, who: str) -> list[float]:
+    """The levels so far of an outline that is on its way, [] when there is none to be had. Only for whom it is made: a line that
+    grows tells that somebody listens now."""
+    job = _job  # looked at once: it may end, or another one begin, at any moment
+    part = job.part[:] if job else []
+    mine = job and job.number == number and not job.stopped and job.who == who and not profiles.setting("incognito", who)
     plays = podcastrelay.known(number)  # another file than the one that plays by now: its bars would stand in the wrong places
-    return bool(mine and (not plays or plays.size == job.size) and config.WAVEFORM and podcasts.ready() and podcasts.follows(number, who))
+    fits = mine and (not plays or plays.size == job.size)
+    return part if fits and config.WAVEFORM and podcasts.ready() and podcasts.follows(number, who) else []
 
 
 def step(number: int, who: str, duration: float) -> int:
     """How far the part has come, from 1 to STEPS, 0 when there is none: with the state of what plays, so that nobody asks before there is more."""
-    if not coming(number, who):
+    if not (levels := coming(number, who)):
         return 0
-    until = len(_job.part) * SLICE if _job else 0.0
+    until = len(levels) * SLICE
     return min(STEPS, 1 + int(STEPS * until / max(duration, until, 1.0)))
 
 
 def part(number: int, who: str) -> dict | None:
     """What there is of an outline that is being made: `points` for the seconds up to `until`, evenly. For home only."""
-    job = _job
-    if not coming(number, who):
+    if not (levels := coming(number, who)):
         return None
-    levels = job.part[:]
     n = min(len(levels), waveform.POINTS)
     return {"until": len(levels) * SLICE, "points": waveform.levels(_shared_out(levels, n), n, LOUD)}
 
@@ -322,8 +327,13 @@ def _make(job: _Job, key: str) -> None:
                 _keep(key, 0.0, None, job.wait(SOON if job.stopped else AGAIN), 0)
         try:
             plays = podcastrelay.known(job.number)
-            if not plays:
-                raise _No("nobody knows its file", SOON)
+            if not plays:  # a client plays a copy of its own, or the server started anew meanwhile
+                try:
+                    plays = podcastrelay.file(job.number, podcasts.address(job.number, mine=False), gently=True)
+                except podcastrelay.Failed as e:
+                    raise (_No if e.status == 503 else _Refused)("nobody knows its file", SOON if e.status == 503 else AGAIN) from None
+                except podcasts.NotHere:
+                    raise _No("nobody knows its file", SOON) from None
             job.size = plays.size
             log.info("an episode is fetched for its waveform%s (%d MB)", " ahead of time" if job.ahead else "", round(plays.size / 1e6))
             try:
@@ -333,10 +343,13 @@ def _make(job: _Job, key: str) -> None:
                     job.ends = True
             _done[job.number] = time.monotonic() + job.wait(SOON)
             job.was = "ready"
+            _refused.pop(key, None)
         except _No as e:
             again = e.again
             job.was = "cut" if job.stopped else "later" if e.again < AGAIN else "failed"  # later: it was us who had no room
             log.info("an episode gets no waveform or meters: %s", e)
+            if job.was == "failed" and isinstance(e, _Refused) and not job.ahead:
+                again = _rest(key)
         if job.was != "ready" and (again < AGAIN or began_ahead):
             _later(key, job.wait(again))
             _done[job.number] = time.monotonic() + job.wait(min(again, SOON))
@@ -347,6 +360,16 @@ def _make(job: _Job, key: str) -> None:
             _job = None
         _seen.clear()
         job.over.set()
+
+
+def _rest(key: str) -> float:
+    """Seconds until a publisher that did not answer is asked again for this one: an hour, then four, sixteen, and then a day. Who plays it again
+    the same evening need not wait for the next one."""
+    n = _refused.pop(key, 0)
+    _refused[key] = n + 1
+    for old in list(_refused)[:-50]:
+        _refused.pop(old, None)
+    return min(AGAIN, FIRST_REST * 4**n)
 
 
 def _later(key: str, again: float) -> None:
