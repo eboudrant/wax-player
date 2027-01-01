@@ -42,12 +42,17 @@ _making: dict[str, Future] = {}
 _timer: threading.Timer | None = None
 
 
+def can() -> bool:
+    """There is a program that makes copies."""
+    return shutil.which(config.FFMPEG) is not None
+
+
 def size(codec: str | None, duration: float | None, of: int) -> int:
     """About how large a track's smaller copy is, in bytes; 0: it has none, being small already, or with loss."""
     if not duration or not (codec == "flac" or (codec or "").startswith("pcm_")):
         return 0
     about = int(duration * (BYTES + 250)) + 4000  # the container's part
-    return about if about < of * 0.8 and shutil.which(config.FFMPEG) else 0
+    return about if about < of * 0.8 and can() else 0
 
 
 def tag(version: str, size: int) -> str:

@@ -1,6 +1,7 @@
 """New music while it is being copied: each file read once its own copy is done, the album filling in, marked arriving
 until its folder is quiet; the folder check that finds new and removed folders between scans."""
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -93,6 +94,17 @@ class NewMusicTest(unittest.TestCase):
         for f in [*folder.glob("*.[dD][sS][fF]"), folder / "4.ogg"]:
             f.unlink()
         self.assertNotIn("left_out", scanner.scan(), "nothing is said when there are none")
+
+    def test_a_track_that_left_counts_even_when_the_scan_breaks_off(self):
+        for n in (1, 2):
+            shutil.copy(self.whole, self.music / f"{n}.flac")
+        scanner.scan()
+        (self.music / "1.flac").unlink()
+        before = scanner.grouping_count()
+        with mock.patch.object(scanner.moved, "follow_places", side_effect=OSError("the disk is full")), contextlib.suppress(OSError):
+            scanner.scan()
+        self.assertEqual(self.tracks(), ["2.flac"])
+        self.assertGreater(scanner.grouping_count(), before)
 
     @staticmethod
     def clear():
