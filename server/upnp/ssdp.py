@@ -78,7 +78,7 @@ def own_ips() -> set[str]:
 
 
 def _header(text: str, name: str) -> str:
-    m = re.search(rf"(?im)^{name}:\s*(.+?)\s*$", text)
+    m = re.search(rf"(?im)^{name}:[ \t]*(.*?)[ \t\r]*$", text)
     return m.group(1) if m else ""
 
 

@@ -414,7 +414,8 @@ class SignInTest(test_door.Doors):
             self.assertEqual(self.me()["profile"], "main")
             self.assertEqual(Browser(self).sign_in(), "/auth/?why=trouble", "told, not left without an answer")
             was = dict(self.b.jar)
-            self.assertEqual(self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")[0], 500)
+            status, _, said = self.b.ask("POST", "/auth/out", "{}", Content_Type="application/json")
+            self.assertEqual((status, json.loads(said)), (500, {"error": "signed out, but this server could not write it down"}))
             self.assertNotIn(door.SESSION, self.b.jar)
             self.b.jar = was
             self.assertEqual(self.me(), 401, "signed out all the same")

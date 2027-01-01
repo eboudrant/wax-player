@@ -92,6 +92,13 @@ class CatalogTest(unittest.TestCase):
         with mock.patch.object(config, "FFMPEG", "no-such-program"):  # no smaller copies then
             self.assertEqual(self.asked_of_the_tracks(tag)[1], 1)
 
+    def test_its_name_is_known_before_it_is_out(self):
+        known = []
+        real = Handler.send_response
+        with mock.patch.object(Handler, "send_response", lambda h, *a: (known.append(Handler._catalog[1]), real(h, *a))[1]):
+            tag = self.ask()[0].headers["ETag"]
+        self.assertEqual(known, [tag])
+
     def test_a_change_while_it_is_made_counts(self):
         real = database.catalog
 

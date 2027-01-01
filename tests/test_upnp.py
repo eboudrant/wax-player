@@ -14,6 +14,10 @@ from server.upnp.device import AVT, Device, Service, UpnpError
 
 
 class UpnpTest(unittest.TestCase):
+    def test_an_empty_header_has_no_value(self):
+        text = "NOTIFY * HTTP/1.1\r\nLOCATION:\r\nNT: upnp:rootdevice  \r\nnts:ssdp:alive\r\n\r\n"
+        self.assertEqual([ssdp._header(text, n) for n in ("location", "nt", "NTS", "usn")], ["", "upnp:rootdevice", "ssdp:alive", ""])
+
     def test_times(self):
         self.assertEqual(device.hms(0), "0:00:00")
         self.assertEqual(device.hms(3725.9), "1:02:05")

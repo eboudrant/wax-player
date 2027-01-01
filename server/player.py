@@ -735,7 +735,7 @@ class Player:
                     quiet = quiet or self.ended or pos != was or not cut
                     # two browsers can have one name, and the same track last: this queue was saved when the track began, at the latest
                     quiet = quiet or time.time() - self._kept_at > AWAY_SHORT + (length := (_track(e.track) or {"duration": 0})["duration"])
-                    if episode and length and not quiet and not e.ear and not _incognito(who):
+                    if episode and not quiet and length and not e.ear and not _incognito(who):
                         podcasts.keep_place(e.track, who, length, length, cut)
             then = self._next_pos() if state == "ENDED" and not quiet else None
             try:

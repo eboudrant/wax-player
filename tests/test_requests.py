@@ -144,6 +144,11 @@ class RequestsTest(unittest.TestCase):
                 self.assertEqual(said.count(b"HTTP/1.0 "), 1, said)
                 self.assertRegex(said, rb"^HTTP/1.0 4\d\d ")
 
+    def test_a_number_that_is_too_large(self):
+        for path in ("/api/albums/99999999999999999999", "/api/albums/99999999999999999999/details", "/media/999999999999999999.flac"):
+            self.assertEqual(self.ask("GET", path)[0], 404, path)
+        self.assertEqual(self.ask("POST", "/api/albums/99999999999999999999/tags", {"tags": ["x"]})[0], 404)
+
     # ── answers ──
 
     def test_a_share_that_goes_away_while_a_track_is_sent(self):
