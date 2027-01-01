@@ -112,6 +112,11 @@ function discogsChip(album) {
 }
 
 /** The album's info was looked up again: its chips show the new link. */
+/** Beside what is shown from Discogs, as its API terms ask for. `page`: where it stands there. */
+function discogsCredit(page) {
+  return `<p class="discogs-credit">Data provided by <a href="${esc(page || 'https://www.discogs.com')}" target="_blank" rel="noopener">Discogs</a>.</p>`;
+}
+
 function updateDiscogsChips(album) {
   document.querySelectorAll(`[data-discogs="${album.id}"]`).forEach(el => { el.outerHTML = discogsChip(album); });
 }

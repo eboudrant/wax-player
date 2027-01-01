@@ -103,7 +103,7 @@ function _renderAlbumBody(album, track = null) {
       </div>
     </div>
     <div class="album-top${Discs.many(album) ? ' many-discs' : ''}">
-      <div class="album-top-cover">${coverHtml}</div>
+      <div class="album-top-cover">${coverHtml}${album.cover_source === 'discogs' ? discogsCredit(album.cover_page) : ''}</div>
       <div class="min-w-0 space-y-5">
         <div>
           <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">${discs > 1 ? `Album · ${discs} discs` : 'Album'}</p>
