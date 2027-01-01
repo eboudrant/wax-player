@@ -115,7 +115,7 @@ def _idle() -> bool:
 
 
 def _on() -> bool:
-    return bool(config.WAVEFORM and podcasts.ready())
+    return bool(episodewave.can and config.WAVEFORM and podcasts.ready())
 
 
 def _others_work() -> bool:

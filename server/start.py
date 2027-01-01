@@ -6,7 +6,8 @@ server.py does all of it: it is a program of its own, with a port, signals and f
     start.answer(line)             one request, on one end of socket.socketpair() for example: no port is opened
     start.end()                    at the end: places are kept
 It sets DATA_DIR and the other settings in os.environ before it imports anything of the server. What this Python does not have (ssl, resource)
-or may not do (start ffmpeg) is missing then, and the rest goes on. For https by other means see outward.lines_by."""
+or may not do (start ffmpeg) is missing then, and the rest goes on. For https by other means see outward.lines_by, for sound and pictures media.by:
+both are said before start.data. Of the page's files only static/wax-design/themes is needed."""
 
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from server import (
     labels,
     levelling,
     loudness,
+    media,
     metadata,
     pagefiles,
     player,
@@ -56,7 +58,12 @@ def data(own: bool = True) -> None:
     """`own`: this process is the server's, so it may wait for its folder, and start again after a restore."""
     backup.may_restart = own
     if not own and not shutil.which(config.FFMPEG):
-        config.WAVEFORM = False  # an episode would be fetched whole for its outline, and then nothing could read it
+        episodewave.can = False  # an episode would be fetched whole for its outline, and then nothing could read it
+        config.WAVEFORM = config.WAVEFORM and media.given()
+    if media.kinds():  # M4A holds one or the other: a file of a kind that the decoder does not play is one that cannot be read
+        config.AUDIO_EXTENSIONS = {*config.AUDIO_EXTENSIONS, ".m4a"}
+        config.OTHER_AUDIO = config.OTHER_AUDIO - {".m4a"}
+        player.MIME[".m4a"] = "audio/mp4"
     config.OUTSIDE_NEVER = config.OUTSIDE_NEVER or not own  # the port for outside is a server's: never inside another program
     backup.at_start()  # a restore asked for before the restart: its files in place before anything opens them
     backup.before_new_version()  # the data as the last version left it, before this one opens it

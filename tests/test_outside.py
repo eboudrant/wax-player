@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import socket
 import threading
 import time
@@ -17,8 +18,11 @@ from server import (
     config,
     database,
     door,
+    events,
+    handler,
     hello,
     history,
+    invitation,
     levelling,
     pagefiles,
     player,
@@ -717,6 +721,46 @@ class OutsideTest(test_door.Doors):
                 share.leave(KIM)
             self.settles(lambda s=share: dict(s._now), {}, "all given back")
         self.assertEqual(self.out("kim", "GET", "/media/1")[0], 200)
+
+    def test_what_plays_is_told_to_nobody_under_an_old_profile(self):
+        """Another profile for a person, or for a device of its own: its open connection says nothing more, and ends. The others' go on."""
+        key = secrets.token_urlsafe(32)
+        device = {"id": "d1", "name": "Tablet", "profile": "main", "made": time.time(), "used": time.time(), "late": False}
+        signin._save("devices.json", {"devices": {signin._hash(key): device}, "waiting": {}})
+        said = {"n": 0}
+
+        def listen(**headers):
+            c = http.client.HTTPConnection(*self.door, timeout=5)
+            self.addCleanup(c.close)
+            c.request("GET", "/api/events", headers={"X-Wax-Client": C1, **headers})
+            r = c.getresponse()
+            self.assertEqual(r.status, 200)
+            return r
+
+        def event(r):
+            line = r.readline()
+            return line and r.readline() == b"\n" and json.loads(line.removeprefix(b"data: "))
+
+        for changes, mine in (
+            (lambda: signin.put_person(KIM, self.sam), {"Cookie": f"{door.SESSION}=kim"}),
+            (lambda: invitation.change("d1", self.sam), {"X-Wax-Key": key}),
+        ):
+            with (
+                mock.patch.object(door, "LOOK_AGAIN", 0.05),
+                mock.patch.object(events, "LOOK", 0.01),
+                mock.patch.object(handler.Handler, "_glance", lambda h: {"n": said["n"], "who": profiles.current()}),
+            ):
+                one, other = listen(**mine), listen(Cookie=f"{door.SESSION}=sam")
+                self.assertEqual((event(one)["who"], event(other)["who"]), ("main", self.sam))
+                time.sleep(0.1)
+                changes()
+                said["n"] += 1
+                self.assertEqual(event(other)["n"], said["n"])
+                self.assertFalse(event(one), "not one word more")
+                again = listen(**mine)
+                self.assertEqual(event(again)["who"], self.sam, "it comes back as the new one")
+                for r in (other, again):
+                    r.close()
 
     def test_heavy_answers_take_turns(self):
         """Home reads the library through the same door: one at a time, whoever asks and however often."""

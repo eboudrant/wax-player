@@ -16,13 +16,11 @@ while levelling is on for a device. One ffmpeg at a time.
 from __future__ import annotations
 
 import math
-import os
 import re
-import subprocess
 import threading
 import time
 
-from server import config, database, libraries, tags
+from server import database, libraries, media
 
 TARGET_LUFS = -14.0  # what levelling aims at (streaming services' level: most albums need only a few dB)
 MAX_BOOST = 6.0  # a quiet album is raised this much at most (the device's max volume caps it too)
@@ -67,7 +65,7 @@ _GAIN = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*dB\s*$", re.IGNORECASE)
 
 def tag_album_gain(path) -> float | None:
     """The ReplayGain album gain tag of a file, in dB (None if it has none)."""
-    data = tags.probe(path)
+    data = media.about(path)
     if not data:
         return None
     found = {k.lower(): v for k, v in (data.get("format", {}).get("tags") or {}).items()}
@@ -75,36 +73,9 @@ def tag_album_gain(path) -> float | None:
     return float(m.group(1)) if m else None
 
 
-_INTEGRATED = re.compile(r"Integrated loudness:\s*\n\s*I:\s*(-?\d+(?:\.\d+)?|-inf)\s*LUFS")
-
-
-def parse_integrated(stderr: str) -> float | None:
-    found = _INTEGRATED.findall(stderr)  # the summary is the last one
-    if not found or found[-1] == "-inf":
-        return None
-    return float(found[-1])
-
-
-def _nice():  # pragma: no cover - runs in the child process
-    try:
-        os.nice(10)  # behind playback and scans on a busy NAS
-    except OSError:
-        pass
-
-
 def measure_track(path) -> float | None:
-    """A track's integrated loudness (LUFS), read with ffmpeg's ebur128 filter; the file is only read."""
-    try:
-        out = subprocess.run(
-            [config.FFMPEG, "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
-            capture_output=True,
-            timeout=900,
-            check=False,
-            preexec_fn=_nice if os.name == "posix" else None,  # noqa: PLW1509 - only lowers the child's priority
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return parse_integrated(out.stderr.decode(errors="replace"))
+    """A track's integrated loudness (LUFS); the file is only read."""
+    return media.loudness(path)
 
 
 def _tracks(key: str) -> list[dict]:

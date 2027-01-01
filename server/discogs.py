@@ -228,7 +228,7 @@ def _best(results: list[dict], title: str, artist: str, folder_words: str, year:
     for r in results:
         for who, what in _splits(str(r.get("title", ""))):
             t = metadata._similar(metadata.clean_title(what), title)
-            if t < 0.8:
+            if t < 0.8 or metadata.other_number(what, title):
                 continue
             if _is_various(artist):
                 named = bool(metadata._norm(who)) and f" {metadata._norm(who)} " in folder_words

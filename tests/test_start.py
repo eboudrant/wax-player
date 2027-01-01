@@ -100,6 +100,49 @@ class Inside(unittest.TestCase):
         self.assertEqual((said["did"], said["ssl"], said["may_restart"], said["over"]), ([], False, False, True))
 
 
+MUSIC = r"""
+import json, os, socket, sys, threading, wave
+data, music = sys.argv[1:]
+os.environ.update(DATA_DIR=data, MUSIC_DIR=music, FFMPEG="/nowhere/ffmpeg", FFPROBE="/nowhere/ffprobe")
+with wave.open(os.path.join(music, "Mara - Two rooms", "01 - One.wav"), "wb") as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(8000 * 4 * 3))
+import http.client
+from server import config, database, episodewave, media, scanner, start
+
+class Own:
+    kinds = frozenset({"aac", "alac"})
+    def sound(self, path, seconds, parts):
+        return media.Sound([-20.0] * parts, [(-20.0,) * 4] * int(seconds * 20), -18.0)
+
+media.by(Own())
+start.data(own=False)
+scanner.scan()
+def ask(path):
+    mine, theirs = socket.socketpair()
+    threading.Thread(target=start.answer, args=(theirs,)).start()
+    c = http.client.HTTPConnection("wax")
+    c.sock = mine
+    c.request("GET", path)
+    return json.loads(c.getresponse().read())
+album = ask("/api/albums")[0]
+track = ask(f"/api/albums/{album['id']}")["tracks"][0]
+said = {"album": album["title"], "track": track["title"], "duration": track["duration"], "m4a": ".m4a" in config.AUDIO_EXTENSIONS}
+one = f"/api/tracks/{track['id']}"
+said |= {"points": len(ask(f"{one}/waveform")["points"]), "frames": ask(f"{one}/meters")["frames"], "episodes": episodewave.can}
+print("SAID" + json.dumps(said))
+"""
+
+
+class WithMusic(unittest.TestCase):
+    def test_a_folder_is_read_and_measured_without_ffmpeg(self):
+        with tempfile.TemporaryDirectory() as data, tempfile.TemporaryDirectory() as music:
+            Path(music, "Mara - Two rooms").mkdir()
+            ran = subprocess.run([sys.executable, "-c", MUSIC, data, music], cwd=ROOT, capture_output=True, text=True, timeout=60)
+            self.assertIn("SAID", ran.stdout, ran.stderr)
+            said = json.loads(ran.stdout.split("SAID")[1])
+        self.assertEqual(said, {"album": "Two rooms", "track": "One", "duration": 3.0, "m4a": True, "points": 1000, "frames": 60, "episodes": False})
+
+
 class Parts(unittest.TestCase):
     def test_all_of_them_in_their_order_or_the_named_ones(self):
         ran = []

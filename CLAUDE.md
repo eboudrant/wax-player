@@ -153,6 +153,8 @@ repository: run it in each version's PR; it says what to expect, never what to o
 "after the album" works through `Player._next_pos`, which then says None, so no next track is sent; `go_to_sleep`, `wake`: StreamMagic
 `system/power` ON / NETWORK, Cambridge devices only. Asleep, a device forgets its track and still says "paused": `Player._slept` keeps the place),
 `tests/test_sleep.py`,
+`server/media.py` (the one place that looks inside files with ffprobe and ffmpeg: tags, picture, pixels, outline, levels, loudness, as plain values; the rules in `tags.py`, `art.py`, `covercolors.py`,
+`waveform.py`, `meters.py`, `loudness.py` know no program; `by`: a program that runs the server inside itself gives its own decoder, and `server/tagread.py` reads the tags), `tests/test_media.py`, `tests/test_tagread.py`,
 `server/start.py` (the start in parts: `data`, `begin` with `PARTS`, `answer`, `end`: `server.py` does all of it, another Python program can run the server inside itself, without a port; something new that
 runs by itself becomes a part; every module must load without `ssl`, `resource` and OpenSSL, and `outward.lines_by` is then the way to https), `tests/test_start.py`,
 `server/datafolder.py` (asked by `server.py` before `config.py` is read: may it write in the data folder? If not it says so once, with the folder, the user and what to press on a Synology, and waits, never a loop; it changes

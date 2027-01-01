@@ -227,7 +227,7 @@ from server.upnp.device import UpnpError
 mimetypes.add_type("font/woff2", ".woff2")  # the page's fonts and icons (static/vendor/): not every system knows it
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the Home Screen app's manifest (static/)
 
-AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
+AUDIO_MIME = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff", ".m4a": "audio/mp4"}
 _NPT = re.compile(r"npt\s*=\s*([\d:.]+)\s*-\s*([\d:.]*)", re.IGNORECASE)
 
 
@@ -2028,7 +2028,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         if time_seek:
             self.send_header("TimeSeekRange.dlna.org", time_seek)
-        self.send_header("contentFeatures.dlna.org", didl.dlna_features())
+        self.send_header("contentFeatures.dlna.org", didl.dlna_features(by_time=f.suffix.lower() != ".m4a"))
         self.send_header("transferMode.dlna.org", "Streaming")
         self.end_headers()
         if self.command == "HEAD":

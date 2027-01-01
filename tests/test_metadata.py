@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import config, covers, database, metadata, scanner, userdata
+from server import config, covers, database, discogs, metadata, scanner, userdata
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -134,6 +134,20 @@ class FetchTest(unittest.TestCase):
         with mock.patch.object(metadata, "http_json", fake_http(answers)):
             info = metadata.fetch_album_info("On The Way Home", "Various Artists", "Bandcamp/fabric presents Fake DJ - On The Way Home")
         self.assertEqual(info["status"], "found")
+
+    def test_of_a_series_not_another_one(self):
+        def rg(title, artist):
+            return {"id": title, "score": 100, "title": title, "first-release-date": "1997", "artist-credit": [{"name": artist}]}
+
+        for artist in ("Various Artists", "Mara"):
+            found = [rg("Desk Lamp Office 2007", artist), rg("Desk Lamp Office 98", artist)]
+            with mock.patch.object(metadata, "http_json", fake_http({"release-group/?": {"release-groups": found}})):
+                self.assertIsNone(metadata.find_release_group("Desk Lamp Office 97", artist), artist)
+                self.assertEqual(metadata.find_release_group("Desk Lamp Office 98", artist)["id"], "Desk Lamp Office 98")
+        self.assertFalse(metadata.other_number("Night Bus 2 2011", "Night Bus 2"), "a year that somebody added")
+        results = [{"id": 7, "title": "Various - Desk Lamp Office 2007", "year": "2007"}, {"id": 8, "title": "Various - Desk Lamp Office 97", "year": "1997"}]
+        self.assertEqual(discogs._best(results, "Desk Lamp Office 97", "Various Artists", "", 0), 8)
+        self.assertEqual(discogs._best(results[:1], "Desk Lamp Office 97", "Various Artists", "", 0), 0)
 
     def test_compilation_year_picks_between_same_titles(self):
         def rg(id_, date):

@@ -20,7 +20,6 @@ import json
 import math
 import os
 import re
-import shutil
 import stat
 import threading
 import time
@@ -29,7 +28,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from server import art, config, covers, database, libraries, loudness, moved, playlists, spelling, tags, userdata
+from server import art, config, covers, database, libraries, loudness, media, moved, playlists, spelling, tags, userdata
 
 _state_lock = threading.Lock()
 _state: dict = {"running": False, "phase": "idle", "total": 0, "done": 0, "started_at": 0, "finished_at": 0, "error": "", "changes": {}}
@@ -133,7 +132,7 @@ def _probe_one(libs: list, vpath: str, cue_cache: dict, cue_lock: threading.Lock
     path = libraries.real(vpath, libs)
     if path is None:
         return None
-    data = tags.probe(path)
+    data = media.about(path)
     if data is None:
         return None
     t = tags.parse_probe(data)
@@ -201,7 +200,7 @@ def _tried_again() -> set[str]:
 def _opens(rel: str, libs: list) -> bool:
     """A file that gave no tags can be read: the fault is in it, not in a share that went away or an ffmpeg that is not there."""
     path = libraries.real(rel, libs)
-    if path is None or shutil.which(config.FFPROBE) is None:
+    if path is None or not media.reads_tags():
         return False
     try:
         with open(path, "rb") as f:
@@ -428,11 +427,13 @@ def scan(root: Path | None = None, settle: bool = False, folders: set[str] | Non
             changes["odd_names"] = len(odd)
             what = "file or folder was left out: its name is" if len(odd) == 1 else "files or folders were left out: their names are"
             warning = warning or f"{len(odd)} {what} not valid text (UTF-8)"
+        kinds = {rel: media.unplayed(libraries.real(rel, libs)) for rel in _damaged}  # "" for one that is damaged indeed
+        other = Counter(other) + Counter(k for k in kinds.values() if k)
         if other:  # not a fault, so not in `error`: the page says it on a line of its own
             changes["left_out"] = dict(other.most_common())
-        if _damaged:
-            changes["damaged"] = len(_damaged)
-            names = [libraries.display(p) for p in sorted(_damaged)]
+        if damaged := sorted(rel for rel, kind in kinds.items() if not kind):
+            changes["damaged"] = len(damaged)
+            names = [libraries.display(p) for p in damaged]
             more = f" and {len(names) - 5} more" if len(names) > 5 else ""
             said = f"{len(names)} {'file' if len(names) == 1 else 'files'} could not be read, empty or damaged: {', '.join(names[:5])}{more}"
             warning = f"{warning}. {said}" if warning else said
