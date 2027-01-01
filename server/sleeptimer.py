@@ -57,10 +57,12 @@ class SleepTimer:
         return not now or not then or now["album_id"] != then["album_id"]
 
     def due(self) -> bool:
-        return self.reached or (self.at is not None and time.time() >= self.at)
+        at = self.at  # somebody may turn it off in this moment
+        return self.reached or (at is not None and time.time() >= at)
 
     def given_up(self) -> bool:
-        return self.at is not None and time.time() - self.at > TRIES
+        at = self.at
+        return at is not None and time.time() - at > TRIES
 
     # ── kept with the queue, and gone with it to another device ──
 
@@ -85,4 +87,5 @@ class SleepTimer:
     def json(self) -> dict | None:
         if not self.armed:
             return None
-        return {"after": self.after, "left": max(0, round(self.at - time.time())) if self.at is not None else None}
+        at = self.at
+        return {"after": self.after, "left": max(0, round(at - time.time())) if at is not None else None}

@@ -152,7 +152,8 @@ def room_names(udn: str) -> list[str]:
 
 def room_udns(udn: str) -> list[str]:
     """The speakers whose volume limits hold for this one's volume: every room's of its group."""
-    return [u for u, _ in group(udn).rooms] if room_names(udn) else [udn]
+    g = group(udn)  # once: the speaker may leave it meanwhile
+    return [u for u, _ in g.rooms] if g and g.leader == udn and len(g.rooms) > 1 else [udn]
 
 
 # ── the volume of a group ─────────────────────────────────
