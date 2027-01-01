@@ -407,14 +407,14 @@ def _note_newest(version: str) -> None:
 
 
 def _keep_newest(file: Path, version: str) -> None:
-    """The same, in the settings of a backup that is being restored."""
+    """The same, in the settings of a backup that is being restored. One that brings none leaves those that are here: then it is said in a copy of them."""
     try:
-        s = json.loads(file.read_text())
+        s = json.loads((file if file.is_file() else renderers.SETTINGS_FILE).read_text())
+    except FileNotFoundError:
+        s = {}  # none here either
     except (OSError, ValueError):
-        s = {}
-    if not isinstance(s, dict):
-        s = {}
-    if not _newer(str(s.get("data_newest") or ""), version):
+        return  # not to be read: it stays what it is
+    if isinstance(s, dict) and not _newer(str(s.get("data_newest") or ""), version):
         file.write_text(json.dumps({**s, "data_newest": version}, indent=2))
 
 

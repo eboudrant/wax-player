@@ -470,6 +470,26 @@ class BackupTest(unittest.TestCase):
             self.assertTrue(backup.apply_pending())
             self.assertIsNone(self.says(backup.make_zip(config.BACKUP_DIR)))
 
+    def test_a_newer_versions_backup_without_settings_leaves_those_that_are_here(self):
+        renderers.save_settings(renderer_udn="uuid:mine")
+        with mock.patch.object(config, "VERSION", "28.0.0"), mock.patch.object(backup, "READS_FROM", "27.8.0"):
+            saved = backup.make_zip(config.BACKUP_DIR)
+        for settings, wanted in ((None, "uuid:mine"), (b"{damaged", None)):
+            other = saved.with_name("wax-player-backup-20300102-030000.zip")
+            with zipfile.ZipFile(saved) as a, zipfile.ZipFile(other, "w") as b:
+                for n in a.namelist():
+                    if n != "settings.json":
+                        b.writestr(n, a.read(n))
+                if settings:
+                    b.writestr("settings.json", settings)
+            with self.subTest(settings=settings), mock.patch.object(config, "VERSION", "27.9.0"):
+                backup.restore(other, exit_after=None)
+                text = (config.DATA_DIR / backup.PENDING / "settings.json").read_bytes()
+                if wanted:
+                    self.assertEqual([json.loads(text).get(k) for k in ("renderer_udn", "data_newest")], [wanted, "28.0.0"])
+                else:
+                    self.assertEqual(text, settings, "as it came")
+
     def test_the_library_of_a_newer_version_is_left_out(self):
         with mock.patch.object(config, "VERSION", "26.12.0"), mock.patch.object(backup, "READS_FROM", "26.10.0"):
             saved = backup.make_zip(config.BACKUP_DIR, include_library=True)
