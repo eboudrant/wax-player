@@ -149,7 +149,7 @@ class Parts(unittest.TestCase):
         with mock.patch.dict(start.PARTS, {name: (lambda name=name: ran.append(name)) for name in start.PARTS}):
             start.begin()
             self.assertEqual(ran, list(start.PARTS))
-            order = "backup copies page smaller metadata labels discogs loudness scanner updates autoupdate podcasts devices player episodeahead"
+            order = "debug backup copies page smaller metadata labels discogs loudness scanner updates autoupdate podcasts devices player episodeahead"
             self.assertEqual(ran, order.split())
             ran.clear()
             start.begin(["player", "backup"])
