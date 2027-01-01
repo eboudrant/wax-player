@@ -138,7 +138,7 @@ class FetchingTest(unittest.TestCase):
     def test_nobody_goes_another_way(self):
         """urlopen follows wherever it is led: only what asks a device at home, or has a check of its own, may have it."""
         found = {f.name for f in SERVER.rglob("*.py") if "urlopen(" in f.read_text() or "build_opener(" in f.read_text()}
-        self.assertEqual(found, {"fetching.py", "handler.py", "otherserver.py", "device.py"})
+        self.assertEqual(found, {"fetching.py", "otherserver.py", "device.py"})
 
 
 if __name__ == "__main__":

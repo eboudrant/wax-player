@@ -152,7 +152,6 @@ import sys
 import threading
 import time
 import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -201,6 +200,7 @@ from server import (
     otherserver,
     outbox,
     outsidecheck,
+    outward,
     pagefiles,
     player,
     playlists,
@@ -224,7 +224,7 @@ from server import (
     userdata,
     waveform,
 )
-from server.upnp import didl
+from server.upnp import device, didl, ssdp
 from server.upnp.device import UpnpError
 
 mimetypes.add_type("font/woff2", ".woff2")  # the page's fonts and icons (static/vendor/): not every system knows it
@@ -1760,18 +1760,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _device_art(self):
         """Cover of what the device plays from another source: fetched by the server, so the browser only ever talks
-        to wax-player (the URL comes from the device: a radio logo, a Spotify cover, or our own art)."""
+        to wax-player (the URL comes from the device: a radio logo, a Spotify cover, or our own art). From a device at home, or as all pictures
+        from the internet are."""
         url = player.now_art_url(self._zone())
-        if not url.startswith(("http://", "https://")):
-            return self._404()
         cached = _art_cache.get(url)
         if cached is None:
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "wax-player"})
-                with urllib.request.urlopen(req, timeout=5) as r:  # nosec B310 - http(s) only, checked above
-                    ctype = r.headers.get("Content-Type", "")
-                    data = r.read(MAX_ART_BYTES + 1)
-            except (OSError, ValueError, http.client.HTTPException):
+                if ssdp.is_at_home(url):
+                    ctype, data = device.picture(url, MAX_ART_BYTES)
+                else:
+                    status, said, data = outward.fetch(url, outward.COVER)
+                    ctype = said.get("Content-Type", "") if status == 200 else ""
+            except (OSError, ValueError, http.client.HTTPException, outward.Refused):
                 return self._404()
             kind = covers.picture_type(data)[0]
             if not ctype.startswith("image/") or not kind or len(data) > MAX_ART_BYTES:

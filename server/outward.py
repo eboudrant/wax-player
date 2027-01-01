@@ -77,6 +77,7 @@ _looks = threading.BoundedSemaphore(2)
 PAGE = Kind(2_000_000, 30, True, True, _looks)
 FEED = Kind(10_000_000, 30, True, True, _looks)
 PICTURE = Kind(15_000_000, 30, True, False, threading.BoundedSemaphore(2))  # of its own: a slow picture must not hold up a feed
+COVER = Kind(5_000_000, 8, True, False, threading.BoundedSemaphore(2))  # of what plays from another source: a page waits for it
 EPISODE = Kind(1_000_000_000, 30, False, False, threading.BoundedSemaphore(4))
 
 SOUND = Kind(600_000_000, 1800, True, False, threading.BoundedSemaphore(1))  # all of an episode, for its outline (server/episodewave.py)

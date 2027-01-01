@@ -77,6 +77,12 @@ def http_get(url: str, timeout: float = TIMEOUT) -> bytes:
         raise UpnpError(f"no proper answer from {url}: {type(e).__name__}") from None
 
 
+def picture(url: str, most: int) -> tuple[str, bytes]:
+    """A cover that lies on a device at home: (what it says that it is, its bytes, at most one more than `most`)."""
+    with _open(urllib.request.Request(url, headers={"User-Agent": "wax-player"}), TIMEOUT) as r:
+        return r.headers.get("Content-Type", ""), r.read(most + 1)
+
+
 @dataclass
 class Service:
     service_type: str
