@@ -1,7 +1,7 @@
 # Release 27.1.0
 
 ## Intent
-Prompts summary: one release for the dates of episodes and the new look of short messages. It is the first of 2027, so app-2027.1.
+Prompts summary: one release for the dates of episodes and the new look of short messages, with the room they were given last. It is the first of 2027, so app-2027.1.
 
 ## Design
 A normal release: the Base stays base-2026.1, and no data is moved. The start in parts (`2026-12-31_feat-start-in-parts.md`) is in it and not in the
