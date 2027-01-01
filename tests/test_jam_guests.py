@@ -14,6 +14,7 @@ import test_jam
 from test_door import METHODS, routes
 
 from server import access, config, database, door, guests, invitation, jam, player, podcasts, profiles
+from server.upnp.device import UpnpError
 
 JSON = {"Content-Type": "application/json"}
 ROOT = Path(__file__).parent.parent
@@ -662,6 +663,171 @@ class WhatTheyDo(Guests):
             self.assertNotIn(secret, said.replace(f"/jam/x{word}", ""))
         self.assertIn("somebody joined the jam", said)
         self.assertNotIn("/jam/now", said, "each of them asks it every few seconds")
+
+
+class WhenSomethingIsNotThere(Guests):
+    def test_a_song_that_left_the_library_is_named_as_no_song(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        with mock.patch.object(guests.database, "get_track", return_value=None):
+            s = guests.now(lea)
+        self.assertEqual((s["now"]["title"], s["now"]["artist"], s["now"]["cover"]), ("A song", "", ""))
+        self.assertEqual({x["title"] for x in s["next"]}, {"A song"})
+
+    def test_a_cover_has_a_word_only_where_there_is_one(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        track = {"title": "T", "artist": "A", "album_id": 1}
+        get_track = mock.patch.object(guests.database, "get_track", return_value=track)
+        get_track.start()
+        self.addCleanup(get_track.stop)
+        with mock.patch.object(guests.database, "query", return_value=[{"art_hash": "0123456789abcdef"}]):
+            word = guests.now(lea)["now"]["cover"]
+        self.assertEqual(jam._jam.words.of("cover", word), "0123456789abcdef")
+        self.later()
+        with mock.patch.object(guests.database, "query", return_value=[]):
+            self.assertEqual(guests.now(lea)["now"]["cover"], "")
+
+    def test_a_line_of_the_queue_without_title_or_artist_has_empty_words(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        with mock.patch.object(guests.database, "get_track", return_value={"title": None, "artist": None, "album_id": 1}):
+            s = guests.now(lea)
+        self.assertEqual((s["now"]["title"], s["now"]["artist"]), ("", ""))
+
+    def test_a_first_look_does_not_wait_long_for_another_one(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        with guests._looking, mock.patch.object(guests, "_look", side_effect=AssertionError("it looked")):
+            self.assertEqual((guests.now(lea)["now"], guests.now(lea)["next"]), (None, []))
+
+    def test_a_song_without_title_artist_or_cover_is_found_with_empty_words(self):
+        jam.start(self.pl, "Sam")
+        bare = [{"id": self.songs[0], "title": None, "artist": None, "art_hash": None}]
+        with mock.patch.object(guests.database, "search_tracks", return_value=bare):
+            song = guests.search(jam._jam, "so")["songs"][0]
+        self.assertEqual((song["title"], song["artist"], song["cover"]), ("", "", ""))
+
+    def test_a_queue_with_no_device_to_play_on_shows_nothing(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        with mock.patch.object(self.pl, "device", None):
+            s = guests.now(lea)
+        self.assertEqual((s["now"], s["playing"], s["next"]), (None, False, []))
+
+    def test_an_empty_queue_has_no_song_that_plays(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        with mock.patch.object(self.pl, "queue", []), mock.patch.object(self.pl, "index", -1):
+            s = guests.now(lea)
+        self.assertEqual((s["now"], s["next"]), (None, []))
+        self.later()
+        with mock.patch.object(self.pl, "index", len(self.pl.queue)):
+            self.assertIsNone(guests.now(lea)["now"], "past the last one")
+
+    def test_while_the_queue_is_on_its_way_the_last_look_is_shown(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        with mock.patch.object(player, "in_turns", lambda: []):
+            self.assertEqual(guests.now(lea)["next"], [], "and nothing before a first look")
+        before = guests.now(lea)
+        self.later()
+        with mock.patch.object(player, "in_turns", lambda: []):
+            self.assertEqual(guests.now(lea)["next"], before["next"])
+            for why, what, said in (("song", guests.add, self.words()[4]), ("item", guests.take, self.item(1)), ("skip", guests.skip, self.item(0))):
+                self.refuses(why, what, lea, said)
+        self.assertEqual(self.pl.waiting_for(), {})
+
+    def test_a_busy_player_is_not_waited_for_long(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        before = guests.now(lea)
+        self.later()
+        self.pl.queue.pop()
+        held, go = threading.Event(), threading.Event()
+
+        def hold():
+            with self.pl.lock:
+                held.set()
+                go.wait(3)
+
+        busy = threading.Thread(target=hold)
+        busy.start()
+        try:
+            held.wait(3)
+            self.assertEqual(guests.now(lea)["next"], before["next"])
+        finally:
+            go.set()
+            busy.join()
+        self.assertEqual(len(guests.now(lea)["next"]), len(before["next"]) - 1)
+
+    def test_a_second_guest_does_not_wait_while_the_first_one_looks(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        before = guests.now(lea)
+        self.later()
+        with guests._looking, mock.patch.object(guests, "_look", side_effect=AssertionError("it looked")):
+            self.assertEqual(guests.now(lea)["next"], before["next"])
+
+    def test_a_song_that_cannot_be_added_says_so(self):
+        jam.start(self.pl, "Sam")
+        lea = jam.guest(self.lea())
+        self.refuses("song", guests.add, lea, jam._jam.words.word("song", 999999))
+        self.assertEqual((self.pl.waiting_for(), lea.added), ({}, 0))
+
+    def test_a_skip_that_the_device_refuses_does_not_count(self):
+        jam.start(self.pl, "Sam")
+        jam.let_skip(True)
+        lea = jam.guest(self.lea())
+        plays = self.item(0)
+        with mock.patch.object(self.pl, "guest_skips", side_effect=UpnpError("no")):
+            self.refuses("skip", guests.skip, lea, plays)
+        self.assertEqual(guests.skip(lea, plays), {"ok": True}, "the next one does not wait for it")
+
+    def test_a_skip_of_a_word_that_is_none_does_nothing(self):
+        jam.start(self.pl, "Sam")
+        jam.let_skip(True)
+        lea = jam.guest(self.lea())
+        self.refuses("skip", guests.skip, lea, "no such line")
+        self.assertEqual((self.pl.index, jam._jam.skipped), (0, float("-inf")))
+
+
+class WhatGoesWrongAtTheDoor(Guests):
+    def test_what_a_guest_sends_must_be_small_and_an_object(self):
+        jam.start(self.pl, "Sam")
+        lea = self.lea()
+        big = json.dumps({"song": "x" * door.MOST_FROM_GUEST}).encode()
+        for body, more in ((b"{", {}), (b"[1]", {}), (b"[" * 900, {}), (big, {}), (b"{}", {"Content-Type": "text/plain"})):
+            status, said = self.ask("POST", "/jam/add", body, lea, **more)
+            self.assertEqual((status, said["why"]), (400, "asked"), body[:20])
+        self.assertEqual(self.pl.waiting_for(), {})
+
+    def test_who_left_meanwhile_gets_nothing_and_no_line_in_the_log(self):
+        jam.start(self.pl, "Sam")
+        lea = self.lea()
+        with mock.patch.object(guests, "now", side_effect=OSError("gone")), self.assertRaises(http.client.RemoteDisconnected):
+            self.raw("GET", "/jam/now", secret=lea)
+        self.assertNotIn("an error", self.log.getvalue())
+
+    def test_an_error_after_the_answer_began_is_not_answered_twice(self):
+        jam.start(self.pl, "Sam")
+        lea = self.lea()
+
+        def half(handler, data, *a, **k):
+            handler.send_response(200)
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            raise RuntimeError
+
+        with mock.patch.object(door.DoorHandler, "send_json", autospec=True, side_effect=half) as said:
+            self.assertEqual(self.raw("GET", "/jam/now", secret=lea)[0], 200)
+        self.assertEqual(said.call_count, 1)
+
+    def test_the_log_says_once_who_came_new(self):
+        jam.start(self.pl, "Sam")
+        lea = self.lea()
+        self.ask("POST", "/jam/join", {"code": "", "name": "Lea B"}, lea)
+        self.assertEqual(self.log.getvalue().count("somebody joined the jam"), 1)
 
 
 class TheQueueRanOut(Guests):

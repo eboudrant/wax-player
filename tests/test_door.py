@@ -1,6 +1,7 @@
 """The port for outside (server/door.py): nothing answers before a sign-in, whatever is asked and however."""
 
 import contextlib
+import email.message
 import email.parser
 import http.client
 import io
@@ -16,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import access, admins, config, database, door, events, handler, otherserver, player, serverlog, signin
+from server import access, admins, config, database, door, events, handler, otherserver, outward, player, serverlog, signin
 from server.handler import Handler, Server
 
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE", "CONNECT", "ANYTHING")
@@ -193,6 +194,222 @@ class NobodyGetsIn(Doors):
             for h in ({}, {"X_Forwarded_For": "192.168.1.5"}, {"X_Real_Ip": "127.0.0.1"}):
                 self.assertEqual(self.ask(self.door, "GET", "/api/player", **h)[0], 200)
         self.assertEqual(said, [(True, True)] * 3)
+
+
+class EdgesTest(Doors):
+    def test_room_is_counted_by_what_the_system_gives(self):
+        try:
+            import resource
+        except ImportError:
+            self.skipTest("no such limit on this system")
+        for limit, room in ((16, 8), (400, min(door.MOST_OPEN, 100)), (resource.RLIM_INFINITY, door.MOST_OPEN)):
+            with mock.patch.object(resource, "getrlimit", return_value=(limit, limit)):
+                self.assertEqual(door.room(), room, limit)
+        with mock.patch.object(resource, "getrlimit", side_effect=OSError):
+            self.assertEqual(door.room(), door.MOST_OPEN)
+
+    def test_a_connection_that_is_gone_is_not_noted(self):
+        server = door.DoorServer(("127.0.0.1", 0), door.DoorHandler)
+        self.addCleanup(server.server_close)
+        server.known("gone")
+        server.guest("gone")
+        self.assertEqual((server._open, server._guests), ({}, set()))
+
+    def test_a_switch_that_cannot_be_looked_at_or_written_opens_nothing(self):
+        with mock.patch.object(signin, "carry_over", side_effect=OSError("full")), mock.patch.object(door, "follow") as follow:
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                door.start()
+        follow.assert_called_once_with()
+        self.assertIn("closed, the switch could not be looked at", log.getvalue())
+        with mock.patch.object(signin, "without_a_pin", side_effect=OSError("full")), mock.patch.object(door, "_open") as opened:
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                door.follow()
+        opened.assert_not_called()
+        self.assertIn("the switch could not be written down", log.getvalue())
+
+    def test_a_feed_that_leads_the_server_to_itself_is_turned_away(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            status, _, said = self.ask(self.door, "GET", "/auth/", User_Agent=outward.USER_AGENT)
+        self.assertEqual((status, json.loads(said)), (403, {"error": "a podcast is not here"}))
+
+    def test_a_body_that_stops_early_or_is_too_big_still_gets_its_no(self):
+        for length, sent in ((100, b"abc"), (door.MAX_BODY_BYTES + 1, b"")):
+            with contextlib.redirect_stdout(io.StringIO()), socket.create_connection(self.door, timeout=5) as s:
+                s.sendall(b"POST /api/x HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\n" % length + sent)
+                s.shutdown(socket.SHUT_WR)
+                said = b""
+                while part := s.recv(4096):
+                    said += part
+            self.assertEqual(said.split()[1], b"401", (length, said[:80]))
+
+
+class HandlerDecisionsTest(unittest.TestCase):
+    """One decision of the handler at a time, without a connection."""
+
+    def handler(self, command="GET", path="/", server=None, headers=None, body=b"", **attrs):
+        h = object.__new__(door.DoorHandler)
+        h.command, h.path, h.server = command, path, server
+        h.headers = email.message.Message()
+        for name, value in (headers or {}).items():
+            h.headers[name.replace("_", "-")] = value
+        h.rfile, h.wfile, h.connection = io.BytesIO(body), io.BytesIO(), mock.Mock()
+        h._who = h._guest = None
+        h._device, h._cookies = False, dict.fromkeys((door.SESSION, door.START, door.ASKED, door.ASKER, door.PASS), "")
+        h._counted = ""
+        for name, value in attrs.items():
+            setattr(h, name, value)
+        h.sent = []
+        h.send_response = lambda status, *a: h.sent.append(status)
+        h.send_header = lambda name, value: h.sent.append((name, value))
+        h.end_headers = lambda: None
+        h.send_json = lambda data, status=200, *a, **k: h.sent.append((status, data))
+        return h
+
+    def test_a_line_of_headers_is_read_no_further_than_what_is_left(self):
+        with mock.patch.object(door, "MOST_HEADERS", 20):
+            for most, got in ((-1, b"abcdefghij\n"), (5, b"abcde")):
+                self.assertEqual(door._Headers(io.BytesIO(b"abcdefghij\n")).readline(most), got)
+            with self.assertRaises(http.client.LineTooLong):
+                door._Headers(io.BytesIO(b"x" * 30)).readline()
+
+    def test_who_is_counted_as_which_person(self):
+        device = {"device": "abc", "address": "", "profile": "p"}
+        self.assertEqual(self.handler(_who=device, _device=True)._person(), "device abc")
+        self.assertEqual(self.handler(_who={"address": "Kim@Example.com"})._person(), "kim@example.com")
+        self.assertEqual(self.handler(_device=True)._person(), "")
+        self.assertEqual(self.handler(_guest=object())._person(), door.GUESTS)
+
+    def test_a_device_gets_none_of_the_sign_in_pages_and_nothing_before_it_is_known(self):
+        self.assertFalse(self.handler(_device=True)._let_in("/auth/"))
+        self.assertFalse(self.handler(_device=True)._let_in("/api/albums"))
+        self.assertTrue(self.handler(_device=True, _who={})._let_in("/api/albums"))
+        self.assertFalse(self.handler(_device=True, _who={})._let_in("/auth/"))
+        self.assertTrue(self.handler()._let_in("/api/hello"))
+
+    def test_only_a_door_is_told_that_a_connection_is_known(self):
+        server = mock.Mock(spec=door.DoorServer)
+        h = self.handler(server=server)
+        h._stay()
+        server.known.assert_called_once_with(h.connection)
+        self.handler(server=mock.Mock())._stay()
+
+    def test_a_guest_is_counted_and_noted_by_a_door_only(self):
+        for server, noted in ((mock.Mock(spec=door.DoorServer), 1), (mock.Mock(spec=["guest"]), 0)):
+            h = self.handler(path="/jam/now", server=server)
+            h._from_this_page = lambda: True
+            with mock.patch.object(door.jam, "guest", return_value=object()), mock.patch.object(door._answers, "enter", return_value=True):
+                self.assertTrue(h._for_guests("s"))
+            self.assertEqual((server.guest.call_count, h._counted), (noted, door.GUESTS))
+
+    def test_what_a_guest_sends_needs_a_length_and_a_kind(self):
+        for headers in ({}, {"Content_Length": "2"}):
+            with self.assertRaises(door.jam.Refused):
+                self.handler("POST", headers=headers, body=b"{}")._small_json()
+        self.assertEqual(self.handler("POST", headers={"Content_Length": "2", "Content_Type": "application/json"}, body=b"{}")._small_json(), {})
+
+    def test_a_device_that_comes_needs_a_length_a_size_and_a_kind(self):
+        kind = "application/json"
+        for headers in ({}, {"Content_Length": str(door.invitation.MOST_BODY + 1), "Content_Type": kind}, {"Content_Length": "2"}):
+            h = self.handler("POST", headers=headers, body=b"{}")
+            h._take_body = mock.Mock()
+            h._say_no = mock.Mock()
+            with mock.patch.object(door.invitation, "redeem") as redeem:
+                h._join()
+            redeem.assert_not_called()
+            self.assertEqual(h._say_no.call_args.args[0].why, "unclear", headers)
+
+    def test_somebody_who_joins_anew_is_said_once_and_no_more_than_the_log_holds(self):
+        for guest, room, said in ((None, True, True), (None, False, False), (object(), True, False)):
+            h = self.handler("POST", _guest=guest, _pass="")
+            with (
+                mock.patch.object(door.jam, "join", return_value=("secret", 1)),
+                mock.patch.object(door._guests, "one_more", return_value=room),
+                mock.patch("builtins.print") as printed,
+            ):
+                h._from_guest("/jam/join", {})
+            self.assertEqual(printed.called, said, (guest, room))
+
+    def test_the_jams_page_names_its_own_script_by_the_name_for_outside_when_there_is_one(self):
+        for name, command in (("", "GET"), ("music.example.com", "HEAD")):
+            h = self.handler(command, "/jam")
+            with mock.patch.object(door.signin, "host", return_value=name):
+                h._jams_file("/jam")
+            rules = dict(x for x in h.sent if isinstance(x, tuple))["Content-Security-Policy"]
+            self.assertIn("script-src https://music.example.com/jam/page.js;" if name else "script-src 'self';", rules)
+            self.assertEqual(bool(h.wfile.getvalue()), command == "GET")
+
+    def test_a_body_is_read_until_it_stops_or_the_time_is_up(self):
+        h = self.handler("POST", headers={"Content_Length": "10"}, body=b"abc")
+        h.rfile = mock.Mock(read1=mock.Mock(side_effect=[b"abc", b""]))
+        h._take_body()
+        self.assertEqual(h.rfile.read1.call_count, 2)
+        h.rfile.read1.reset_mock()
+        with mock.patch.object(door, "REST", -1):
+            h._take_body()
+        h.rfile.read1.assert_not_called()
+
+    def test_a_request_that_was_counted_gives_its_place_back_and_no_other_does(self):
+        for counted in ("", door.GUESTS):
+            h = self.handler(_counted=counted)
+            with mock.patch.object(door.Handler, "handle_one_request"), mock.patch.object(door._answers, "leave") as leave:
+                h.handle_one_request()
+            self.assertEqual((leave.call_count, h._counted), (1 if counted else 0, ""))
+            h._counted = counted
+            with mock.patch.object(door.Handler, "handle_one_request", side_effect=OSError), mock.patch.object(door._answers, "leave") as leave:
+                with self.assertRaises(OSError):
+                    h.handle_one_request()
+            self.assertEqual((leave.call_count, h._counted), (1 if counted else 0, ""), "also when it failed")
+
+    def test_a_press_without_its_length_says_nothing(self):
+        h = self.handler("POST", headers={"Content_Type": "application/x-www-form-urlencoded"}, body=b"answer=yes")
+        h._take_body, h._go = mock.Mock(), mock.Mock()
+        with mock.patch.object(door.letin, "who", return_value={"address": "a"}), mock.patch.object(door.letin, "answer") as answer:
+            h._pressed()
+        answer.assert_not_called()
+        h._go.assert_called_once_with("/auth/device?why=press")
+
+    def test_a_sign_in_that_cannot_begin_goes_back_where_it_came_from(self):
+        for path, asked, to in (("/auth/google", None, "/auth/?why=down"), ("/auth/google?for=device", ("1", "x"), "/auth/device?why=down")):
+            h = self.handler(path=path, _go=mock.Mock())
+            error = door.signin.SignInError("down")
+            with mock.patch.object(door.letin, "read", return_value=asked), mock.patch.object(door.signin, "begin", side_effect=error):
+                h._start()
+            h._go.assert_called_once_with(to)
+
+    def test_the_page_sends_only_its_headers_when_only_those_are_asked_for(self):
+        for command in ("GET", "HEAD"):
+            h = self.handler(command, _who={"address": "a"})
+            h._takes_gzip = lambda: False
+            with mock.patch.object(door.pagefiles, "page", return_value="<html >x"), mock.patch.object(door.pagefiles, "may", return_value={}):
+                h._page()
+            self.assertEqual(b"data-outside" in h.wfile.getvalue(), command == "GET")
+
+    def test_only_their_own_browser_may_be_said_goodbye_to(self):
+        h = self.handler(_who={"address": "kim@example.com"})
+        for zone, may in ((None, False), (mock.Mock(whose="kim@example.com"), True), (mock.Mock(whose="sam@example.com"), False)):
+            with mock.patch.object(door.player, "existing_zone", return_value=zone):
+                self.assertEqual(h._may_say_bye("c"), may)
+
+    def test_only_their_own_browser_is_listed_and_only_while_it_is_there(self):
+        h = self.handler(_who={"address": "kim@example.com"})
+        h._zone = mock.Mock()
+        h._zone.return_value.zone_udn.return_value = "own"
+        there = {"selected": "own", "queue_mode": "", "queue_auto": False, "renderers": [{"udn": "own"}, {"udn": "the-house"}]}
+        for dev, udns in ((mock.Mock(), ["own"]), (None, [])):
+            with (
+                mock.patch.object(door.renderers, "status", return_value=there),
+                mock.patch.object(door.renderers, "get", return_value=dev),
+                mock.patch.object(door.browser, "said", side_effect=lambda u: u),
+                mock.patch.object(door.capabilities, "of", return_value={}),
+            ):
+                self.assertEqual([r["udn"] for r in h._renderers()["renderers"]], udns)
+
+    def test_errors_of_outside_do_not_fill_the_log(self):
+        for room, said in ((True, 1), (False, 0)):
+            h = self.handler()
+            with mock.patch.object(door._errors, "one_more", return_value=room), mock.patch.object(door.Handler, "_tell") as tell:
+                h._tell(ValueError())
+            self.assertEqual(tell.call_count, said)
 
 
 class HomeTest(Doors):

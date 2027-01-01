@@ -5,6 +5,7 @@ import socket
 import subprocess
 import threading
 import time
+import unittest
 from unittest import mock
 
 import test_door
@@ -17,6 +18,133 @@ from server import config, database, door, outward, podcastrelay, podcasts, prof
 URL = "https://files.example/walk1.mp3"
 SIZE = 3_000_000
 SOUND = b"ID3\x04" + bytes(i * 7 % 251 for i in range(SIZE - 4))
+
+
+class DecisionsTest(unittest.TestCase):
+    """One rule at a time, without a publisher."""
+
+    def setUp(self):
+        for obj, name, value in ((podcastrelay, "_known", {}), (podcastrelay, "_missed", {}), (podcastrelay, "_readers", set()),
+                                 (config, "METADATA_ONLINE", True)):  # fmt: skip
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_which_first_bytes_are_played(self):
+        for head, what in (
+            (b"FORM\0\0\0\0AIFF", "audio/aiff"), (b"FORM\0\0\0\0AIFC", "audio/aiff"), (b"FORM\0\0\0\x008SVX", ""), (b"RIFF\0\0\0\0AVI ", ""),
+            (b"\xff\xf1\x50", "audio/aac"), (b"\xff\xfb\x90", "audio/mpeg"), (b"\xff\xfb", ""), (b"\xfe\xfb\x90", ""),
+            (b"\xff\xfd\x90", ""), (b"\xff\xfb\xf0", ""), (b"\xff\xfb\x9c", ""), (b"\xff\xf1", ""),
+        ):  # fmt: skip
+            self.assertEqual(podcastrelay.kind(head), what, head)
+
+    def answer(self, status=206, said="bytes 0-9/100", **headers):
+        return mock.MagicMock(status=status, headers={"Content-Range": said, **headers})
+
+    def part(self, answer, start=0, end=9, mark="", gently=False):
+        with mock.patch.object(outward, "open", return_value=answer):
+            return podcastrelay._part("u", start, end, mark, gently)
+
+    def test_only_the_part_that_was_asked_for_is_taken(self):
+        self.assertEqual(self.part(self.answer(ETag='"v"'))[1:], (9, 100, '"v"'))
+        self.assertEqual(self.part(self.answer(ETag='W/"v"'), end=None, gently=True)[1:], (9, 100, ""))
+        for answer, start, end in (
+            (self.answer(200), 0, 9), (self.answer(said="bytes 1-9/100"), 0, 9), (self.answer(said="bytes 0-10/100"), 0, 9),
+            (self.answer(said="bytes 5-4/100"), 5, 9), (self.answer(said="bytes 0-100/100"), 0, None), (self.answer(said="nonsense"), 0, 9),
+        ):  # fmt: skip
+            with self.assertRaises(outward.Refused, msg=(answer.headers, start, end)):
+                self.part(answer, start, end)
+            answer.close.assert_called_once_with()
+        with self.assertRaises(podcastrelay.Changed):
+            self.part(self.answer(200), mark='"v"')
+
+    def test_what_is_taken_stops_at_the_end_or_at_enough(self):
+        self.assertEqual(podcastrelay._take(mock.Mock(read=mock.Mock(side_effect=[b"ab", b""])), 5), b"ab")
+        with mock.patch.object(podcastrelay, "FIRST", -1):
+            self.assertEqual(podcastrelay._take(mock.Mock(read=mock.Mock(side_effect=[b"abcde"])), 5), b"abcde", "enough, however late")
+            with self.assertRaises(outward.Refused):
+                podcastrelay._take(mock.Mock(read=mock.Mock(side_effect=[b"ab"])), 5)
+
+    def test_a_version_that_is_new_at_each_request_is_not_relied_on(self):
+        def looked(before, address="u", size=100, mark='"b"'):
+            answer = self.answer()
+            answer.read.side_effect = [b"ID3\x04" + bytes(6)]
+            with mock.patch.object(podcastrelay, "_part", return_value=(answer, 9, size, mark)):
+                return podcastrelay._look(1, address, before).mark
+
+        before = podcastrelay.File("u", "u", 100, '"a"', "audio/mpeg", "v")
+        self.assertEqual(looked(before), "")
+        for got in (looked(None), looked(before, address="w"), looked(before, size=101), looked(before, mark='"a"')):
+            self.assertTrue(got)
+
+    def test_what_is_known_is_asked_again_when_wanted_anew_elsewhere_or_long_ago(self):
+        def found(number, address, before, gently):
+            return podcastrelay.File(address, address, 1, "", "audio/mpeg", "v")
+
+        with mock.patch.object(podcastrelay, "_look", side_effect=found) as look, mock.patch.object(podcastrelay, "KNOWN", 2):
+            for args, asked in (((1, "u"), 1), ((1, "u"), 1), ((1, "u", True), 2), ((1, "w"), 3)):
+                podcastrelay.file(*args)
+                self.assertEqual(look.call_count, asked, args)
+            with mock.patch.object(podcastrelay, "HOLDS", -1):
+                podcastrelay.file(1, "w")
+            self.assertEqual(look.call_count, 4)
+            podcastrelay.file(2, "u")
+            podcastrelay.file(3, "u")
+        self.assertEqual(sorted(podcastrelay._known), [2, 3])
+
+    def test_a_miss_holds_for_a_while_for_that_address_and_not_for_busy_or_ahead(self):
+        with mock.patch.object(podcastrelay, "_look", side_effect=outward.Refused("gone")) as look:
+            podcastrelay._missed[9] = "u", 404, time.monotonic() - 1
+            for args in ((1, "u"), (2, "u", False, True)):
+                with self.assertRaises(podcastrelay.Failed):
+                    podcastrelay.file(*args)
+            self.assertEqual(list(podcastrelay._missed), [1], "the old one is gone, and what nobody played is not noted")
+            for address, asked in (("u", 2), ("w", 3)):
+                with self.assertRaises(podcastrelay.Failed):
+                    podcastrelay.file(1, address)
+                self.assertEqual(look.call_count, asked)
+        with mock.patch.object(config, "METADATA_ONLINE", False), self.assertRaises(podcastrelay.Failed):
+            podcastrelay.file(1, "u")
+
+    def reader(self, file, **more):
+        """A reader that opened nothing yet."""
+        with mock.patch.object(podcastrelay.Reader, "_open"), mock.patch.object(podcastrelay, "_mind"):
+            r = podcastrelay.Reader(file, 1, 9)
+        vars(r).update(more)
+        return r
+
+    def test_another_size_or_version_is_another_file(self):
+        for mark, size, said, same in (('"a"', 100, '"a"', True), ('"a"', 100, '"b"', False), ("", 100, '"b"', True), ("", 101, "", False)):
+            r = self.reader(podcastrelay.File("u", "u", 100, mark, "audio/mpeg", "v"))
+            with mock.patch.object(podcastrelay, "_part", return_value=(mock.Mock(at="u"), 9, size, said)):
+                if same:
+                    r._open()
+                else:
+                    with self.assertRaises(podcastrelay.Changed):
+                        r._open()
+
+    def test_a_publisher_that_is_slow_is_left_only_when_little_came(self):
+        for least, got in ((1000, b""), (5, b"abcdefgh")):
+            answer = mock.Mock(read=mock.Mock(return_value=b"abcdefgh"))
+            r = self.reader(podcastrelay.File("u", "u", 100, "", "audio/mpeg", "v"), _answer=answer, _until=100)
+            with mock.patch.multiple(podcastrelay, SLOW_SECONDS=0, SLOW_BYTES=least):
+                self.assertEqual(r._next(), got, least)
+
+    def test_only_as_many_away_hold_a_place_and_only_theirs_make_room_for_them(self):
+        away = [mock.Mock(outside=True, holds=True, let_go=mock.Mock(return_value=False)) for _ in range(podcastrelay.AWAY)]
+        home = mock.Mock(outside=False, holds=True, let_go=mock.Mock(return_value=True))
+        podcastrelay._readers.update([*away, home])
+        for outside, fits in ((True, False), (False, True)):
+            reader = mock.Mock(outside=outside, holds=False)
+            if fits:
+                podcastrelay.Reader._enter(reader)
+            else:
+                with self.assertRaises(outward.Refused):
+                    podcastrelay.Reader._enter(reader)
+            self.assertEqual(reader.holds, fits)
+        self.assertFalse(podcastrelay._make_room(True))
+        home.let_go.assert_not_called()
+        self.assertTrue(podcastrelay._make_room(False))
 
 
 class Publisher(test_outward.Internet, test_door.Doors):

@@ -166,5 +166,119 @@ class ListsTest(unittest.TestCase):
             self.assertEqual(capabilities.levelling_off(dev), "db")
 
 
+class LookTest(unittest.TestCase):
+    def setUp(self):
+        for name in ("_facts", "_look_at", "_refused", "_missed"):
+            p = mock.patch.object(capabilities, name, {})
+            p.start()
+            self.addCleanup(p.stop)
+        self.dev = logic.ScriptedRenderer(udn="uuid:cap-look")
+        self.dev.services[CM] = Service(CM, "", "")
+        streammagic._known[self.dev.udn] = False
+        self.addCleanup(streammagic._known.pop, self.dev.udn, None)
+        self.lists = {"rc": {"SetVolume"}, "avt": {"Play", "SetNextAVTransportURI"}}
+        self.sink = "http-get:*:audio/flac:*"
+
+    def look(self, dev=None):
+        dev = dev or self.dev
+
+        def call(service_type, action, **args):
+            if isinstance(self.sink, Exception):
+                raise self.sink
+            return {"Sink": self.sink} if self.sink is not None else {}
+
+        names = lambda d, t: self.lists["rc" if t == RC else "avt"]  # noqa: E731
+        with mock.patch.object(capabilities, "action_names", side_effect=names) as asked, mock.patch.object(dev, "call", call):
+            capabilities.look(dev)
+        return asked.call_count
+
+    def formats(self, sink):
+        capabilities._look_at.clear()
+        capabilities._facts.clear()
+        self.sink = sink
+        self.look()
+        return capabilities.of(self.dev)["formats"]
+
+    def test_the_formats_a_device_says(self):
+        self.assertEqual(self.formats("http-get:*:*:*"), list(capabilities.FORMATS))
+        self.assertEqual(self.formats("http-get:*:audio/*:*"), list(capabilities.FORMATS))
+        self.assertEqual(self.formats("http-get:*:AUDIO/WAV;x=1:*,junk"), ["wav"])
+        self.assertEqual(self.formats("http-get:*:video/mp4:*"), [])
+        for nothing in ("", None, "junk", UpnpError("no")):
+            self.assertIsNone(self.formats(nothing), nothing)
+        del self.dev.services[CM]
+        self.assertIsNone(self.formats("http-get:*:audio/flac:*"))
+
+    def test_asked_again_after_a_while_until_it_answers_all(self):
+        self.lists, self.sink = {"rc": set(), "avt": set()}, None
+        self.assertEqual(self.look(), 2)
+        c = capabilities.of(self.dev)
+        self.assertEqual((c["volume"], c["gapless"], c["seek"], c["formats"]), ("", None, None, None))
+        self.assertEqual(self.look(), 0, "not at once")
+        capabilities._look_at[self.dev.udn] -= capabilities.LOOK_AGAIN
+        self.lists, self.sink = {"rc": {"SetVolume"}, "avt": {"Seek"}}, "http-get:*:audio/flac:*"
+        self.assertEqual(self.look(), 2)
+        capabilities._look_at[self.dev.udn] -= 10 * capabilities.LOOK_AGAIN
+        self.assertEqual(self.look(), 0, "all is known")
+
+    def test_what_was_known_stays_when_it_stops_answering(self):
+        self.sink = None
+        self.look()
+        capabilities._look_at.clear()
+        self.lists = {"rc": set(), "avt": set()}
+        self.look()
+        self.assertEqual(capabilities.of(self.dev)["gapless"], True)
+
+    def test_a_list_that_did_not_come_is_asked_for_again(self):
+        for lists, sink in (({"rc": set(), "avt": {"Play"}}, "http-get:*:audio/flac:*"), ({"rc": {"SetVolume"}, "avt": {"Play"}}, None)):
+            capabilities._look_at.clear()
+            self.lists, self.sink = lists, sink
+            self.look()
+            self.assertLess(capabilities._look_at[self.dev.udn], float("inf"), lists)
+
+    def test_a_device_without_those_services_has_nothing_more_to_say(self):
+        del self.dev.services[RC], self.dev.services[CM]
+        self.lists = {"rc": set(), "avt": {"Play"}}
+        self.look()
+        self.assertEqual(capabilities._look_at[self.dev.udn], float("inf"))
+
+    def test_a_browser_is_not_asked_and_has_its_volume(self):
+        browser = logic.ScriptedRenderer(udn="browser:cap")
+        self.assertEqual(self.look(browser), 0)
+        capabilities.volume_refused(browser.udn)
+        self.assertEqual((capabilities.volume_off(browser), capabilities.levelling_off(browser)), ("", ""))
+        self.assertEqual(capabilities.levelling_off(None), "volume")
+
+    def test_looking_in_the_background(self):
+        known = logic.ScriptedRenderer(udn="uuid:cap-known")
+        capabilities._look_at[known.udn] = float("inf")
+        with mock.patch.object(capabilities.threading, "Thread") as thread:
+            capabilities.look_soon([self.dev, known, logic.ScriptedRenderer(udn="browser:1")])
+        self.assertEqual([c.kwargs["args"] for c in thread.call_args_list], [(self.dev,)])
+        self.assertIs(thread.call_args.kwargs["target"], capabilities.look)
+        thread.return_value.start.assert_called_once()
+
+    def test_a_volume_that_moves_takes_a_refusal_back(self):
+        udn = self.dev.udn
+        capabilities.volume_moved(udn, False)
+        capabilities.volume_moved(udn, True)
+        capabilities.volume_moved(udn, False)
+        self.assertEqual(capabilities.volume_off(self.dev), "", "the misses are counted anew")
+        capabilities.volume_moved(udn, False)
+        self.assertEqual(capabilities.volume_off(self.dev), "refused")
+        capabilities.volume_moved(udn, True)
+        self.assertEqual(capabilities.volume_off(self.dev), "")
+
+    def test_a_group_of_rooms_is_not_held_to_one_refusal(self):
+        capabilities.volume_refused(self.dev.udn)
+        with mock.patch.object(capabilities.sonos, "room_names", return_value=["One", "Two"]):
+            self.assertEqual(capabilities.volume_off(self.dev), "")
+
+    def test_the_list_of_actions_says_there_is_no_volume(self):
+        self.lists = {"rc": {"GetVolume"}, "avt": {"Play"}}
+        self.look()
+        self.assertEqual(capabilities.volume_off(self.dev), "none")
+
+
 if __name__ == "__main__":
     unittest.main()

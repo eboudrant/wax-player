@@ -16,7 +16,7 @@ from unittest import mock
 
 import test_player_logic as logic
 
-from server import config, database, player, renderers, streammagic
+from server import config, database, player, renderers, sleeptimer, streammagic
 from server.handler import Handler
 from server.upnp.device import AVT, UpnpError
 
@@ -880,6 +880,49 @@ class SleepTest(unittest.TestCase):
             self.pl.go_to_sleep()
         self.assertEqual(FakeCambridge.asked, ["NETWORK"])
         self.assertNotIn("Pause", self.dev.calls)
+
+
+class TimerRulesTest(unittest.TestCase):
+    """What is kept of a timer, and what a restart brings back."""
+
+    def setUp(self):
+        self.t = sleeptimer.SleepTimer(mock.Mock(repeat="off", index=0))
+        p = mock.patch.object(sleeptimer.time, "time", lambda: 10_000.0)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_time_or_a_place_that_makes_no_sense_is_refused(self):
+        for minutes in (None, 0, 0.5, sleeptimer.MAX_MINUTES + 1):
+            with self.assertRaisesRegex(ValueError, "minutes"):
+                self.t.set(minutes)
+        with self.assertRaisesRegex(ValueError, "after"):
+            self.t.set(after="disc")
+        self.assertFalse(self.t.armed)
+        self.assertIsNone(self.t.json())
+        self.assertIsNone(self.t.saved())
+
+    def test_what_was_saved_comes_back_unless_it_makes_no_sense(self):
+        for bad in (None, "x", {}, {"at": True}, {"at": "soon", "after": "disc"}):
+            self.t.set(5)
+            self.t.restore(bad)
+            self.assertFalse(self.t.armed, bad)
+        self.t.restore({"after": "track"})
+        self.assertEqual((self.t.json(), self.t.ends_here()), ({"after": "track", "left": None}, True))
+        self.t.restore({"at": 10_060})
+        self.assertEqual((self.t.saved(), self.t.due()), ({"at": 10_060.0, "after": ""}, False))
+        past = 10_000 - sleeptimer.TRIES - 1
+        self.t.restore({"at": past})
+        self.assertFalse(self.t.armed)
+        self.assertEqual(self.t.saved(), {"at": past, "after": ""}, "the server may start once more")
+        self.assertFalse(self.t.due())
+
+    def test_the_album_ends_here_when_the_track_repeats_or_nothing_follows(self):
+        self.t.set(after="album")
+        self.t.pl.repeat = "one"
+        self.assertTrue(self.t.ends_here())
+        self.t.pl.repeat = "off"
+        self.t.pl._first_there.return_value = None
+        self.assertTrue(self.t.ends_here())
 
 
 if __name__ == "__main__":

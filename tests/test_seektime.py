@@ -188,6 +188,33 @@ class HintAndFrameTest(unittest.TestCase):
         self.assertEqual(seektime._flac_first_frame_after(io.BytesIO(buf), 0, len(buf), 4096), (10, 409600))
         self.assertIsNone(seektime._flac_first_frame_after(io.BytesIO(buf), 0, len(buf), 4096, total=1000))
 
+    def test_a_header_cut_before_its_check_byte_is_none(self):
+        head = bytes([0xFF, 0xF8, 0x79, 0x18, 1, 0x0F])  # a block size of two bytes, of which one is there
+        self.assertIsNone(seektime._flac_frame_at(head, 0, 4096))
+
+    @staticmethod
+    def _info(rate: int, maxbs: int) -> bytes:
+        info = struct.pack(">HH", 16, maxbs) + bytes(6) + ((rate << 44) | (1 << 41) | (15 << 36)).to_bytes(8, "big") + bytes(16)
+        return b"fLaC" + bytes([0x80, 0, 0, len(info)]) + info
+
+    def test_a_flac_without_a_rate_or_without_a_block_size_is_not_sought(self):
+        for rate, maxbs in ((0, 4096), (44100, 0)):
+            with self.assertRaisesRegex(seektime.SeekError, "without a sample rate"):
+                seektime._flac_byte_at(io.BytesIO(self._info(rate, maxbs)), 100, 1.0)
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.flac"
+            for rate, maxbs, found in ((0, 4096, (0, 0)), (44100, 0, None)):
+                f.write_bytes(self._info(rate, maxbs))
+                with mock.patch.object(seektime, "_flac_first_frame_after", return_value=found):
+                    self.assertIsNone(seektime.time_of_byte(f, 0), (rate, maxbs))
+
+    def test_the_walk_forward_stops_at_a_frame_that_does_not_go_forward(self):
+        data = self._info(10, 4096) + bytes(100)
+        first = len(data) - 100
+        for nxt, want in ([(first + 5, 10), None], (first + 5, 1.0)), ([(first + 5, 0)], (first, 0.0)), ([(first + 5, 99)], (first, 0.0)):
+            with mock.patch.object(seektime, "_flac_first_frame_after", side_effect=nxt):
+                self.assertEqual(seektime._flac_byte_at(io.BytesIO(data), first, 2.0), want, nxt)
+
     def test_a_damaged_file_is_a_seek_error(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "cut.flac"
@@ -196,6 +223,144 @@ class HintAndFrameTest(unittest.TestCase):
                 seektime.byte_at(f, 10)
             with self.assertRaises(seektime.SeekError):
                 seektime.time_of_byte(f, 100)
+
+
+class MadeByHandTest(unittest.TestCase):
+    """WAV, AIFF, MP3 and damaged files written byte for byte."""
+
+    # an MPEG-1 layer III frame of 128 kbit/s at 44.1 kHz: 417 bytes
+    FRAME = b"\xff\xfb\x90\x00" + bytes(413)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def file(self, name: str, data: bytes) -> Path:
+        f = self.dir / name
+        f.write_bytes(data)
+        return f
+
+    def refused(self, name: str, data: bytes, words: str):
+        with self.subTest(name=name, words=words), self.assertRaisesRegex(seektime.SeekError, words):
+            seektime.byte_at(self.file(name, data), 1.0, 10.0)
+
+    @staticmethod
+    def chunk(cid: bytes, data: bytes, order: str = "<") -> bytes:
+        return cid + struct.pack(order + "I", len(data)) + data + bytes(len(data) % 2)
+
+    def test_what_cannot_be_sought_says_why(self):
+        self.refused("a.flac", b"RIFF" + bytes(20), "not a FLAC file")
+        self.refused("b.flac", b"fLaC" + bytes([1, 0, 0, 0]), "metadata cut short")
+        self.refused("c.flac", b"fLaC" + bytes([0x81, 0, 0, 0]), "without a sample rate")
+        self.refused("a.mp3", bytes(3000), "no MP3 frame")
+        self.refused("a.wav", b"RIFF\0\0\0\0WAVE", "no data chunk")
+        self.refused("b.wav", b"RIFF\0\0\0\0WAVE" + self.chunk(b"data", bytes(8)), "WAV without a format")
+        self.refused("c.wav", b"RIFF\0\0\0\0WAVE" + self.chunk(b"fmt ", bytes(4)), "cannot be read for seeking")
+        self.refused("a.aiff", b"FORM\0\0\0\0AIFF", "no sound data chunk")
+        self.refused("b.aif", b"FORM\0\0\0\0AIFF" + self.chunk(b"SSND", bytes(16), ">"), "AIFF without a format")
+        self.refused("a.m4a", bytes(20), "no time seek for .m4a")
+
+    def test_a_short_mp3_ends_where_the_file_does(self):
+        f = self.file("a.mp3", b"\xff\xfb\x10\x00" + bytes(100) + b"\xff\xfb\x10\x00")
+        with mock.patch.object(seektime, "_mp3_frame", side_effect=lambda buf, i: (104, 44100, 1152) if i in (0, 104) else None):
+            self.assertEqual(seektime.byte_at(f, 0, 10)[0], 0)
+
+    def test_a_table_of_contents_that_is_cut_off_is_none(self):
+        self.assertIsNone(seektime._xing_toc(b"Xing" + (4).to_bytes(4, "big") + bytes(99), 0))
+
+    def test_a_format_with_half_of_it_missing(self):
+        for name, channels, align in (("rate", 0, 2), ("align", 10, 0)):
+            fmt = struct.pack("<HHIIHH", 1, 1, channels, 0, align, 16)
+            self.refused(f"{name}.wav", b"RIFF\0\0\0\0WAVE" + self.chunk(b"fmt ", fmt) + self.chunk(b"data", bytes(8)), "WAV without a format")
+        rate = bytes([0x40, 0x02, 0xA0]) + bytes(7)
+        head = b"FORM\0\0\0\0AIFF" + self.chunk(b"COMM", struct.pack(">hIh", 0, 50, 16) + rate, ">")
+        self.refused("c.aiff", head + self.chunk(b"SSND", bytes(16), ">"), "AIFF without a format")
+        self.assertGreaterEqual(seektime._ieee_extended(bytes(2) + (1 << 63).to_bytes(8, "big")), 0.0)
+
+    def test_wav_past_other_chunks_and_never_past_the_end(self):
+        fmt = struct.pack("<HHIIHH", 1, 1, 10, 20, 2, 16)
+        head = b"RIFF\0\0\0\0WAVE" + self.chunk(b"LIST", b"odd") + self.chunk(b"fmt ", fmt)
+        f = self.file("a.wav", head + self.chunk(b"data", bytes(100)))
+        data = len(head) + 8
+        self.assertEqual(seektime.byte_at(f, 2.0), (data + 40, 2.0))
+        self.assertEqual(seektime.byte_at(f, 100.0), (data + 98, 4.9), "the last sample")
+
+    def test_aiff_with_an_offset_and_a_chunk_before(self):
+        rate = bytes([0x40, 0x02, 0xA0]) + bytes(7)  # 10 Hz as an 80-bit number
+        head = b"FORM\0\0\0\0AIFF" + self.chunk(b"NAME", b"odd", ">") + self.chunk(b"COMM", struct.pack(">hIh", 1, 50, 16) + rate, ">")
+        f = self.file("a.aiff", head + self.chunk(b"SSND", struct.pack(">II", 4, 0) + bytes(104), ">"))
+        data = len(head) + 16
+        self.assertEqual(seektime.byte_at(f, 2.0), (data + 4 + 40, 2.0))
+        self.assertEqual(seektime.byte_at(f, 100.0), (data + 4 + 98, 4.9))
+        self.assertEqual(seektime._ieee_extended(bytes(10)), 0.0)
+
+    def test_mp3_past_its_tags_by_proportion(self):
+        tag = b"ID3\x03\x00\x00\x00\x00\x01\x00" + bytes(128)
+        f = self.file("a.mp3", tag + self.FRAME * 100 + b"TAG" + bytes(125))
+        for seconds, duration, frame in ((0, 10, 0), (5, 10, 50), (99, 10, 99), (-3, 10, 0), (5, 0, 0)):
+            with self.subTest(seconds=seconds, duration=duration):
+                offset, at = seektime.byte_at(f, seconds, duration)
+                self.assertEqual(at, seconds)
+                self.assertEqual((offset - len(tag)) % 417, 0, "the start of a frame")
+                self.assertLessEqual(abs((offset - len(tag)) // 417 - frame), 1)
+
+    def test_mp3_with_a_table_of_contents(self):
+        # the table says that half the time is already three quarters of the way
+        toc = bytes(i * 192 // 50 if i < 50 else 192 + (i - 50) * 63 // 50 for i in range(100))
+        for flags, before in ((4, b""), (7, bytes(8))):
+            head = b"Xing" + flags.to_bytes(4, "big") + before + toc
+            f = self.file(f"{flags}.mp3", self.FRAME[:36] + head + self.FRAME[36 + len(head) :] + self.FRAME * 99)
+            half, _ = seektime.byte_at(f, 5, 10)
+            self.assertAlmostEqual(half / f.stat().st_size, 0.75, delta=0.02, msg=str(flags))
+            self.assertGreaterEqual(seektime.byte_at(f, 10, 10)[0], half)
+        none = self.file("none.mp3", self.FRAME[:36] + b"Info" + bytes(8) + self.FRAME[48:] + self.FRAME * 99)
+        self.assertAlmostEqual(seektime.byte_at(none, 5, 10)[0] / none.stat().st_size, 0.5, delta=0.02, msg="a header without a table")
+
+    def test_no_frame_where_the_guess_lands(self):
+        f = self.file("a.mp3", self.FRAME * 2 + bytes(100_000))
+        self.assertEqual(seektime.byte_at(f, 5, 10), (f.stat().st_size // 2, 5))
+
+    def test_a_flac_that_does_not_say_its_length(self):
+        data, starts = HintAndFrameTest()._flac_with(b"", range(0))
+        unknown = data[:21] + bytes([data[21] & 0xF0]) + bytes(4) + data[26:]
+        self.assertEqual(seektime._flac_info(io.BytesIO(unknown))[2], 0)
+        f = self.file("a.flac", unknown)
+        self.assertEqual(seektime.byte_at(f, 10 * 4096 / 44100 + 0.01), (starts[10], 10 * 4096 / 44100))
+        self.assertIn(seektime.byte_at(f, 999.0)[0], starts[-2:], "near the end: nothing says where the last frame ends")
+
+    def test_headers_that_are_none(self):
+        for bad in (
+            b"\xff\xfb",
+            b"\x00\xfb\x90\x00",
+            b"\xff\x1b\x90\x00",
+            b"\xff\xeb\x90\x00",
+            b"\xff\xfb\xf0\x00",
+            b"\xff\xfb\x00\x00",
+            b"\xff\xfb\x9c\x00",
+            b"\xff\xfd\x90\x00",
+        ):
+            self.assertIsNone(seektime._mp3_frame(bad, 0), bad)
+        self.assertEqual(seektime._mp3_frame(b"\xff\xf3\x90\x00", 0), (261, 22050, 576), "MPEG-2")
+        good = HintAndFrameTest._frame_header(3) + bytes(8)
+        self.assertEqual(seektime._flac_frame_at(good, 0, 16), 48)
+        for at, value in ((0, 0), (1, 0xF0), (2, 0x09), (2, 0xCF), (3, 0xB8), (3, 0x19), (4, 0x80), (4, 0xFF), (5, good[5] ^ 1)):
+            bad = bytearray(good)
+            bad[at] = value
+            self.assertIsNone(seektime._flac_frame_at(bytes(bad), 0, 16), (at, value))
+        self.assertIsNone(seektime._flac_frame_at(good[:5], 0, 16))
+        self.assertIsNone(seektime._utf8_number(b"\xc2\x00", 0), "not a following byte")
+        self.assertIsNone(seektime._utf8_number(b"\xc2", 0), "cut short")
+
+    def test_the_time_of_a_byte_is_flacs_alone(self):
+        data, starts = HintAndFrameTest()._flac_with(b"", range(0))
+        f = self.file("a.flac", data)
+        self.assertAlmostEqual(seektime.time_of_byte(f, starts[3] + 1), 4 * 4096 / 44100)
+        self.assertEqual(seektime.time_of_byte(f, 0), 0.0, "before the audio: its first frame")
+        self.assertIsNone(seektime.time_of_byte(f, len(data)))
+        self.assertIsNone(seektime.time_of_byte(self.file("a.mp3", self.FRAME), 10))
+        self.assertIsNone(seektime.time_of_byte(self.file("b.flac", b"fLaC" + bytes([0x81, 0, 0, 0])), 10))
+        self.assertEqual(seektime._flac_byte_at(io.BytesIO(data), len(data), 999.0)[0], starts[-1], "past the end: the last frame")
 
 
 if __name__ == "__main__":

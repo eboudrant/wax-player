@@ -1,10 +1,13 @@
 """The music of another wax-player on the same device (server/otherserver.py): shown in full, led by its owner."""
 
 import http.server
+import io
 import json
 import tempfile
 import threading
+import time
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -277,3 +280,208 @@ class AddressTest(unittest.TestCase):
         self.assertEqual(otherserver._read("http://192.168.1.20:8780/media/894.flac?e=15"), ("192.168.1.20", 8780, 894))
         for uri in ("", "https://a/media/1.flac", "http://a:x/media/1.flac", "http://a/media/x.flac", "http://u@a/media/1.flac", "http://a/other/1.flac"):
             self.assertIsNone(otherserver._read(uri), uri)
+
+
+class AnswersTest(unittest.TestCase):
+    """What another server says, field by field, and what happens when it says nothing or too much."""
+
+    def setUp(self):
+        for name, value in (("_servers", []), ("_seen", {}), ("_covers", otherserver.OrderedDict())):
+            patch = mock.patch.object(otherserver, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.base = "http://192.168.1.20:8780"
+        self.music = otherserver.Music(self.base, "uuid:shared", {}, False, True)
+        otherserver._servers.append(self.base)
+        self.theirs = otherserver.FOREIGN + 12
+
+    def says(self, answer):
+        """The other server answers this to everything: words, bytes or what goes wrong."""
+        if isinstance(answer, BaseException):
+            return mock.patch.object(otherserver, "_request", side_effect=answer)
+        return mock.patch.object(otherserver, "_request", return_value=answer if isinstance(answer, bytes) else json.dumps(answer).encode())
+
+    def test_a_name_counts_only_by_the_address_it_leads_to(self):
+        for address, want in (("192.168.1.5", "192.168.1.5"), ("8.8.8.8", None), ("127.0.0.1", None), ("not an address", None)):
+            with mock.patch.object(otherserver.socket, "gethostbyname", return_value=address):
+                self.assertEqual(otherserver._home("nas.local"), want, address)
+        with mock.patch.object(otherserver.socket, "gethostbyname", side_effect=OSError):
+            self.assertIsNone(otherserver._home("nas.local"))
+
+    def test_an_address_without_a_host_or_a_port(self):
+        self.assertIsNone(otherserver._read("http:///media/1.flac"))
+        self.assertEqual(otherserver._read("http://nas/media/1.flac"), ("nas", 80, 1))
+        self.assertTrue(otherserver.is_file("http://nas/media/1.flac"))
+        self.assertFalse(otherserver.is_file("http://nas/stream"))
+
+    def test_an_answer_too_long_or_of_another_kind_is_no_answer(self):
+        class Long:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self, n):
+                return b"x" * n
+
+        with mock.patch.object(otherserver._opener, "open", return_value=Long()), mock.patch.object(otherserver, "MAX_BYTES", 10):
+            with self.assertRaisesRegex(ValueError, "too long"):
+                otherserver._request(self.base, "/api/hello")
+        with self.says([1]), self.assertRaisesRegex(otherserver.Away, "not an answer"):
+            otherserver._ask(self.base, "/api/hello")
+
+    def test_a_redirect_is_not_followed(self):
+        class Elsewhere(http.server.BaseHTTPRequestHandler):
+            asked = []
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.asked.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/somewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with self.assertRaises(otherserver.Away):
+            otherserver._ask(f"http://127.0.0.1:{server.server_port}", "/api/hello")
+        self.assertEqual(Elsewhere.asked, ["/api/hello"])
+
+    def test_a_server_that_does_not_answer_is_left_alone_for_a_while(self):
+        with self.says(OSError("off")) as asked:
+            self.assertFalse(otherserver._is_wax("http://192.168.1.21:8780"))
+            self.assertFalse(otherserver._is_wax("http://192.168.1.21:8780"))
+        asked.assert_called_once()
+        self.assertEqual(otherserver._servers, [self.base])
+
+    def test_a_server_known_before_keeps_its_place(self):
+        with self.says({"app": "wax-player", "api": 1}):
+            self.assertTrue(otherserver._is_wax(self.base))
+        self.assertEqual(otherserver._servers, [self.base])
+
+    def test_only_the_address_of_a_computer_at_home_is_asked(self):
+        with self.says(OSError()) as asked:
+            self.assertIsNone(otherserver.follow("uuid:shared", "http://8.8.8.8/media/1.flac", self.music))
+        asked.assert_not_called()
+
+    def test_what_was_shown_before_holds_only_for_the_same_server_and_device_and_not_for_long(self):
+        uri = f"{self.base}/media/1.flac"
+        self.music.at = time.monotonic()
+        with mock.patch.object(otherserver, "_is_wax", return_value=False):
+            self.assertIs(otherserver.follow("uuid:shared", uri, self.music), self.music)
+            self.assertIsNone(otherserver.follow("uuid:other", uri, self.music))
+            self.assertIsNone(otherserver.follow("uuid:shared", "http://192.168.1.99/media/1.flac", self.music))
+            self.music.at -= otherserver.KEEP + 1
+            self.assertIsNone(otherserver.follow("uuid:shared", uri, self.music))
+
+    def test_an_address_that_is_no_file_of_a_wax_player_is_not_asked(self):
+        with self.says(OSError()) as asked:
+            self.assertIsNone(otherserver.follow("uuid:shared", "http://192.168.1.20:8780/radio", self.music))
+        asked.assert_not_called()
+
+    def test_a_line_of_a_third_server_is_not_passed_on(self):
+        otherserver._servers.append("http://192.168.1.30:8780")
+        with self.says({}) as asked, self.assertRaisesRegex(UpnpError, "no longer in the queue"):
+            otherserver.tell(self.music, "queue/remove", {"pos": 1, "entry": otherserver.FOREIGN * 2 + 4})
+        asked.assert_not_called()
+
+    def test_a_wax_player_that_stops_answering(self):
+        self.music.at = time.monotonic()
+        with mock.patch.object(otherserver, "_is_wax", return_value=True), self.says(OSError("gone")):
+            self.assertIs(otherserver.follow("uuid:shared", f"{self.base}/media/1.flac", self.music), self.music)
+        known, until = otherserver._seen[self.base]
+        self.assertFalse(known)
+        self.assertGreater(until, time.monotonic())
+
+    def test_numbers_and_colours_of_another_kind_are_nothing(self):
+        for bad in (True, -1, 1e13, "5", None, float("nan")):
+            self.assertEqual(otherserver._number({"x": bad}, "x"), 0.0, bad)
+        self.assertEqual(otherserver._color({"cover_color": "#a1b2c3"}), "#a1b2c3")
+        self.assertEqual(otherserver._color({"cover_color": ""}), "")
+        self.assertIsNone(otherserver._color({"cover_color": "red;}"}))
+        self.assertEqual(otherserver._track({"disc_no": 2})["disc_no"], 2)
+
+    def test_its_sleep_timer(self):
+        for said, want in (
+            ({"after": "album"}, {"after": "album", "left": None}),
+            ({"after": "x", "left": 60}, {"after": None, "left": 60}),
+            ({"left": 0}, {"after": None, "left": 0}),
+            ({"after": "x"}, None),
+            ("soon", None),
+        ):
+            self.assertEqual(otherserver._sleep(said), want, said)
+
+    def test_only_so_many_covers_are_remembered(self):
+        with mock.patch.object(otherserver, "MOST_COVERS", 2):
+            for i, h in enumerate(("a" * 16, "b" * 16, "a" * 16, "c" * 16)):
+                otherserver._numbered(self.base, {"id": i, "album_id": 1, "art_hash": h}, None)
+        self.assertEqual(list(otherserver._covers), ["a" * 16, "c" * 16], "the one not seen for longest goes")
+
+    def test_a_queue_that_cannot_be_had(self):
+        with self.says(OSError()), self.assertRaisesRegex(UpnpError, "does not answer"):
+            otherserver.queue(self.music)
+        with mock.patch.object(otherserver, "_ours", return_value={}):
+            for items in ("abc", 5, None):
+                with self.says({"items": items}):
+                    self.assertEqual(otherserver.queue(self.music)["items"], [], items)
+            with self.says({"items": ["x", {"title": "One"}]}):
+                self.assertEqual([i["title"] for i in otherserver.queue(self.music)["items"]], ["One"])
+
+    def test_a_button_it_cannot_take(self):
+        def refusal(body):
+            return urllib.error.HTTPError(self.base, 409, "no", {}, io.BytesIO(body))
+
+        for problem, want in (
+            (refusal(b'{"error": "asleep"}'), "asleep"),
+            (refusal(b"<html>"), "Wax Player refused"),
+            (refusal(b"[1]"), "Wax Player refused"),
+            (OSError("off"), "does not answer"),
+        ):
+            with self.subTest(want), self.says(problem), self.assertRaisesRegex(UpnpError, want):
+                otherserver.tell(self.music, "next", {})
+
+    def test_a_waveform_and_levels_that_cannot_be_had_or_trusted(self):
+        with self.says(OSError()):
+            self.assertIsNone(otherserver.waveform(self.theirs))
+            self.assertIsNone(otherserver.levels(self.theirs))
+        for points in ("12", [1, "x"], None):
+            with self.says({"points": points}):
+                self.assertIsNone(otherserver.waveform(self.theirs), points)
+        for levels in (None, 5, "", "<script>"):
+            with self.says({"levels": levels}):
+                self.assertIsNone(otherserver.levels(self.theirs), levels)
+        with self.says({}) as asked:
+            self.assertIsNone(otherserver.levels(12), "a number of ours")
+        asked.assert_not_called()
+
+    def test_a_cover_of_a_server_that_is_gone(self):
+        otherserver._covers["a" * 16] = self.base
+        with self.says(OSError()):
+            self.assertIsNone(otherserver.cover("a" * 16 + "-300.jpg"))
+        self.assertIsNone(otherserver.cover("../../" + "a" * 16 + "-300.jpg"))
+
+
+class OwnLibraryTest(unittest.TestCase):
+    def test_a_track_is_ours_by_its_name_kept_by_hand_too_and_only_if_as_long(self):
+        rows = [
+            {"id": 1, "title": "track01", "edit_title": "Rain", "artist": "Artist", "duration": 200, "album_id": 1, "album": "Album", "art_hash": "x"},
+            {"id": 2, "title": "Snow", "edit_title": None, "artist": "Artist", "duration": None, "album_id": 1, "album": "Album", "art_hash": None},
+        ]
+        theirs = [
+            {"id": 50, "title": "Rain", "artist": "Artist", "album": "Album", "duration": 201, "art_hash": ""},
+            {"id": 51, "title": "Snow", "artist": "Artist", "album": "Album", "duration": 200, "art_hash": ""},
+        ]
+        with mock.patch.object(database, "query", return_value=rows):
+            found = otherserver._ours(theirs)
+        self.assertEqual({k: v["id"] for k, v in found.items()}, {50: 1}, "one without a length is not taken for 200 seconds")
+        self.assertEqual(otherserver._numbered("b", theirs[0], {**found[50], "art_hash": None})["art_hash"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

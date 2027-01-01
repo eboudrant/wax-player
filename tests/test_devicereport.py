@@ -12,7 +12,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from server import certified, devicereport, devicetest
+from server import certified, devicereport, devicetest, renderers
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT / "tools" / "certified-repo"  # the files of eboudrant/wax-player-certified
@@ -92,6 +92,64 @@ class ReportTest(unittest.TestCase):
         for text in ("", "hello", body("{"), body("[" * 3000), body("x" * 5000), json.dumps(good)):
             with self.subTest(text[:20]), self.assertRaises(devicereport.ReportError):
                 devicereport.read(text)
+
+    def test_a_maker_nobody_split_keeps_one_key_and_a_split_one_without_a_number_too(self):
+        with mock.patch.object(devicereport, "SPLIT", {"fernhill-audio/stream-2"}):
+            self.assertEqual(devicereport.key("Fernhill Audio", "Stream 2"), "fernhill-audio/stream-2", "no number to add")
+
+    def test_the_firmware_a_person_typed_is_used_only_when_the_device_says_none(self):
+        self.assertEqual(devicereport.make(tested(firmware=""), "v9 uuid:abc")["firmware"], "v9", "cleaned like every word")
+        self.assertEqual(devicereport.make(tested(), "v9")["firmware"], "v1.4")
+
+    def test_more_that_is_no_report(self):
+        good = devicereport.make(tested())
+        bad = [
+            {**good, "report": devicereport.VERSION + 1},
+            {**good, "test": 0},
+            {**good, "test": 100},
+            {**good, "model": 5},
+            {**good, "model": " Stream 2"},
+            {**good, "steps": list(devicetest.STEPS)},
+            {**good, "steps": {**good["steps"], "extra": "ok"}},
+            {**good, "formats": ["flac", "flac"]},
+        ]
+        for r in bad:
+            with self.subTest(r), self.assertRaises(devicereport.ReportError):
+                devicereport.check(r)
+
+
+class ForPageTest(unittest.TestCase):
+    """What the page is given before anything is sent."""
+
+    def page(self, name="Living room", firmware="", **over):
+        dev = mock.Mock()
+        dev.name = name
+        kept = tested(**over)
+        with mock.patch.object(devicetest, "last", return_value=kept), mock.patch.object(renderers, "get", return_value=dev if name else None):
+            return devicereport.for_page("uuid:one", firmware)
+
+    def test_the_text_and_the_link_are_of_the_same_report(self):
+        got = self.page("Kim's Stream", model="Stream 2 (Kim's Stream)")
+        sent = devicereport.make(tested())
+        self.assertEqual((got["text"], got["url"]), (devicereport.text(sent), devicereport.link(sent)))
+        self.assertEqual((got["ask_firmware"], got["firmware"], got["volume_off"], got["name_in_model"]), (False, "v1.4", False, False))
+
+    def test_firmware_is_asked_for_when_the_device_does_not_say_it(self):
+        with mock.patch.object(devicetest, "last", return_value=tested(firmware="")), mock.patch.object(renderers, "get", return_value=None):
+            got = devicereport.for_page("uuid:one", "v2")
+        self.assertEqual((got["ask_firmware"], got["firmware"]), (True, "v2"))
+
+    def test_a_volume_turned_off_is_pointed_out(self):
+        self.assertTrue(self.page(steps={**dict.fromkeys(devicetest.STEPS, "ok"), "volume": "off"})["volume_off"])
+
+    def test_the_person_is_told_when_the_device_name_is_still_in_the_model(self):
+        self.assertTrue(self.page("stream")["name_in_model"])
+        self.assertFalse(self.page("Str")["name_in_model"], "too short to mean anything")
+        self.assertFalse(self.page("")["name_in_model"], "the device is gone")
+
+    def test_a_device_that_was_not_tested_has_no_report(self):
+        with mock.patch.object(devicetest, "last", return_value=None), self.assertRaisesRegex(devicereport.ReportError, "test the device first"):
+            devicereport.for_page("uuid:one")
 
 
 class FakeGitHub(device_reports.GitHub):

@@ -2,14 +2,19 @@
 
 import base64
 import http.server
+import io
 import json
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from unittest import mock
+
+from fake_services import Services, leads_to, reply
 
 from server import backup, config, database, fetching, gdrive, renderers
 
@@ -361,6 +366,244 @@ class DriveTest(unittest.TestCase):
             while not gdrive.connected() and time.monotonic() < until:
                 threading.Event().wait(0.02)
         self.assertTrue(missed and gdrive.connected())
+
+
+class AnswersTest(unittest.TestCase):
+    """What Google may answer besides yes: each is said, and nothing that was kept is lost. The requests are mocked."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+        self.answers, self.asked = [], []
+        for p in (
+            mock.patch.object(config, "DATA_DIR", self.data),
+            mock.patch.object(gdrive, "_request", self.request),
+            mock.patch.dict(gdrive._pending, clear=True),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def request(self, method, url, data=None, headers=None, timeout=60):
+        self.asked.append((method, url, data))
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        status, body, h = answer if len(answer) == 3 else (*answer, {})
+        return status, body if isinstance(body, bytes) else json.dumps(body).encode(), h
+
+    def connected_as(self, **more):
+        gdrive._save({"client_id": CLIENT, "client_secret": "s", "refresh_token": "r", "access_token": "a", "expires": time.time() + 900, **more})
+
+    def refused(self, call, *a):
+        with self.assertRaises(gdrive.DriveError) as e:
+            call(*a)
+        return e.exception.status, str(e.exception)
+
+    def code(self, **more):
+        gdrive._pending.update(user_code="U", verification_url="v", device_code="d", interval=0, expires=time.time() + 60, **more)
+
+    def test_a_credentials_file_that_says_nothing_is_none(self):
+        for text in ("[1]", "{"):
+            (self.data / "google-drive.json").write_text(text)
+            self.assertEqual(gdrive._load(), {})
+
+    def test_away_from_home_a_client_that_is_half_set_is_not_configured(self):
+        for kept, configured in (({}, False), ({"client_id": CLIENT}, False), ({"client_secret": "s"}, False)):
+            gdrive._save(kept)
+            self.assertEqual((gdrive.state(at_home=False)["configured"], gdrive.state()["configured"]), (configured, configured), kept)
+
+    def test_an_error_that_the_code_already_has_is_not_replaced_when_it_runs_out(self):
+        self.code(error="access was refused")
+        gdrive._pending["expires"] = time.time() - 1
+        self.assertEqual(gdrive.state()["pending"]["error"], "access was refused")
+        with mock.patch.object(gdrive, "poll_once") as ask:
+            gdrive._poll("d")
+        ask.assert_not_called()
+
+    def test_without_a_code_nothing_is_polled_and_drives_own_words_are_passed_on(self):
+        with mock.patch.object(gdrive, "poll_once") as ask:
+            gdrive._poll("d")
+        ask.assert_not_called()
+        self.connected_as()
+        self.answers = [(403, {"error": {"message": "The quota is used up"}})]
+        self.assertEqual(self.refused(gdrive.delete, "f"), (502, "Google Drive: The quota is used up"))
+
+    def test_a_code_needs_googles_own_word_for_the_device_and_takes_its_address(self):
+        gdrive.set_client(CLIENT, "s")
+        self.answers = [(200, {"error": "no code"})]
+        self.assertEqual(self.refused(gdrive.start_connect)[0], 502)
+        for said, shown in (({"verification_uri": "u"}, "u"), ({}, "https://www.google.com/device"), ({"verification_url": "l"}, "l")):
+            self.answers = [(200, {"device_code": "d", "user_code": "U", **said})]
+            with mock.patch.object(gdrive.threading, "Thread"), mock.patch.object(gdrive, "_poll_thread", None):
+                self.assertEqual(gdrive.start_connect()["pending"]["verification_url"], shown)
+
+    def test_one_thread_for_each_code(self):
+        gdrive.set_client(CLIENT, "s")
+        self.answers = [(200, {"device_code": "one", "user_code": "U"}), (200, {"device_code": "two", "user_code": "V"})]
+        with mock.patch.object(gdrive, "_poll") as poll:
+            for code in ("one", "two"):
+                gdrive.start_connect()
+                gdrive._poll_thread.join()
+                poll.assert_called_with(code)
+        self.assertEqual(poll.call_count, 2)
+
+    def test_a_yes_without_a_lasting_token_is_no_connection(self):
+        gdrive.set_client(CLIENT, "s")
+        self.code()
+        self.answers = [(200, {"access_token": "a"})]
+        self.assertTrue(gdrive.poll_once())
+        self.assertEqual((gdrive.connected(), gdrive._pending["error"]), (False, "Google: 200"))
+
+    def test_a_token_that_still_holds_is_not_asked_for_again(self):
+        self.connected_as()
+        self.assertEqual(gdrive._token(), "a")
+        self.assertEqual(self.asked, [])
+        for more in ({"access_token": ""}, {"expires": time.time() - 1}):
+            self.connected_as(**more)
+            self.answers = [(200, {"access_token": "new"})]
+            self.assertEqual(gdrive._token(), "new", more)
+
+    def test_an_answer_without_a_token_is_no_token(self):
+        self.connected_as(expires=0)
+        self.answers = [(200, {})]
+        self.assertEqual(self.refused(gdrive._token), (502, "Google Drive: 200"))
+
+    def test_a_folder_that_is_gone_without_a_body_is_looked_for_again(self):
+        self.connected_as(folder_id="old")
+        self.answers = [(404, b""), (200, {"files": [{"id": "new"}]})]
+        self.assertEqual(gdrive._folder(check=True), "new")
+
+    def test_the_same_client_keeps_its_tokens_and_another_one_does_not(self):
+        self.connected_as()
+        gdrive.set_client(CLIENT, "new secret")
+        self.assertEqual((gdrive._load()["refresh_token"], gdrive._load()["client_secret"]), ("r", "new secret"))
+        gdrive.set_client("other.apps.googleusercontent.com", "s")
+        self.assertFalse(gdrive.connected())
+        with self.assertRaises(ValueError):
+            gdrive.set_client(CLIENT, "  ")
+
+    def test_away_from_home_the_account_and_the_code_are_not_told(self):
+        self.connected_as(email="owner@example.com")
+        self.code()
+        got = gdrive.state(at_home=False)
+        self.assertEqual(got, {"configured": True, "client_id": "", "connected": True, "account": "", "pending": None})
+
+    def test_a_code_that_ran_out_says_so(self):
+        gdrive._pending.update(user_code="U", expires=time.time() - 1)
+        self.assertEqual(gdrive.state()["pending"], {"error": "the code expired: connect again"})
+
+    def test_no_code_without_a_client_or_when_google_says_no(self):
+        self.assertEqual(self.refused(gdrive.start_connect)[0], 409)
+        gdrive.set_client(CLIENT, "s")
+        for body, said in (({"error_description": "bad client"}, "bad client"), ({"error": "invalid"}, "invalid"), (b"<html>", "400")):
+            self.answers = [(400, body)]
+            self.assertEqual(self.refused(gdrive.start_connect), (502, f"Google refused: {said}"))
+        self.assertEqual(dict(gdrive._pending), {})
+
+    def test_asking_for_the_token_waits_slows_down_and_gives_up(self):
+        gdrive.set_client(CLIENT, "s")
+        self.assertTrue(gdrive.poll_once(), "no code to ask about")
+        self.assertEqual(self.asked, [])
+        self.code()
+        self.answers = [(428, {"error": "slow_down"})]
+        self.assertFalse(gdrive.poll_once())
+        self.assertEqual(gdrive._pending["interval"], 5)
+        for error, said in (("expired_token", "the code expired: connect again"), ("odd", "Google: odd"), ("", "Google: 500")):
+            self.answers = [(500, {"error": error})]
+            self.assertTrue(gdrive.poll_once())
+            self.assertEqual(gdrive._pending["error"], said)
+        self.assertFalse(gdrive.connected())
+
+    def test_a_sign_in_that_cannot_be_saved_or_ran_out_is_said(self):
+        self.code()
+        with mock.patch.object(gdrive, "poll_once", side_effect=OSError("disk full")):
+            gdrive._poll("d")
+        self.assertEqual(gdrive._pending["error"], "the sign-in could not be saved: disk full")
+        gdrive._pending.clear()
+        self.code()
+        gdrive._pending["expires"] = time.time() - 1
+        with mock.patch.object(gdrive, "poll_once") as ask:
+            gdrive._poll("d")
+        ask.assert_not_called()
+        self.assertIn("expired", gdrive._pending["error"])
+
+    def test_a_new_code_asked_for_while_waiting_ends_the_thread_of_the_one_before(self):
+        self.code()
+        with (
+            mock.patch.object(gdrive.time, "sleep", lambda _: gdrive._pending.update(device_code="second")),
+            mock.patch.object(gdrive, "poll_once", return_value=True) as ask,
+        ):
+            gdrive._poll("d")
+        ask.assert_not_called()
+
+    def test_disconnect_forgets_also_when_google_cannot_be_told(self):
+        self.connected_as()
+        self.answers = [gdrive.DriveError("no network")]
+        before = gdrive.changes
+        gdrive.disconnect()
+        self.assertEqual((gdrive.connected(), gdrive.changes), (False, before + 1))
+        gdrive.disconnect()
+        self.assertEqual(len(self.asked), 1, "nothing to revoke the second time")
+
+    def test_a_token_that_cannot_be_had_is_said(self):
+        self.assertEqual(self.refused(gdrive._token), (409, "Google Drive is not connected"))
+        self.connected_as(expires=0)
+        for body, said in (({"error_description": "slow"}, "slow"), ({"error": "x"}, "x"), ({}, "503")):
+            self.answers = [(503, body)]
+            self.assertEqual(self.refused(gdrive._token), (502, f"Google Drive: {said}"))
+        self.assertEqual(gdrive._load()["refresh_token"], "r")
+
+    def test_what_drive_refuses_is_told_in_its_words_or_by_its_number(self):
+        self.connected_as()
+        self.answers = [(500, b"<html>")]
+        self.assertEqual(self.refused(gdrive.delete, "f"), (502, "Google Drive: error 500"))
+        self.answers = [(403, {"error": "quota"})]
+        self.assertEqual(self.refused(gdrive.delete, "f"), (502, "Google Drive: error 403"))
+        self.answers = [(404, {})]
+        gdrive.delete("f")
+
+    def test_an_upload_that_does_not_start_is_said_and_nothing_is_sent(self):
+        self.connected_as(folder_id="F")
+        self.answers = [(200, {"id": "F"}), (200, {})]
+        self.assertEqual(self.refused(gdrive.upload, self.data / "a.zip"), (502, "Google Drive did not start the upload"))
+        self.assertEqual([m for m, _, _ in self.asked], ["GET", "POST"])
+
+    def test_the_folder_that_is_there_is_used_and_only_zips_are_listed(self):
+        self.connected_as()
+        self.answers = [(200, {"files": [{"id": "F9"}]}), (200, {"files": [{"name": "wax-player-1.zip"}, {"name": "wax-player-notes.txt"}]})]
+        self.assertEqual(gdrive.list_backups(), [{"name": "wax-player-1.zip"}])
+        self.assertEqual(gdrive._load()["folder_id"], "F9")
+
+
+class RequestTest(unittest.TestCase):
+    def test_a_refusal_without_headers_and_an_empty_answer_are_read(self):
+        error = urllib.error.HTTPError("https://example.invalid/", 403, "no", None, io.BytesIO(b"why"))
+        with Services(error):
+            self.assertEqual(gdrive._request("GET", "https://example.invalid/"), (403, b"why", {}))
+        with mock.patch.object(gdrive, "_request", return_value=(200, b"", {})):
+            self.assertEqual(gdrive._form("https://example.invalid/", {}), (200, {}))
+
+    def test_only_https_or_the_test_machine_is_asked(self):
+        with Services() as s, self.assertRaisesRegex(gdrive.DriveError, "not an address that is asked"):
+            gdrive._request("GET", "http://example.invalid/")
+        self.assertEqual(s.asked, [])
+        with Services(reply(200, b"x")) as s:
+            self.assertEqual(gdrive._request("GET", "http://127.0.0.1:9/")[:2], (200, b"x"))
+
+    def test_the_token_goes_to_no_other_address(self):
+        for where in ("https://example.invalid/other", "https://elsewhere.invalid/"):
+            with self.subTest(where=where), Services(leads_to(where), reply(200, b"{}")) as s:
+                self.assertEqual(gdrive._request("GET", "https://example.invalid/", headers={"Authorization": "Bearer x"})[0], 302)
+                self.assertEqual((s.asked, s.tokens), (["https://example.invalid/"], ["Bearer x"]))
+
+    def test_a_line_that_breaks_is_said(self):
+        with Services(OSError("cut")), self.assertRaisesRegex(gdrive.DriveError, "reached: cut"):
+            gdrive._request("GET", "https://example.invalid/")
+
+    def test_an_address_in_the_sign_in_that_cannot_be_read_is_empty(self):
+        for token in ("", "a.!!!.c"):
+            self.assertEqual(gdrive._email(token), "")
 
 
 if __name__ == "__main__":

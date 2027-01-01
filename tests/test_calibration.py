@@ -13,6 +13,7 @@ from unittest import mock
 from test_player_logic import ScriptedRenderer
 
 from server import calibrate, config, database, player, renderers, streammagic
+from server.upnp.device import UpnpError
 
 
 class ClockRenderer(ScriptedRenderer):
@@ -74,6 +75,186 @@ class DelayTest(unittest.TestCase):
         start = 0.0
         taps = [start + c + 0.05 for c in calibrate.CLICK_TIMES] + [start + 10.65]  # a stray tap between two clicks
         self.assertEqual(calibrate.summary(calibrate.delays(taps, start))["delay_ms"], 50)
+
+
+class AloneTest(unittest.TestCase):
+    """The parts of a calibration with a fake player and a fake device."""
+
+    def setUp(self):
+        self.dev = mock.Mock(udn="uuid:alone", transport="PLAYING", position=0.0, reported_at=1000.0)
+        self.pl = mock.Mock(device=self.dev, testing=False, lock=threading.RLock(), queue=[], index=-1, external=False, transport="STOPPED", _started=0)
+        self.pl._dev.return_value = self.dev
+        self.pl._base_url.return_value = "http://127.0.0.1:1"
+        patch = mock.patch.object(calibrate, "_runs", {})
+        self.runs = patch.start()
+        self.addCleanup(patch.stop)
+
+    def run_of(self, state="playing"):
+        run = self.runs[self.dev.udn] = calibrate.Run(self.pl, {"mode": "", "entry": None, "at": 0, "listen": {}})
+        run.state = state
+        return run
+
+    def test_taps_outside_the_clicks_do_not_count(self):
+        settle = [0.0] * calibrate.SETTLE_TAPS
+        self.assertEqual(calibrate.delays([*settle, 1.0, calibrate.LEAD + calibrate.CLICKS + 2.0], 0.0), [])
+
+    def test_what_is_given_back_afterwards(self):
+        entry = mock.Mock(entry=7)
+        for changes, want in (
+            ({"external": True}, ("", None)),
+            ({"index": -1}, ("", None)),
+            ({"transport": "STOPPED"}, ("", 7)),
+            ({"transport": "TRANSITIONING"}, ("play", 7)),
+        ):
+            with self.subTest(changes):
+                self.pl.configure_mock(queue=[entry], index=0, external=False, transport="PLAYING")
+                self.pl.configure_mock(**changes)
+                self.pl.goes_on_from.return_value = self.pl.position = 10.0
+                self.pl.clock.position.return_value = None
+                got = calibrate._saved_state(self.pl)
+                self.assertEqual((got["mode"], got["entry"], got["at"]), (*want, 10.0))
+        self.pl.clock.position.return_value = 10.8
+        self.assertEqual(calibrate._saved_state(self.pl)["at"], 10.8, "the closer place, when the clock knows it")
+
+    def test_a_place_it_will_go_on_from_is_kept_over_the_clock(self):
+        self.pl.configure_mock(queue=[mock.Mock(entry=7)], index=0, transport="PLAYING", position=10.0)
+        self.pl.goes_on_from.return_value = 90.0  # a jump the device has not told yet
+        self.pl.clock.position.return_value = 10.8
+        self.assertEqual(calibrate._saved_state(self.pl)["at"], 90.0)
+
+    def test_once_one_ended_the_device_can_be_calibrated_again(self):
+        old = self.run_of("done")
+        with mock.patch.object(calibrate, "click_file"), mock.patch.object(threading, "Thread"):
+            res = calibrate.start(self.pl)
+        self.assertNotEqual(res["token"], old.token)
+        self.assertEqual(res["state"], "playing")
+
+    def test_a_paused_track_that_left_the_queue_is_not_loaded(self):
+        run = self.run_of()
+        run.saved = {"mode": "pause", "entry": 3, "at": 9.0, "listen": {}}
+        calibrate._restore(run)
+        self.assertEqual([c.args[1] for c in self.dev.call.call_args_list], ["Stop"])
+        self.assertEqual((self.pl.transport, self.pl.user_stopped), ("STOPPED", True))
+
+    def test_a_device_slow_to_start_is_not_taken_for_stopped(self):
+        run = self.run_of()
+        run.started = 1000.0
+        run.clock.observe("clicks", 1.0, 999.0, 0.01)
+        run.done = mock.Mock(**{"is_set.side_effect": [False, True]})
+        self.dev.call.side_effect = lambda s, a, **k: {"CurrentTransportState": "TRANSITIONING", "RelTime": "0:00:00"}
+        with mock.patch.object(calibrate.time, "time", return_value=1001.0), mock.patch.object(calibrate, "_restore"):
+            calibrate._follow(run)
+        run.done.wait.assert_called_once()
+
+    def test_not_while_a_device_test_runs(self):
+        self.pl.testing = True
+        with self.assertRaisesRegex(ValueError, "device test"):
+            calibrate.start(self.pl)
+        self.assertEqual(self.runs, {})
+        self.dev.call.assert_not_called()
+
+    def test_clicks_that_cannot_be_played_give_the_music_back(self):
+        self.dev.call.side_effect = UpnpError("refused")
+        with mock.patch.object(calibrate, "click_file"), mock.patch.object(calibrate, "_restore") as restore:
+            with self.assertRaisesRegex(UpnpError, "could not play the clicks: refused"):
+                calibrate.start(self.pl)
+        run = restore.call_args.args[0]
+        self.assertEqual((run.state, run.error), ("error", "refused"))
+
+    def follow(self, times, positions, state="PLAYING"):
+        """`_follow` with the device's answers and the time of day given; how often it looked."""
+        run = self.run_of()
+        run.started = 1000.0
+        run.done = mock.Mock(**{"is_set.side_effect": [False] * len(positions) + [True]})
+        left = list(positions)
+
+        def call(service, action, **args):
+            if action == "GetTransportInfo":
+                return {"CurrentTransportState": state}
+            return {"RelTime": left.pop(0)}
+
+        self.dev.call.side_effect = call
+        with mock.patch.object(calibrate.time, "time", side_effect=times), mock.patch.object(calibrate, "_restore") as restore:
+            calibrate._follow(run)
+        restore.assert_called_once_with(run)
+        return run, len(positions) - len(left)
+
+    def test_it_ends_with_the_clicks(self):
+        _, looked = self.follow(lambda: 1001.0, ["0:00:21", "0:00:21"])
+        self.assertEqual(looked, 1)
+
+    def test_it_ends_when_the_device_is_stopped_after_it_played(self):
+        run = self.run_of()
+        run.started = 1000.0
+        run.clock.observe("clicks", 5.0, 1000.0, 0.01)
+        run.done = mock.Mock(**{"is_set.return_value": False})
+        self.dev.call.side_effect = lambda s, a, **k: {"CurrentTransportState": "STOPPED", "RelTime": "0:00:05"}
+        with mock.patch.object(calibrate.time, "time", return_value=1005.0), mock.patch.object(calibrate, "_restore"):
+            calibrate._follow(run)
+        run.done.wait.assert_not_called()
+
+    def test_a_device_that_never_plays_is_not_followed_for_ever(self):
+        clock = iter([1001.0, 1001.0, 1001.0, 1100.0])
+        run, looked = self.follow(lambda: next(clock), ["0:00:00", "0:00:00"], "STOPPED")
+        self.assertEqual(looked, 1)
+
+    def test_a_browser_is_timed_by_what_its_page_says(self):
+        run = self.run_of()
+        run.started, self.dev.position = 1000.0, calibrate.LENGTH
+        with (
+            mock.patch.object(calibrate.browser, "is_browser", return_value=True),
+            mock.patch.object(calibrate.time, "time", return_value=1001.0),
+            mock.patch.object(calibrate, "_restore"),
+        ):
+            calibrate._follow(run)
+        self.dev.call.assert_not_called()
+        self.assertAlmostEqual(run.clock.position(1000.0), calibrate.LENGTH, delta=0.6, msg="the time the page reported")
+
+    def test_a_device_that_stops_answering_is_told(self):
+        run = self.run_of()
+        self.dev.call.side_effect = UpnpError("gone")
+        with mock.patch.object(calibrate, "_restore") as restore:
+            calibrate._follow(run)
+        self.assertEqual(run.error, "gone")
+        restore.assert_called_once_with(run)
+
+    def test_a_tap_after_the_end_is_not_counted(self):
+        run = self.run_of("done")
+        calibrate.tap(self.pl, run.token, time.time())
+        self.assertEqual(run.taps, [])
+
+    def test_nothing_is_saved_without_a_delay(self):
+        run = self.run_of()
+        with mock.patch.object(renderers, "set_meter_settings") as kept, self.assertRaisesRegex(ValueError, "no delay measured"):
+            calibrate.save(self.pl, run.token)
+        kept.assert_not_called()
+
+    def test_only_the_calibration_of_this_device_with_its_token(self):
+        run = self.run_of()
+        self.assertEqual(calibrate.status(self.pl, run.token)["token"], run.token)
+        for pl, token in ((self.pl, "x"), (mock.Mock(device=None), run.token)):
+            with self.assertRaisesRegex(ValueError, "no such calibration"):
+                calibrate.status(pl, token)
+
+    def test_it_is_given_back_once(self):
+        run = self.run_of("done")
+        calibrate._restore(run)
+        self.assertTrue(run.ended.is_set())
+        self.dev.call.assert_not_called()
+
+    def test_without_a_device_nothing_is_sent_and_the_player_is_free(self):
+        run = self.run_of()
+        self.pl.device = None
+        calibrate._restore(run)
+        self.assertEqual((run.state, self.pl.calibrating, self.pl.transport, self.pl.user_stopped), ("done", False, "STOPPED", True))
+
+    def test_errors_of_the_device_while_it_is_given_back(self):
+        run = self.run_of()
+        run.saved = {"mode": "pause", "entry": 3, "at": 9.0, "listen": {}}
+        self.pl.queue, self.pl._item.return_value = [mock.Mock(entry=3)], ("u", "m")
+        self.dev.call.side_effect = UpnpError("no answer")
+        calibrate._restore(run)
+        self.assertEqual((run.state, self.pl.error, self.pl.calibrating), ("done", "no answer", False))
 
 
 class RunTest(unittest.TestCase):

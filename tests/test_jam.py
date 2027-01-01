@@ -595,6 +595,94 @@ class AskedTest(Jams):
             self.assertEqual(self.ask("/api/settings/jam", {"on": True})[0], 409)
 
 
+class EdgesTest(Jams):
+    def test_words_that_wait_in_the_queue_are_kept_when_there_are_too_many(self):
+        with mock.patch.object(jam, "MOST_WORDS", 2):
+            words = jam.Words()
+            one, two = words.word("song", 1), words.word("song", 2)
+            words.keep({one, two})
+            three = words.word("song", 3)
+            self.assertEqual([words.of("song", w) for w in (one, two, three)], [1, 2, 3])
+            words.word("song", 4)
+        self.assertEqual([words.of("song", w) for w in (one, two, three)], [1, 2, None])
+
+    def test_marks_that_stand_on_no_letter_are_left_out(self):
+        mark = "\u0336"
+        self.assertEqual(jam.clean_name(f"{mark}Lea {mark}B"), "Lea B")
+        self.assertEqual(jam.clean_name("Q" + mark * 3), "Q" + mark * 2)
+
+    def test_the_host_can_do_nothing_to_a_jam_that_may_not_be_or_is_over(self):
+        jam.start(self.pl, "Sam")
+        self.outside = False
+        for what in (jam.new_code, jam.close):
+            self.refuses("off", what)
+        self.outside, self.now = True, self.now + jam.LASTS
+        self.refuses("none", jam.new_code)
+        self.refuses("none", jam.rename, "Kim")
+        self.assertEqual(jam._jam.host, "Sam")
+
+    def test_a_profile_that_is_gone_or_has_no_good_name_is_home(self):
+        self.assertEqual(jam._own_name("no such profile"), "Home")
+        with mock.patch.object(jam.profiles, "public", lambda: [{"id": "p", "name": "\u202e"}, {"id": "q", "name": "A" * 30}]):
+            self.assertEqual((jam._own_name("p"), jam._own_name("q")), ("Home", "A" * jam.LONGEST_NAME))
+
+    def test_a_queue_that_goes_to_a_browser_ends_it(self):
+        jam.start(self.pl, "Sam")
+        with mock.patch.object(jam.browser, "is_browser", lambda d: True):
+            jam.look()
+        self.assertIsNone(jam._jam)
+        self.assertIsNone(self.pl.turns)
+
+    def test_other_music_on_the_device_does_not_keep_it_going(self):
+        jam.start(self.pl, "Sam")
+        self.now += jam.QUIET - 1
+        with mock.patch.object(self.pl, "external", True), mock.patch.object(self.pl, "sounds", lambda: True):
+            jam.look()
+        self.assertEqual(jam._jam.heard, self.now - jam.QUIET + 1)
+        self.now += 1
+        with mock.patch.object(self.pl, "sounds", lambda: False):
+            jam.look()
+        self.assertIsNone(jam._jam)
+
+    def test_a_pass_of_a_jam_that_ended_opens_nothing(self):
+        jam.start(self.pl, "Sam")
+        secret, _ = jam.join(self.code(), "Lea")
+        g = jam.guest(secret)
+        jam.end()
+        self.assertIsNone(jam.guest(secret))
+        self.refuses("out", jam.of, g)
+        self.assertEqual(jam.why_out(secret), "out")
+
+    def test_who_left_cannot_leave_again(self):
+        jam.start(self.pl, "Sam")
+        g = jam.guest(jam.join(self.code(), "Lea")[0])
+        jam.goes(g)
+        changes = jam._jam.changes
+        jam.goes(g)
+        self.assertEqual((jam._jam.changes, jam._jam.guests), (changes, {}))
+        jam.end()
+        jam.goes(g)
+        self.assertIsNone(jam._jam)
+
+    def test_a_skip_that_came_to_nothing_takes_back_only_its_own_time(self):
+        jam.start(self.pl, "Sam")
+        jam.let_skip(True)
+        first = jam.one_skips(jam._jam, 10)
+        self.now += 11
+        second = jam.one_skips(jam._jam, 10)
+        jam.none_skipped(jam._jam, first)
+        self.assertEqual(jam._jam.skipped, second[1])
+        jam.none_skipped(jam._jam, second)
+        self.assertEqual(jam._jam.skipped, second[0])
+
+    def test_a_word_to_join_that_is_no_word_brings_a_guest_each_time(self):
+        jam.start(self.pl, "Sam")
+        for once in ("a" * 101, "\u00e9" * 20, ""):
+            for _ in range(2):
+                jam.join(self.code(), "Lea", once=once)
+        self.assertEqual(len(jam.state()["guests"]), 6)
+
+
 class DoorTest(unittest.TestCase):
     def test_nothing_of_it_is_there_outside(self):
         """Neither for strangers nor for who signed in."""

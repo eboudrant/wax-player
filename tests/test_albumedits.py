@@ -486,5 +486,21 @@ class ApiTest(EditsCase):
             self.assertEqual(self.call(f"/api/albums/{self.album}/cover/upload", src.read_bytes(), "image/png")[0], 400)
 
 
+class WriteFailsTest(EditsCase):
+    def test_a_change_that_cannot_be_written_in_full_leaves_the_album_as_it_was(self):
+        album, real, written = self.id(TIDE), albumedits.put, []
+
+        def put(c, *a):
+            if written:
+                raise sqlite3.OperationalError("disk is full")
+            written.append(real(c, *a))
+
+        before = database.get_album(album)
+        with mock.patch.object(albumedits, "put", put), self.assertRaises(sqlite3.OperationalError):
+            albumedits.save(album, {"title": "Other", "genre": "Polka"})
+        self.assertEqual(database.query("SELECT * FROM u.album_edits"), [])
+        self.assertEqual(database.get_album(album)["title"], before["title"])
+
+
 if __name__ == "__main__":
     unittest.main()

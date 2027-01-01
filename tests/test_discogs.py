@@ -1,6 +1,8 @@
 """Discogs (server/discogs.py) against a pretend Discogs on localhost: token, matching, links, covers, rate limit."""
 
+import contextlib
 import http.server
+import io
 import json
 import tempfile
 import threading
@@ -12,6 +14,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+from fake_services import Services, leads_to, reply
 
 from server import backup, config, covers, database, discogs, metadata, renderers, userdata
 from server.handler import Handler
@@ -410,6 +414,233 @@ class DiscogsTest(unittest.TestCase):
         self.assertIn("Discogs", r["error"])
         status, r = self._post("/api/discogs/forget", {})
         self.assertEqual((status, r["configured"]), (200, False))
+
+
+class DecisionsTest(unittest.TestCase):
+    """What an answer of Discogs is taken for."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for p in (
+            mock.patch.object(config, "DATA_DIR", Path(tmp.name)),
+            mock.patch.object(config, "METADATA_ONLINE", True),
+            mock.patch.object(discogs, "_sent", discogs.deque()),
+            mock.patch.dict(discogs._hold, {"all": 0.0, "background": 0.0}),
+            mock.patch.object(discogs, "_from", {}),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def answer(self, body: bytes):
+        with Services(reply(200, body)) as s:
+            got = discogs.request("/x", token=TOKEN)
+        self.assertEqual((s.asked, s.tokens), ([f"{discogs.API}/x"], [f"Discogs token={TOKEN}"]))
+        return got
+
+    def test_a_token_file_or_an_answer_that_is_no_object_is_nothing(self):
+        (config.DATA_DIR / "discogs.json").write_text('["token"]')
+        self.assertFalse(discogs.configured())
+        self.assertEqual((self.answer(b"[1]"), self.answer(b""), self.answer(b'{"a": 1}')), ({}, {}, {"a": 1}))
+
+    def test_the_picker_does_not_wait_long_but_the_search_does(self):
+        discogs._hold["all"] = time.monotonic() + 100
+        with self.assertRaisesRegex(discogs.DiscogsError, "so many requests"):
+            discogs._wait_turn(False)
+
+        def sleep(s):
+            discogs._hold["all"] = 0.0
+
+        with mock.patch.object(discogs, "time", mock.Mock(wraps=time, sleep=sleep)):
+            discogs._wait_turn(True)
+        self.assertEqual(len(discogs._sent), 1)
+        discogs._hold["all"] = time.monotonic() + 5
+        with mock.patch.object(discogs, "time", mock.Mock(wraps=time, sleep=sleep)):
+            discogs._wait_turn(False)
+        self.assertEqual(len(discogs._sent), 2, "the picker waits a short while")
+
+    def test_a_result_with_nobodys_name_counts_as_a_compilation(self):
+        self.assertEqual(discogs._best([{"id": 1, "title": " - Fields"}], "Fields", "Various Artists", "  ", 0), 1)
+
+    def test_a_result_without_a_number_is_passed_over(self):
+        results = [{"id": "x", "title": "Pat - Fields"}, {"id": 2, "title": "Pat - Fields"}]
+        self.assertEqual(discogs._best(results, "Fields", "Pat", "  ", 0), 2)
+
+    def test_a_compilation_is_asked_for_by_its_folder_only_when_that_says_more(self):
+        with mock.patch.object(discogs, "request", return_value={}) as request:
+            discogs.find("Fields", "Various", "Mixes/Fields 2001")
+            self.assertEqual(request.call_count, 2)
+            discogs.find("Fields", "Various", "Mixes/Pat Fields")
+            self.assertEqual(request.call_count, 6)
+
+    def test_a_token_is_needed_to_refresh(self):
+        row = [{"key": "k", "title": "T", "artist": "A", "folder": "", "year": 0}]
+        with mock.patch.object(discogs.database, "query", return_value=row), mock.patch.object(discogs, "look_up") as look_up:
+            discogs.refresh(1)
+            look_up.assert_not_called()
+        with mock.patch.object(discogs.database, "query", return_value=[]), mock.patch.object(discogs, "enabled", return_value=True):
+            discogs.refresh(1)
+
+    def test_an_album_on_its_way_is_not_searched_yet(self):
+        rows = [{"id": 1}, {"id": 2}]
+        with mock.patch.object(discogs.database, "query", return_value=rows), mock.patch("server.scanner.arriving_album_ids", return_value={2}):
+            self.assertEqual(discogs.albums_to_find(), [{"id": 1}])
+
+    def test_musicbrainz_has_the_link_only_when_it_says_discogs(self):
+        for info, has in (
+            (None, False),
+            ({}, False),
+            ({"links": []}, False),
+            ({"links": [{"type": "Wikipedia"}]}, False),
+            ({"links": [{"type": "Discogs"}]}, True),
+        ):
+            with mock.patch.object(metadata, "get_info", return_value=info):
+                self.assertEqual(discogs._musicbrainz_link("k"), has, info)
+
+    def test_a_pass_that_finds_nothing_says_nothing(self):
+        class Stop(BaseException):
+            pass
+
+        with mock.patch.object(threading, "Thread") as thread:
+            discogs.start_background()
+        trigger = mock.Mock(wait=mock.Mock(side_effect=[None, Stop]))
+        with (
+            mock.patch.object(discogs, "_trigger", trigger),
+            mock.patch.object(discogs, "enabled", return_value=True),
+            mock.patch.object(discogs, "run_pass", return_value=0),
+            mock.patch("builtins.print") as said,
+            self.assertRaises(Stop),
+        ):
+            thread.call_args.kwargs["target"]()
+        said.assert_not_called()
+
+    def test_pictures_that_are_none_are_left_out_and_small_ones_stand_in_for_themselves(self):
+        item = {"images": [{"uri": f"{IMG}/spacer.gif"}, {"uri": "http://plain/a.jpg"}, {"uri": f"{IMG}/a.jpg", "width": 5}, {}]}
+        self.assertEqual(discogs._images(item, "T"), [{"source": "discogs", "label": "T", "detail": "", "thumb": f"{IMG}/a.jpg", "url": f"{IMG}/a.jpg"}])
+        self.assertEqual(discogs._images({}, "T"), [])
+
+    def covers(self, answers: dict, query="", page=("master", 7), artist="Pat"):
+        album = {"key": "k", "artist": artist, "title": "Fields"}
+        with mock.patch.object(discogs, "page", return_value=page), mock.patch.object(discogs, "request") as request:
+            request.side_effect = lambda path, *a, **k: answers.get(path, {})
+            return discogs.covers(album, query, 10), request.call_args_list
+
+    def test_a_master_that_is_gone_or_has_no_pictures_leads_to_the_search(self):
+        found = {"results": [{"id": 3, "cover_image": f"{IMG}/c.jpg", "thumb": f"{IMG}/t.jpg"}]}
+        out, asked = self.covers({"/database/search": found})
+        self.assertEqual([c.args[0] for c in asked], ["/masters/7", "/database/search"], "a master that is gone has no pressings")
+        self.assertEqual([(c["thumb"], c["url"]) for c in out], [(f"{IMG}/t.jpg", f"{IMG}/c.jpg")])
+        self.assertEqual(asked[-1].args[1]["q"], "Pat Fields")
+        out, asked = self.covers({"/masters/7": {"title": "Fields"}}, page=("release", 7), artist="Various")
+        self.assertEqual((out, asked[-1].args[1]["q"]), ([], "Fields"))
+
+    def test_a_pressing_needs_a_picture_and_a_number(self):
+        versions = {"versions": [{"id": "x", "thumb": f"{IMG}/x.jpg"}, {"id": 5, "thumb": f"{IMG}/s.gif"}, {"id": 6, "thumb": f"{IMG}/6.jpg"}]}
+        out, asked = self.covers({"/masters/7": {"title": "Fields"}, "/masters/7/versions": versions})
+        self.assertEqual([c["url"] for c in out], ["discogs:release/6"])
+        self.assertEqual(len(asked), 2, "no search when there is something")
+
+
+class EdgesTest(unittest.TestCase):
+    """What goes wrong on the way to Discogs; nothing is sent anywhere."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for p in (
+            mock.patch.object(config, "DATA_DIR", Path(tmp.name)),
+            mock.patch.object(config, "METADATA_ONLINE", True),
+            mock.patch.object(discogs, "_sent", discogs.deque()),
+            mock.patch.dict(discogs._hold, {"all": 0.0, "background": 0.0}),
+            mock.patch.object(discogs, "_trigger", threading.Event()),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_token_that_could_not_be_checked_is_not_kept_nor_called_wrong(self):
+        with mock.patch.object(discogs, "request", side_effect=discogs.DiscogsError("down")), self.assertRaises(discogs.DiscogsError):
+            discogs.set_token(TOKEN)
+        self.assertFalse(discogs.configured())
+
+    def test_requests_of_more_than_a_minute_ago_make_room(self):
+        discogs._sent.extend([time.monotonic() - 61] * discogs.PER_MIN)
+        discogs._wait_turn(False)
+        self.assertEqual(len(discogs._sent), 1)
+
+    def test_an_answer_without_the_count_holds_nothing_back(self):
+        for value in ({}, {"X-Discogs-Ratelimit-Remaining": "many"}):
+            discogs._note_remaining(value)
+        self.assertEqual(discogs._hold["background"], 0.0)
+
+    def test_no_token_or_another_address_asks_nothing(self):
+        with Services() as s:
+            with self.assertRaisesRegex(discogs.DiscogsError, "no Discogs token"):
+                discogs.request("/x")
+            with mock.patch.object(discogs, "API", "http://example.invalid"), self.assertRaisesRegex(discogs.DiscogsError, "not an address that is asked"):
+                discogs.request("/x", token=TOKEN)
+        self.assertEqual(s.asked, [])
+
+    def test_the_token_goes_to_no_other_address(self):
+        for where in ("https://example.invalid/x", f"{discogs.API}/y"):
+            with self.subTest(where=where), Services(leads_to(where), reply(200, b"{}")) as s:
+                with self.assertRaisesRegex(discogs.DiscogsError, "answered with an error .302."):
+                    discogs.request("/x", token=TOKEN)
+                self.assertEqual(s.asked, [f"{discogs.API}/x"])
+
+    def test_a_line_that_breaks_is_said(self):
+        with Services(OSError("cut")), self.assertRaisesRegex(discogs.DiscogsError, "reached: cut"):
+            discogs.request("/x", token=TOKEN)
+
+    def test_an_album_without_a_title_is_not_searched(self):
+        with mock.patch.object(discogs, "request") as request:
+            self.assertEqual(discogs.find("  ", "Somebody"), ("", 0))
+        request.assert_not_called()
+
+    def test_only_a_link_to_a_release_or_master_is_a_page(self):
+        info = {"links": [{"type": "Discogs", "url": "https://www.discogs.com/artist/1"}, {"type": "Discogs", "url": "https://www.discogs.com/release/7"}]}
+        self.assertEqual(discogs.page("k", info), ("release", 7))
+
+    def test_a_refresh_that_fails_keeps_what_was_found(self):
+        row = {"key": "k", "title": "T", "artist": "A", "folder": "", "year": 0}
+        out = io.StringIO()
+        with (
+            mock.patch.object(discogs.database, "query", return_value=[row]),
+            mock.patch.object(discogs, "enabled", return_value=True),
+            mock.patch.object(discogs, "_musicbrainz_link", return_value=False),
+            mock.patch.object(discogs, "look_up", side_effect=discogs.DiscogsError("slow down")) as look_up,
+            contextlib.redirect_stdout(out),
+        ):
+            discogs.refresh(1)
+        look_up.assert_called_once_with(row)
+        self.assertIn("slow down", out.getvalue())
+
+    def test_the_thread_searches_when_asked_and_outlives_a_fault(self):
+        class Stop(BaseException):
+            pass
+
+        with mock.patch.object(threading, "Thread") as thread:
+            discogs.start_background()
+        loop = thread.call_args.kwargs["target"]
+        rounds, on, out = [], iter([False, True, True]), io.StringIO()
+
+        def wait():
+            rounds.append(1)
+            if len(rounds) > 3:
+                raise Stop
+
+        discogs.request_pass()
+        self.assertTrue(discogs._trigger.is_set())
+        with (
+            mock.patch.object(discogs._trigger, "wait", wait),
+            mock.patch.object(discogs, "enabled", lambda: next(on)),
+            mock.patch.object(discogs, "run_pass", side_effect=[2, ValueError("boom")]) as run,
+            contextlib.redirect_stdout(out),
+            self.assertRaises(Stop),
+        ):
+            loop()
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("searched for 2 albums", out.getvalue())
+        self.assertIn("discogs pass failed: boom", out.getvalue())
 
 
 if __name__ == "__main__":

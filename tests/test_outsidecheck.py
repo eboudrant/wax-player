@@ -253,5 +253,46 @@ class OutsideCheckTest(test_door.Doors):
 
 SECURED, NEAR, CONNECT = outsidecheck._secured, outsidecheck._near, outsidecheck._connect
 
+
+class NameTest(unittest.TestCase):
+    def test_a_name_that_nobody_knows_has_no_address(self):
+        for fault in (OSError("no such host"), UnicodeError("label too long")):
+            with mock.patch.object(outsidecheck.socket, "getaddrinfo", side_effect=fault):
+                self.assertEqual(outsidecheck._addresses("nowhere.invalid"), [])
+                self.assertEqual(outsidecheck.look("nowhere.invalid")["found"], "no_name")
+
+    def test_each_address_once(self):
+        found = [(0, 0, 0, "", ("192.0.2.1", 443)), (0, 0, 0, "", ("192.0.2.2", 443)), (0, 0, 0, "", ("192.0.2.1", 443))]
+        with mock.patch.object(outsidecheck.socket, "getaddrinfo", return_value=found):
+            self.assertEqual(outsidecheck._addresses("a.invalid"), ["192.0.2.1", "192.0.2.2"])
+
+    def test_without_https_nothing_is_checked(self):
+        with mock.patch.object(outsidecheck, "ssl", None), self.assertRaisesRegex(outsidecheck.Busy, "no https"):
+            outsidecheck.look("a.invalid")
+
+    def test_a_way_that_was_stopped_asks_nothing(self):
+        way = outsidecheck._Way("a.invalid", "192.0.2.1", 443)
+        way.stop()
+        with mock.patch.object(outsidecheck, "_connect") as connect:
+            way.go()
+        connect.assert_not_called()
+        self.assertFalse(way.done)
+
+    def test_a_way_stopped_while_it_connects_sends_no_request(self):
+        way = outsidecheck._Way("a.invalid", "192.0.2.1", 80)
+        s = mock.MagicMock()
+        s.getsockname.return_value = ("192.168.1.2", 5)
+
+        def connect(address, port):
+            way._stopped = True
+            return s
+
+        with mock.patch.object(outsidecheck, "_connect", connect), mock.patch.object(http.client.HTTPConnection, "request") as request:
+            way.go()
+        request.assert_not_called()
+        self.assertTrue(way.answered)
+        s.close.assert_called()
+
+
 if __name__ == "__main__":
     unittest.main()

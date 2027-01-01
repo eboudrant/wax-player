@@ -501,5 +501,213 @@ class TrashTest(unittest.TestCase):
         self.assertEqual(len(list((self.music / "M/Viva Tu").glob("*.flac"))), 4)
 
 
+class RefusalsTest(TrashTest):
+    """Each reason to move nothing: after each, every file is where it was."""
+
+    def nothing_moved(self):
+        self.assertFalse((self.music / trash.TRASH_DIR).exists())
+        self.assertEqual(len(list(self.music.rglob("*.mp3"))), 2)
+
+    def refused(self, status, words, call, *a):
+        with self.assertRaisesRegex(trash.RemoveError, words) as e:
+            call(*a)
+        self.assertEqual(e.exception.status, status)
+        self.nothing_moved()
+
+    def test_a_copy_that_is_still_arriving(self):
+        keep, _, dup, _ = self.pair()
+        for busy in (keep, dup):
+            with mock.patch.object(trash.scanner, "arriving_album_ids", return_value={busy}):
+                self.refused(409, "still being copied", trash.plan, dup, keep)
+
+    def test_an_album_that_left_the_library_meanwhile(self):
+        keep, _, dup, _ = self.pair()
+        groups = trash.duplicates.find()["groups"]
+        self.c.execute("DELETE FROM albums WHERE id = ?", (dup,))
+        self.c.commit()
+        self.refused(404, "album not found", trash.plan, dup, keep, groups)
+
+    def test_a_file_that_is_missing_or_a_copy_without_any(self):
+        keep, _, dup, _ = self.pair()
+        groups = trash.duplicates.find()["groups"]
+        gone = sorted((self.music / "Old/Blue").iterdir())[0]
+        kept = gone.read_bytes()
+        gone.unlink()
+        with self.assertRaisesRegex(trash.RemoveError, "a file of this copy is missing"):
+            trash.plan(dup, keep, groups)
+        gone.write_bytes(kept)
+        self.c.execute("DELETE FROM tracks WHERE album_id = ?", (dup,))
+        self.c.commit()
+        self.refused(409, "has no files", trash.plan, dup, keep, groups)
+
+    def test_a_folder_of_a_music_folder_that_is_not_there(self):
+        keep, _, dup, _ = self.pair()
+        self.c.execute("UPDATE albums SET folder = '@gone/Blue' WHERE id = ?", (dup,))
+        self.c.commit()
+        self.refused(409, "not configured", trash.plan, dup, keep)
+
+    def test_files_that_cannot_be_looked_at(self):
+        keep, _, dup, _ = self.pair()
+        with mock.patch.object(trash, "_number", side_effect=PermissionError("denied")):
+            self.refused(409, "cannot be looked at right now: denied", trash.plan, dup, keep)
+
+    def test_a_batch_of_nothing_or_of_too_much(self):
+        self.pair()
+        self.refused(400, "nothing selected", trash.plan_many, [])
+        self.refused(400, "too many", trash.plan_many, [{"album_id": 1, "keep_id": 2}] * 1001)
+
+    def test_a_folder_that_holds_a_trash_is_not_moved_whole(self):
+        keep, _, dup, _ = self.pair()
+        (self.music / "Old/Blue" / trash.TRASH_DIR).mkdir()
+        p = trash.plan(dup, keep)
+        self.assertFalse(p["whole_folder"])
+        self.assertEqual(p["extra_files"], [])
+
+    def test_the_trash_is_counted_and_a_link_to_elsewhere_is_not_emptied(self):
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "precious").write_bytes(b"12345")
+        (self.music / trash.TRASH_DIR).symlink_to(elsewhere)
+        self.assertEqual(trash.empty("DELETE", self.lan), {"deleted_files": 0, "deleted_size": 0})
+        self.assertTrue((elsewhere / "precious").exists())
+        (self.music / trash.TRASH_DIR).unlink()
+        (self.music / trash.TRASH_DIR / "a").mkdir(parents=True)
+        (self.music / trash.TRASH_DIR / "a" / "f").write_bytes(b"123")
+        (self.music / trash.TRASH_DIR / "a" / "broken").symlink_to(self.music / "nothing")
+        self.assertEqual((trash.status()["trash_files"], trash.status()["trash_size"]), (1, 3))
+        self.assertEqual(trash._size(self.music / "nothing"), 0)
+
+    def test_a_music_folder_that_cannot_be_written_to_is_said(self):
+        self.assertFalse(trash._writable(self.music / "nothing"))
+        with mock.patch.object(trash.libraries, "roots", return_value=[]):
+            self.assertFalse(trash.status()["writable"], "no music folder at all")
+        away = trash.libraries.Root("x", self.music / "nothing", "x")
+        with mock.patch.object(trash.libraries, "roots", return_value=[*trash.libraries.roots(), away]):
+            status = trash.status()
+        self.assertEqual((status["writable"], [f["writable"] for f in status["folders"]]), (False, [True, False]))
+
+    def test_nothing_typed_is_no_confirmation(self):
+        for exact in (False, True):
+            with self.assertRaisesRegex(trash.RemoveError, "does not match"):
+                trash._check(self.lan, None, "DELETE", exact)
+
+    def test_a_title_that_is_there_twice_is_matched_by_its_place_only(self):
+        keep, _, dup, _ = self.pair()
+        self.c.execute("UPDATE tracks SET title = 'Same'")
+        self.c.execute("UPDATE tracks SET track_no = 9 WHERE album_id = ? AND track_no = 2", (dup,))
+        self.c.commit()
+        self.assertEqual(trash._same_tracks(dup, keep), {f"Old/Blue/{dup}-00.mp3": f"Hi/Blue/{keep}-00.flac"})
+        self.c.execute("DELETE FROM tracks WHERE album_id = ? AND track_no = 1", (keep,))
+        self.c.commit()
+        self.assertEqual(set(trash._same_tracks(dup, keep).values()), {f"Hi/Blue/{keep}-01.flac"}, "the only one of its title")
+
+    def test_a_copy_kept_that_left_the_library_or_has_no_track(self):
+        keep, _, dup, _ = self.pair()
+        groups = trash.duplicates.find()["groups"]
+        self.c.execute("DELETE FROM tracks WHERE album_id = ?", (keep,))
+        self.c.commit()
+        self.refused(409, "copy kept is not available", trash.plan, dup, keep, groups)
+        self.c.execute("DELETE FROM albums WHERE id = ?", (keep,))
+        self.c.commit()
+        self.refused(404, "album not found", trash.plan, dup, keep, groups)
+
+    def test_a_folder_that_leads_out_of_the_music_folder_is_not_touched(self):
+        keep, _, dup, _ = self.pair()
+        (out := Path(self.tmp.name) / "out").mkdir()
+        (self.music / "Out").symlink_to(out)
+        self.c.execute("UPDATE albums SET folder = 'Out' WHERE id = ?", (dup,))
+        self.c.commit()
+        self.refused(409, "read-only", trash.plan, dup, keep)
+
+    def test_the_music_folder_itself_and_a_folder_without_all_the_files_are_not_moved_whole(self):
+        keep, _, dup, _ = self.pair()
+        for folder in (".", "", "Hi/Blue"):
+            self.c.execute("UPDATE albums SET folder = ? WHERE id = ?", (folder, dup))
+            self.c.commit()
+            self.assertFalse(trash.plan(dup, keep)["whole_folder"], folder)
+
+    def test_a_batch_that_stops_counts_the_copies_that_went(self):
+        items = self.many()
+        c_keep, _ = self.album("Sun", "Hi/Sun", bits=24)
+        c_dup, _ = self.album("Sun", "Old/Sun", codec="mp3", bits=0)
+        items.append({"album_id": c_dup, "keep_id": c_keep})
+        move = trash._move
+
+        def third_fails(p, stamp):
+            if p["album"]["id"] == c_dup:
+                raise OSError("disk full")
+            return move(p, stamp)
+
+        with mock.patch.object(trash, "_move", third_fails), self.assertRaisesRegex(trash.RemoveError, "Moved: 2 copies; not moved: 1"):
+            trash.remove_many(items, "REMOVE 3", self.lan)
+
+    def test_a_file_that_something_else_took_away_is_not_counted_as_moved(self):
+        keep, keep_key, dup, dup_key = self.pair()
+        self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 0)", (dup_key,))
+        self.c.commit()
+        p = trash.plan(dup, keep)
+        shutil.rmtree(p["_folder"])
+        with self.assertRaises(OSError):
+            trash._move(p, "now")
+        self.assertEqual(database.query("SELECT key FROM u.likes"), [{"key": dup_key}], "its owner's data stays with it")
+
+    def test_a_track_the_copy_kept_lacks_takes_nothing_over_and_an_unknown_root_is_said_as_it_is(self):
+        keep, _, dup, dup_key = self.pair()
+        p = trash.plan(dup, keep)
+        p["_same"] = {}
+        with mock.patch.object(trash.libraries, "roots", return_value=[]):
+            moved, shown = trash._move(p, "now")
+        self.assertEqual((moved, shown), (2, str(p["_root"] / trash.TRASH_DIR / "now")))
+
+    def test_when_the_move_says_it_failed_the_data_goes_by_what_is_in_the_trash(self):
+        keep, keep_key, dup, dup_key = self.pair()
+        self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 0)", (dup_key,))
+        self.c.commit()
+        move = shutil.move
+
+        def after(src, dst):
+            move(src, dst)
+            raise OSError("the share answered too late")
+
+        with mock.patch.object(trash.shutil, "move", after), self.assertRaisesRegex(trash.RemoveError, "stopped after 0"):
+            trash.remove(dup, keep, "Blue", self.lan)
+        self.assertEqual(database.query("SELECT key FROM u.likes"), [{"key": keep_key}], "all of it is in the trash")
+
+    def test_a_copy_moved_in_part_keeps_what_the_album_has(self):
+        keep, _, dup, dup_key = self.pair()
+        self.c.execute("INSERT INTO u.likes (kind, key, created) VALUES ('album', ?, 0)", (dup_key,))
+        self.c.commit()
+        (self.music / "Old/Blue/bonus.ogg").write_bytes(b"other music")
+        p = trash.plan(dup, keep)
+        p["_same"] = {}
+        move, calls = shutil.move, []
+
+        def second_fails(src, dst):
+            calls.append(src)
+            if len(calls) > 1:
+                raise OSError("disk full")
+            return move(src, dst)
+
+        with mock.patch.object(trash.shutil, "move", second_fails), self.assertRaises(OSError) as e:
+            trash._move(p, "now")
+        self.assertEqual(e.exception.moved, 1)
+        self.assertEqual(database.query("SELECT key FROM u.likes"), [{"key": dup_key}])
+
+    def test_a_kept_file_that_is_one_of_those_going_is_seen(self):
+        f = self.music / "a.flac"
+        f.write_bytes(b"x")
+        self.assertTrue(trash._leads_to({"a.flac": f}, [f]))
+        self.assertFalse(trash._leads_to({"b.flac": f}, []))
+
+    def test_a_music_folder_without_a_trash_has_nothing_to_empty(self):
+        (self.music / trash.TRASH_DIR).write_bytes(b"a file of that name")
+        self.assertEqual(trash.empty("DELETE", self.lan), {"deleted_files": 0, "deleted_size": 0})
+        self.assertTrue((self.music / trash.TRASH_DIR).is_file())
+
+
+for name in [n for n in vars(TrashTest) if n.startswith("test_")]:
+    setattr(RefusalsTest, name, None)
+
+
 if __name__ == "__main__":
     unittest.main()

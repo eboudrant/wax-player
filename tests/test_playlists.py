@@ -557,5 +557,42 @@ class RequestTest(Base):
         self.assertEqual((status, p["tracks"], p["missing"]), (200, 20_000, 20_000))
 
 
+class RefusalTest(Base):
+    """A playlist that is gone for good, and one with nothing to play."""
+
+    def test_one_deleted_too_long_ago_is_not_there_any_more(self):
+        p = self.make(11)["id"]
+        playlists.change(p, "delete", {})
+        self.sql("UPDATE u.playlists SET deleted_at = ? WHERE id = ?", time.time() - playlists.KEEP_DAYS * 86400 - 1, p)
+        with database.lock(), self.assertRaises(playlists.NotHere):
+            playlists._mine(database.conn(), p, deleted=True)
+        with database.lock(), self.assertRaises(playlists.NotHere):
+            playlists._mine(database.conn(), p, deleted=None)
+
+    def test_a_deleted_one_is_only_there_to_be_taken_back(self):
+        p = self.make(11)["id"]
+        with database.lock(), self.assertRaises(playlists.NotHere):
+            playlists._mine(database.conn(), p, deleted=True)
+        playlists.change(p, "delete", {})
+        with self.assertRaises(playlists.NotHere):
+            playlists.get(p)
+
+    def test_why_nothing_plays(self):
+        empty = self.make()["id"]
+        self.refused(409, playlists.to_play, empty)
+        p = self.make(11, 12)["id"]
+        self.sql("DELETE FROM tracks WHERE id = 12")
+        self.assertEqual(playlists.to_play(p, most=1), ([11], 0))
+        with self.assertRaisesRegex(playlists.PlaylistError, "nothing comes after it"):
+            playlists.to_play(p, self.lines(p)[1])
+        with self.assertRaisesRegex(playlists.PlaylistError, "not in the playlist"):
+            playlists.to_play(p, 999999)
+        with self.assertRaisesRegex(playlists.PlaylistError, "at most"):
+            playlists.to_play(p, most=0)
+        self.sql("DELETE FROM tracks WHERE id = 11")
+        with self.assertRaisesRegex(playlists.PlaylistError, "files of this playlist are gone"):
+            playlists.to_play(p)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -187,6 +188,81 @@ class Parts(unittest.TestCase):
         text = (ROOT / "server.py").read_text()
         self.assertLess(text.index("start.data()"), text.index("start.begin()"))
         self.assertLess(text.index("start.begin()"), text.index("Server(("))
+
+
+class TheData(unittest.TestCase):
+    """What start.data changes and opens, with all of it mocked."""
+
+    def setUp(self):
+        for name in ("backup", "appearance", "setup", "database", "datafolder"):
+            self.patch(start, name)
+        self.patch(start.episodewave, "can", True)
+        self.config = {"WAVEFORM": True, "OUTSIDE_NEVER": False, "AUDIO_EXTENSIONS": frozenset({".m4a", ".flac"}), "OTHER_AUDIO": frozenset()}
+        for name, value in self.config.items():
+            self.patch(start.config, name, value)
+        self.which = self.patch(start.shutil, "which", return_value="/bin/ffmpeg")
+        self.given = self.patch(start.media, "given", return_value=False)
+        self.kinds = self.patch(start.media, "kinds", return_value=frozenset({"aac"}))
+
+    def patch(self, what, name, *args, **kw):
+        p = mock.patch.object(what, name, *args, **kw)
+        made = p.start()
+        self.addCleanup(p.stop)
+        return made
+
+    def now(self):
+        c = start.config
+        return start.episodewave.can, c.WAVEFORM, c.OUTSIDE_NEVER, set(c.AUDIO_EXTENSIONS), set(c.OTHER_AUDIO)
+
+    def test_a_server_of_its_own_keeps_all_it_can_do(self):
+        start.data()
+        self.assertEqual(self.now(), (True, True, False, {".m4a", ".flac"}, set()))
+        self.assertTrue(start.backup.may_restart)
+
+    def test_inside_another_program_without_ffmpeg(self):
+        self.which.return_value = None
+        for given, outline in ((False, False), (True, True)):
+            self.given.return_value = given
+            start.config.WAVEFORM = True
+            start.data(own=False)
+            self.assertEqual(self.now(), (False, outline, True, {".m4a", ".flac"}, set()), given)
+        self.assertFalse(start.backup.may_restart)
+
+    def test_inside_another_program_with_ffmpeg_the_outlines_stay(self):
+        start.data(own=False)
+        self.assertEqual(self.now()[:3], (True, True, True))
+
+    def test_a_decoder_that_plays_neither_leaves_m4a_out(self):
+        self.kinds.return_value = frozenset()
+        start.data()
+        self.assertEqual(self.now()[3:], ({".flac"}, {".m4a"}))
+
+    def test_a_disk_too_full_to_open_is_waited_for(self):
+        start.database.connect.side_effect = [sqlite3.OperationalError("disk full"), None]
+        start.datafolder.refused.return_value = True
+        start.data()
+        start.datafolder.wait.assert_called_once_with(start.config.DATA_DIR, opened=False)
+        self.assertEqual(start.database.connect.call_count, 2)
+        start.setup.apply_saved.assert_called_once_with()
+
+    def test_any_other_failure_to_open_is_not_waited_for(self):
+        for own, refused in ((True, False), (False, True)):
+            start.database.connect.side_effect = sqlite3.OperationalError("broken")
+            start.datafolder.refused.return_value = refused
+            with self.subTest(own=own, refused=refused), self.assertRaises(sqlite3.OperationalError):
+                start.data(own=own)
+            start.datafolder.wait.assert_not_called()
+
+    def test_what_the_parts_of_podcasts_and_devices_begin(self):
+        did = mock.Mock()
+        with (
+            mock.patch.object(start.episodewave, "clean", did.clean),
+            mock.patch.object(start.podcasts, "start_background", did.podcasts),
+            mock.patch.object(start.renderers, "keep_settings_copy", did.copy),
+            mock.patch.object(start.renderers, "start", did.renderers),
+        ):
+            start.begin(["podcasts", "devices"])
+        self.assertEqual([c[0] for c in did.mock_calls], ["clean", "podcasts", "copy", "renderers"])
 
 
 if __name__ == "__main__":

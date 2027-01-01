@@ -2,8 +2,10 @@
 
 import contextlib
 import http.server
+import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -805,6 +807,200 @@ class BackupTest(unittest.TestCase):
                 self.assertEqual(backup.list_drive()[1], "not reached")
                 with mock.patch.object(gdrive, "changes", gdrive.changes + 1):
                     self.assertEqual((len(backup.list_drive()[0]), backup.list_drive()[1]), (1, ""), "connected anew")
+
+
+class BackupEdgesTest(BackupTest):
+    """What is refused, and what is kept when something fails."""
+
+    def zipped(self, manifest, name="x.zip"):
+        p = Path(self.tmp.name) / name
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("manifest.json", manifest)
+            z.writestr("user.db", b"")
+        return p
+
+    def test_what_the_settings_file_says_wrong_is_not_believed(self):
+        renderers.save_settings(backup={"time": "24:00"}, backup_status=[1])
+        self.assertEqual(backup.settings()["time"], backup.DEFAULTS["time"])
+        self.assertEqual(backup.status(), {"running": False})
+        backup._set_status(error="x")
+        self.assertEqual(backup.status(), {"running": False, "error": "x"})
+        backup.save_settings(dir="  ")
+        self.assertEqual((backup.settings()["dir"], backup.local_dir()), ("", config.BACKUP_DIR))
+
+    def test_keeping_all_removes_none_and_the_newest_by_name_stay(self):
+        config.BACKUP_DIR.mkdir()
+        names = [f"{backup.PREFIX}2020010{n}-000000.zip" for n in (1, 2, 3)]
+        for name in [*names, f"{backup.PREFIX}notes.zip"]:
+            (config.BACKUP_DIR / name).write_bytes(b"x")
+        self.assertEqual(backup.prune(config.BACKUP_DIR, 0), 0)
+        self.assertEqual(backup.prune(config.BACKUP_DIR, 2), 1)
+        self.assertEqual(sorted(p.name for p in config.BACKUP_DIR.iterdir()), sorted([*names[1:], f"{backup.PREFIX}notes.zip"]))
+        (config.BACKUP_DIR / f"{backup.PREFIX}20200104-000000.zip").mkdir()
+        self.assertEqual(sorted(backup._local_files()), names[1:], "no folder and no other file")
+        with mock.patch.object(backup, "local_dir", return_value=config.BACKUP_DIR / "nothing"):
+            self.assertEqual(sorted(backup._local_files()), names[1:])
+
+    def test_on_the_drive_only_our_own_backups_are_removed_and_listed(self):
+        files = [{"name": f"{backup.PREFIX}2020010{n}-000000.zip", "id": str(n)} for n in (3, 1, 2)]
+        files += [{"name": "holiday.zip", "id": "h"}, {"name": f"{backup.PREFIX}old.zip", "id": "o"}]
+        files += [{"name": f"{backup.SAFETY_PREFIX}20190101-000000.zip", "id": "s"}]
+        with mock.patch.object(backup.gdrive, "list_backups", return_value=files), mock.patch.object(backup.gdrive, "delete") as delete:
+            self.assertEqual(backup.prune_drive(0), 0)
+            delete.assert_not_called()
+            self.assertEqual(backup.prune_drive(1), 2)
+        self.assertEqual([c.args[0] for c in delete.call_args_list], ["1", "2"])
+        backup.save_settings(drive_on=True)
+        backup._drive_cache.clear()
+        self.addCleanup(backup._drive_cache.clear)
+        with mock.patch.object(backup.gdrive, "connected", return_value=False), mock.patch.object(backup.gdrive, "list_backups") as listed:
+            self.assertEqual(backup.list_drive(), ([], ""))
+            listed.assert_not_called()
+        with mock.patch.object(backup.gdrive, "connected", return_value=True), mock.patch.object(backup.gdrive, "list_backups", return_value=files):
+            self.assertNotIn("h", [f["id"] for f in backup.list_drive()[0]])
+        self.assertEqual(backup._created("none"), 0.0)
+
+    def test_a_zip_with_a_file_out_of_place_is_not_unpacked(self):
+        for name in ("/etc/x", "../x", "a/../x", "a/b/c", "a b"):
+            p = self.zipped('{"app": "wax-player"}')
+            with zipfile.ZipFile(p, "a") as z:
+                z.writestr(zipfile.ZipInfo(name), b"")
+            into = Path(self.tmp.name) / "into"
+            with self.assertRaisesRegex(backup.BackupError, "unexpected files", msg=name):
+                backup._check(p, into)
+            self.assertFalse(into.exists(), name)
+        p = self.zipped('{"app": "wax-player"}')
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("user.db", b"")
+        with self.assertRaisesRegex(backup.BackupError, "not a Wax Player backup"):
+            backup._check(p, into)
+
+    def test_the_daily_backup_runs_only_when_something_is_on_and_it_is_due(self):
+        class Stop(BaseException):
+            pass
+
+        with mock.patch.object(backup.threading, "Thread") as thread:
+            backup.start_background()
+        loop = thread.call_args.kwargs["target"]
+        for local, drive, due, runs in ((False, False, True, 0), (False, True, True, 1), (True, False, False, 0), (True, False, True, 1)):
+            with (
+                mock.patch.object(backup, "_wake", mock.Mock(wait=mock.Mock(side_effect=[None, Stop]))),
+                mock.patch.object(backup, "settings", return_value={"local_on": local, "drive_on": drive, "time": "03:00"}),
+                mock.patch.object(backup, "_due", return_value=due),
+                mock.patch.object(backup, "run") as run,
+                self.assertRaises(Stop),
+            ):
+                loop()
+            self.assertEqual(run.call_count, runs, (local, drive, due))
+
+    def test_the_library_and_the_drive_are_switched_in_the_settings(self):
+        s = backup.save_settings(include_library=True, drive_on=True)
+        self.assertEqual((s["include_library"], s["drive_on"]), (True, True))
+        with self.assertRaisesRegex(ValueError, "keep must be"):
+            backup.save_settings(drive_keep=7)
+        self.assertEqual(backup.settings()["drive_keep"], backup.DEFAULTS["drive_keep"])
+
+    def test_a_folder_that_cannot_be_used_is_not_chosen(self):
+        taken = Path(self.tmp.name) / "a-file"
+        taken.write_text("x")
+        with self.assertRaisesRegex(ValueError, "cannot use"):
+            backup.save_settings(dir=str(taken / "sub"))
+        with mock.patch.object(backup.os, "access", return_value=False), self.assertRaisesRegex(ValueError, "not writable"):
+            backup.save_settings(dir=str(Path(self.tmp.name) / "ok"))
+        self.assertEqual(backup.settings()["dir"], "")
+
+    def test_a_restore_waits_only_with_its_manifest(self):
+        pending = self.data / backup.PENDING
+        pending.mkdir()
+        self.assertFalse(backup.restore_waits())
+        (pending / "manifest.json").write_text("{}")
+        self.assertTrue(backup.restore_waits())
+
+    def test_a_database_without_covers_has_none_to_keep(self):
+        old = Path(self.tmp.name) / "old.db"
+        sqlite3.connect(old).close()
+        self.assertEqual(backup._chosen_cover_files(old), [])
+
+    def test_a_zip_of_another_program_is_not_restored(self):
+        for manifest in ('{"app": "other"}', "[1]"):
+            shutil.rmtree(config.BACKUP_DIR, ignore_errors=True)  # else the second copy before waits for a new second
+            with self.assertRaisesRegex(backup.BackupError, "not a Wax Player backup") as e:
+                backup.restore(self.zipped(manifest), exit_after=None)
+            self.assertEqual(e.exception.status, 409)
+        self.assertFalse((self.data / backup.PENDING).exists())
+        self.assertFalse((self.data / backup.UNPACKING).exists())
+
+    def test_a_zip_without_its_database_is_not_restored(self):
+        p = Path(self.tmp.name) / "half.zip"
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("manifest.json", '{"app": "wax-player"}')
+        with self.assertRaisesRegex(backup.BackupError, "not a Wax Player backup"):
+            backup.restore(p, exit_after=None)
+
+    def test_nothing_is_restored_inside_another_program(self):
+        with mock.patch.object(backup, "may_restart", False), self.assertRaisesRegex(backup.BackupError, "another program"):
+            backup.restore(self.zipped("{}"), exit_after=None)
+        self.assertFalse(config.BACKUP_DIR.exists(), "not even the copy before")
+
+    def test_a_restore_starts_again_after_the_answer(self):
+        p = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(backup.threading, "Timer") as timer:
+            answer = backup.restore(p, exit_after=2.0)
+        self.assertTrue(answer["restarting"])
+        timer.assert_called_once_with(2.0, backup._restart)
+        timer.return_value.start.assert_called_once_with()
+
+    def test_the_drive_that_cannot_be_read_restores_nothing(self):
+        backup.save_settings(drive_on=True)
+        listed = {"name": "wax-player-backup-20260101-030000.zip", "id": "1", "size": "3"}
+        with mock.patch.object(gdrive, "connected", return_value=True), mock.patch.dict(backup._drive_cache, {"at": time.time(), "error": "old"}):
+            with mock.patch.object(gdrive, "list_backups", side_effect=gdrive.DriveError("not reached")), self.assertRaises(backup.BackupError) as e:
+                backup.restore_drive("1", exit_after=None)
+            self.assertEqual((e.exception.status, str(e.exception)), (502, "not reached"), "an old failure is asked about again")
+            backup._drive_cache.clear()
+            with (
+                mock.patch.object(gdrive, "list_backups", return_value=[listed]),
+                mock.patch.object(gdrive, "download", side_effect=gdrive.DriveError("revoked", 401)),
+                mock.patch.object(backup, "restore") as restore,
+                self.assertRaises(backup.BackupError) as e,
+            ):
+                backup.restore_drive("1", exit_after=None)
+            self.assertEqual(e.exception.status, 401)
+            restore.assert_not_called()
+
+    def test_a_restart_follows_a_restore_that_brought_other_settings_of_the_start(self):
+        with mock.patch.object(backup, "apply_pending", return_value=True), mock.patch.object(backup, "_restart") as restart:
+            with mock.patch.object(backup, "_env_file", side_effect=[b"a", b"b"]):
+                backup.at_start()
+            restart.assert_called_once_with()
+            with mock.patch.object(backup, "_env_file", side_effect=[b"a", b"a"]):
+                backup.at_start()
+            restart.assert_called_once_with()
+        self.assertEqual(backup._env_file(), b"")
+
+    def test_a_disk_that_cannot_keep_a_file_stops_the_restore_and_a_share_does_not(self):
+        folder = Path(self.tmp.name) / "unpacked"
+        folder.mkdir()
+        (folder / "user.db").write_bytes(b"x")
+        with mock.patch.object(backup.os, "fsync", side_effect=OSError(backup.errno.EIO, "broken")), self.assertRaises(OSError):
+            backup._on_disk(folder, files=True)
+        with mock.patch.object(backup.os, "fsync", side_effect=OSError(backup.errno.EINVAL, "no")):
+            backup._on_disk(folder, files=True)
+        with mock.patch.object(backup.os, "open", side_effect=OSError), mock.patch.object(backup.os, "fsync") as fsync:
+            backup._on_disk(folder)
+        fsync.assert_not_called()
+
+    def test_a_library_that_cannot_be_marked_is_said(self):
+        library = self.data / "library.db"
+        out = io.StringIO()
+        with mock.patch.object(backup.sqlite3, "connect", side_effect=sqlite3.OperationalError("locked")), contextlib.redirect_stdout(out):
+            self.assertTrue(library.is_file())
+            backup._regroup_next_scan()
+        self.assertIn("grouped again at the next change only: locked", out.getvalue())
+
+
+for name in [n for n in vars(BackupTest) if n.startswith("test_")]:
+    setattr(BackupEdgesTest, name, None)
 
 
 if __name__ == "__main__":

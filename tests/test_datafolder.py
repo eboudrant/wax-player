@@ -184,5 +184,32 @@ class DataFolder(unittest.TestCase):
         self.assertEqual(names - {*datafolder.OWNERS, *datafolder.OTHERS, datafolder.SETTINGS, "queue.json", "update-nas"}, set())
 
 
+class AnswersTest(unittest.TestCase):
+    def test_a_folder_that_may_not_even_be_looked_at_counts_as_there(self):
+        def shut():
+            raise PermissionError(13, "no")
+
+        self.assertTrue(datafolder._is(shut))
+        self.assertFalse(datafolder._is(lambda: False))
+
+    def test_the_advice_is_for_where_the_server_runs(self):
+        folder = Path("/somewhere/data")
+        with mock.patch.object(datafolder, "_in_a_container", return_value=False):
+            self.assertIn("Give that user the right", datafolder._what_to_do(folder)[0])
+        with mock.patch.object(datafolder, "_in_a_container", return_value=True):
+            with mock.patch.object(datafolder.os, "getuid", return_value=datafolder.IMAGE_USER):
+                self.assertIn("PUID", "".join(datafolder._what_to_do(folder)))
+            with mock.patch.object(datafolder.os, "getuid", return_value=501):
+                self.assertIn("File Station", "".join(datafolder._what_to_do(folder)))
+
+    def test_any_other_trouble_with_the_folder_is_said_and_nothing_starts(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(datafolder, "refused", return_value=OSError(errno.EIO, "Input/output error")):
+            start, said = datafolder.look(Path(tmp.name))
+        self.assertFalse(start)
+        self.assertEqual(said[1], "The system says: Input/output error.")
+
+
 if __name__ == "__main__":
     unittest.main()

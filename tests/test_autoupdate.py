@@ -1,8 +1,11 @@
 """New versions installed by themselves (server/autoupdate.py): each condition alone stops it. The clock, GitHub's answers and the launcher
 are pretended; the kinds of release and their signatures are in test_updates.py and test_launcher.py."""
 
+import contextlib
+import io
 import os
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime
@@ -239,6 +242,94 @@ class AutoUpdateTest(unittest.TestCase):
             self.assertFalse(autoupdate.working())
             (pending / "manifest.json").write_text("{}")
             self.assertTrue(autoupdate.working())
+
+
+class AutoUpdateMoreTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = mock.patch.object(renderers, "SETTINGS_FILE", Path(tmp.name) / "settings.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_kept_hour_that_is_no_hour_is_the_usual_one(self):
+        for bad in ("25:00", 4, None):
+            renderers.save_settings(auto_update_time=bad, auto_update_last="x")
+            self.assertEqual(autoupdate.settings(), {"on": False, "time": autoupdate.DEFAULT_TIME, "not": "", "last": {}})
+
+    def test_only_the_latest_release_can_be_left_out(self):
+        with mock.patch.object(updates, "public", return_value={"latest": "0.11.1"}):
+            for bad in ("0.11.0", "nonsense"):
+                with self.assertRaises(updates.UpdateError) as e:
+                    autoupdate.leave(bad)
+                self.assertEqual(e.exception.status, 409)
+            self.assertEqual(autoupdate.settings()["not"], "")
+            autoupdate.leave("0.11.1")
+        self.assertEqual(autoupdate.settings()["not"], "0.11.1")
+
+    def test_a_release_is_large_when_it_does_not_say_otherwise(self):
+        s = {"needs_image": False, "skipped": "", "latest": "0.12.0", "published": 100.0, "current": "0.11.0"}
+        about = {"signed": True, "manual_since": "0.11.0"}
+        now = {"not": ""}
+        self.assertEqual(autoupdate.why_not(s, about, now), "")
+        self.assertEqual(autoupdate.why_not({**s, "needs_image": True}, about, now), "base")
+        self.assertEqual(autoupdate.why_not({**s, "skipped": "failed"}, about, now), "failed")
+        self.assertEqual(autoupdate.why_not(s, about, {"not": "0.12.0"}), "not")
+        for change in (None, {"signed": False, "manual_since": "0.11.0"}, {"signed": True, "manual_since": ""}):
+            self.assertEqual(autoupdate.why_not(s, change, now), "large", change)
+        self.assertEqual(autoupdate.why_not({**s, "published": 0}, about, now), "large")
+
+    def test_the_thread_looks_each_minute_and_a_bad_night_does_not_end_it(self):
+        class Stop(BaseException):
+            pass
+
+        rounds, looks, out = [], [], io.StringIO()
+
+        def sleep(s):
+            rounds.append(s)
+            if len(rounds) > 2:
+                raise Stop
+
+        def tonight(now):
+            looks.append(now)
+            raise ValueError("boom")
+
+        with mock.patch.object(launch, "present", return_value=True), mock.patch.object(threading, "Thread") as thread:
+            autoupdate.start_background()
+        loop = thread.call_args.kwargs["target"]
+        with mock.patch.object(autoupdate.time, "sleep", sleep), mock.patch.object(autoupdate, "tonight", tonight), contextlib.redirect_stdout(out):
+            with self.assertRaises(Stop):
+                loop()
+        self.assertEqual((rounds, len(looks)), ([60, 60, 60], 2))
+        self.assertIn("automatic updates: boom", out.getvalue())
+
+    def test_no_thread_without_a_launcher(self):
+        with mock.patch.object(launch, "present", return_value=False), mock.patch.object(threading, "Thread") as thread:
+            autoupdate.start_background()
+        thread.assert_not_called()
+
+
+class GitHubSilentTest(AutoUpdateTest):
+    """GitHub answers the question for the latest release, and not what that release says of itself."""
+
+    def test_what_the_release_says_of_itself_cannot_be_read(self):
+        self.about = None
+        self.assertEqual(self.look(), "GitHub did not answer")
+        self.assertEqual((self.asked, autoupdate._again), ([], self.night + autoupdate.RETRY))
+
+    def test_a_release_that_needs_a_newer_base_waits(self):
+        self.about["runtime"] = 2
+        self.assert_waits("base")
+
+    def test_somebody_presses_play_while_github_answers(self):
+        answers = iter([False, True])
+        with mock.patch.object(player, "anything_plays", lambda: next(answers)):
+            self.assertEqual(self.look(), "")
+        self.assertEqual((self.asked, autoupdate._night), ([], 0.0))
+
+
+for name in [n for n in vars(AutoUpdateTest) if n.startswith("test_")]:
+    setattr(GitHubSilentTest, name, None)
 
 
 if __name__ == "__main__":

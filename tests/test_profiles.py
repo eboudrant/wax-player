@@ -714,5 +714,73 @@ class RequestTest(Library):
         self.assertEqual(self.ask("/api/status", headers={"X-Wax-Profile": kim})[1]["profile"], "main", "the page asks again")
 
 
+class RulesTest(Library):
+    """What is refused leaves the people of the house as they were."""
+
+    def names(self):
+        return [(p["name"], p["color"], p["admin"]) for p in profiles.public()]
+
+    def refused(self, status, call, *a, **k):
+        before = self.names()
+        with self.assertRaises(profiles.ProfileError) as e:
+            call(*a, **k)
+        self.assertEqual((e.exception.status, self.names()), (status, before))
+
+    def test_what_is_no_name_colour_or_admin(self):
+        for bad in (None, 5, "", "  \n ", "x" * (profiles.NAME_LENGTH + 1)):
+            self.refused(400, profiles.add, bad)
+            self.refused(400, profiles.change, "sam", {"name": bad})
+        self.refused(409, profiles.add, "SAM")
+        self.refused(400, profiles.add, "Kim", color="plaid")
+        self.refused(400, profiles.change, "sam", {"color": "plaid"})
+        self.refused(400, profiles.change, "sam", {"admin": "yes"})
+
+    def test_a_change_of_one_thing_leaves_the_others(self):
+        profiles.change("sam", {"name": "  Sam   S "})
+        profiles.change("sam", {"color": profiles.COLORS[3], "admin": True})
+        self.assertIn(("Sam S", profiles.COLORS[3], True), self.names())
+        self.assertTrue(profiles.is_admin("sam"))
+        profiles.change("sam", {"admin": False})
+        self.assertFalse(profiles.is_admin("sam"))
+        profiles.change("sam", {"name": "Sam S"})  # its own name is not taken
+
+    def test_there_are_only_so_many(self):
+        with mock.patch.object(profiles, "MOST", 2):
+            self.refused(409, profiles.add, "Kim")
+
+    def test_one_admin_stays_and_the_first_profile_too(self):
+        self.refused(409, profiles.change, profiles.MAIN, {"admin": False})
+        self.refused(409, profiles.remove, profiles.MAIN)
+        self.refused(404, profiles.remove, "nobody")
+        self.refused(404, profiles.change, "nobody", {"name": "x"})
+        profiles.change("sam", {"admin": True})
+        profiles.change(profiles.MAIN, {"admin": False})
+        self.refused(409, profiles.remove, "sam")
+
+    def test_one_with_something_in_it_stays_and_an_empty_one_goes_with_its_settings(self):
+        with profiles.use("sam"):
+            userdata.set_like("album", 1, True)
+        self.refused(409, profiles.remove, "sam")
+        kim = profiles.add("Kim")
+        key, kept = next(iter(profiles.PERSONAL.items()))
+        profiles.keep(key, "a", kim)
+        profiles.keep(key, "b", "sam")
+        profiles.keep(key, "c", profiles.MAIN)
+        self.assertEqual(renderers.load_settings()[kept], {kim: "a", "sam": "b"})
+        profiles.remove(kim)
+        self.assertEqual((renderers.load_settings()[kept], renderers.load_settings()[key]), ({"sam": "b"}, "c"))
+        self.assertFalse(profiles.exists(kim))
+
+    def test_a_start_that_fails_half_way_leaves_the_file_as_it_was(self):
+        c = database.conn()
+        c.execute("PRAGMA u.user_version = 0")
+        with mock.patch.object(profiles, "_migrate", side_effect=ValueError("odd")), self.assertRaises(ValueError):
+            profiles.setup(c)
+        self.assertFalse(c.in_transaction)
+        self.assertEqual(c.execute("PRAGMA u.user_version").fetchone()[0], 0)
+        profiles.setup(c)  # the columns are there already: nothing is added twice
+        self.assertEqual(c.execute("PRAGMA u.user_version").fetchone()[0], profiles.VERSION)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,11 @@
 """Music made smaller while it plays (server/streamed.py, server/streamformat.py)."""
 
+import io
 import os
 import shutil
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import unittest
@@ -246,6 +248,169 @@ class SettingTest(unittest.TestCase):
                 self.assertEqual("small_stream" in hello.answer()["can"], can)
 
 
+class EncoderTest(unittest.TestCase):
+    """Which ffmpeg there is, without running one."""
+
+    def setUp(self):
+        streamed._encoder.cache_clear()
+        self.addCleanup(streamed._encoder.cache_clear)
+
+    def said(self, encoders):
+        return mock.patch.object(subprocess, "run", side_effect=lambda cmd, **_: mock.Mock(stdout=encoders if "-encoders" in cmd else b"ffmpeg 1"))
+
+    def test_named_only_when_it_has_the_encoder(self):
+        with self.said(f" A..... {streamformat.ENCODER} MP3".encode()):
+            self.assertEqual(len(streamed.encoder()), 8)
+            self.assertEqual(streamed.public()["off"], "")
+        streamed._encoder.cache_clear()
+        with self.said(b" A..... aac"), mock.patch.object(streamed, "is_on", return_value=True):
+            self.assertEqual((streamed.encoder(), streamed.ready()), ("", False))
+            self.assertIn("cannot make MP3", streamed.public()["off"])
+
+    def test_an_ffmpeg_that_does_not_run_has_none(self):
+        for broken in (FileNotFoundError(), subprocess.TimeoutExpired("ffmpeg", 20)):
+            with self.subTest(broken), mock.patch.object(subprocess, "run", side_effect=broken):
+                self.assertEqual(streamed.encoder(), "")
+
+    def test_turning_it_off_ends_what_is_being_made(self):
+        with mock.patch.object(renderers, "save_settings") as kept, mock.patch.object(streamed, "stop") as stop:
+            streamed.turn_on(True)
+            stop.assert_not_called()
+            streamed.turn_on(False)
+        stop.assert_called_once_with()
+        kept.assert_called_with(**{streamed.SETTING: False})
+
+
+class FakeFfmpeg:
+    def __init__(self, out=b"", status=0, err=b""):
+        self.stdout, self.stderr = io.BufferedReader(io.BytesIO(out)), io.BytesIO(err)
+        self.status, self.pid, self.killed = status, 999_999_999, False
+
+    def wait(self, timeout=None):
+        return self.status
+
+    def kill(self):
+        self.killed = True
+
+
+class MakeTest(unittest.TestCase):
+    """What ffmpeg gives and what is made of it, with a fake ffmpeg."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        source = root / "a.wav"
+        source.write_bytes(b"x")
+        st = source.stat()
+        self.copy = mock.Mock(head=b"head", tail=b"tail", body=10, seconds=1, source=source, path=root / "copy.mp3", size=18,
+                              of=files.version(st.st_size, st.st_mtime))  # fmt: skip
+        self.copy.name = "copy.mp3"
+        self.job = streamed.Job(self.copy, True, 1)
+        self.job.readers["kim"] = 1
+        what = mock.patch.object(streamed, "_command", return_value=["ffmpeg"])
+        what.start()
+        self.addCleanup(what.stop)
+
+    def make(self, process):
+        with mock.patch.object(subprocess, "Popen", return_value=process), mock.patch.object(os, "setpriority", side_effect=OSError):
+            return streamed._make(self.job)
+
+    def test_whole_when_ffmpeg_gave_what_was_said_also_if_its_priority_stays(self):
+        self.assertEqual(self.make(FakeFfmpeg(b"0123456789")), "")
+        self.assertEqual(self.copy.path.read_bytes(), b"head0123456789tail")
+
+    def test_why_there_is_none(self):
+        for process, why in (
+            (FakeFfmpeg(b"01234567890"), "longer than it was said"),
+            (FakeFfmpeg(b"01234"), "5 bytes, not 10"),
+            (FakeFfmpeg(b"0123456789", 1, b"bad input\n"), "bad input"),
+        ):
+            with self.subTest(why):
+                self.job.have = 0
+                self.assertIn(why, self.make(process))
+                self.assertFalse(self.copy.path.read_bytes().endswith(b"tail"))
+                self.assertTrue(process.killed)
+
+    def test_nothing_is_begun_for_a_job_given_up_already(self):
+        self.job.stopped = True
+        with mock.patch.object(subprocess, "Popen") as popen:
+            self.assertEqual(streamed._make(self.job), "stopped")
+        popen.assert_not_called()
+
+    def test_ended_while_it_is_made_when_nobody_reads_it(self):
+        self.job.readers.clear()
+        self.job.left -= streamed.IDLE + 1
+        process = FakeFfmpeg(b"0123456789")
+        self.assertEqual(self.make(process), "stopped")
+        self.assertTrue(self.job.stopped and process.killed)
+
+    def test_given_up_at_the_very_end_it_gets_no_end(self):
+        process = FakeFfmpeg(b"0123456789")
+
+        def given_up():
+            self.job.stopped = True
+            return 0
+
+        process.wait = lambda timeout=None: given_up()
+        self.assertEqual(self.make(process), "stopped")
+        self.assertFalse(self.copy.path.read_bytes().endswith(b"tail"))
+
+    def work(self, make):
+        """`_work` for this job, as its thread does it."""
+        self.job.begun = time.monotonic()
+        with (
+            mock.patch.object(streamed, "_make", make),
+            mock.patch.object(streamed, "_jobs", {"copy.mp3": self.job}),
+            mock.patch.object(streamed, "_running", {True: self.job, False: None}),
+            mock.patch.object(smaller, "_sweep_later"),
+        ):
+            streamed._work(self.job, True)
+            self.assertEqual((streamed._jobs, streamed._running[True]), ({}, None))
+
+    def test_a_full_disk_is_no_reason_to_give_the_file_up_for_good(self):
+        def full(job):
+            job.copy.path.write_bytes(b"half")
+            raise OSError(28, "No space left on device", str(job.copy.source))
+
+        with mock.patch.object(streamed, "_cannot", {}), self.assertLogs(streamed.log, "WARNING") as log:
+            self.work(full)
+            self.assertEqual(streamed._cannot, {})
+        self.assertNotIn("a.wav", log.output[0])
+        self.assertEqual((self.job.failed, self.copy.path.exists()), (True, False))
+
+    def test_what_cannot_be_made_is_remembered_and_the_list_stays_short(self):
+        with mock.patch.object(streamed, "_cannot", dict.fromkeys(range(1000), 0.0)), self.assertLogs(streamed.log, "WARNING"):
+            self.work(lambda job: "broken")
+            self.assertEqual(list(streamed._cannot), ["copy.mp3"])
+
+    def test_what_breaks_unforeseen_still_frees_the_lane(self):
+        def broken(job):
+            job.copy.path.write_bytes(b"half")
+            raise ValueError("boom")
+
+        with mock.patch.object(streamed, "_cannot", {}):
+            self.job.begun = time.monotonic()
+            with self.assertRaises(ValueError):
+                self.work(broken)
+            self.assertEqual(streamed._cannot, {})
+        self.assertFalse(self.copy.path.exists())
+
+    def test_a_disk_error_without_words_is_named_by_its_kind(self):
+        def full(job):
+            raise OSError
+
+        with self.assertLogs(streamed.log, "WARNING") as log:
+            self.work(full)
+        self.assertIn("OSError", log.output[0])
+
+    def test_one_that_was_given_up_can_be_asked_again(self):
+        self.job.stopped = True
+        with mock.patch.object(streamed, "_cannot", {}):
+            self.work(lambda job: "stopped")
+            self.assertEqual(streamed._cannot, {})
+
+
 class FakeCopy:
     def __init__(self, name, size=1000):
         self.name, self.size, self.tail = name, size, b"tail"
@@ -256,8 +421,6 @@ class TurnsTest(unittest.TestCase):
     """Who is next, without ffmpeg."""
 
     def setUp(self):
-        import tempfile
-
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for what in (mock.patch.object(smaller, "DIR", Path(tmp.name)), mock.patch.object(smaller, "SPARE", 0), mock.patch.object(smaller, "_sweep_later")):
@@ -449,13 +612,172 @@ class TurnsTest(unittest.TestCase):
             list(reader.pieces(gone))
         self.assertLess(time.monotonic() - began, 3)
 
+    def test_one_that_is_ending_is_asked_for_again_later(self):
+        self.ask("1")
+        until(self, lambda: self.made == ["1"])
+        streamed._jobs["1"].stopped = True
+        with self.assertRaises(streamed.NotNow):
+            self.ask("1", "sam")
+
+    def test_refused_after_waiting_too_long_the_wish_is_taken_back(self):
+        self.ask("long")
+        until(self, lambda: self.made == ["long"])
+        self.ask("sam-1", "sam").__exit__()
+        self.ask("sam-1", "lou")
+        streamed._jobs["sam-1"].asked -= streamed.PATIENCE + 1
+        with self.assertRaises(streamed.No):
+            self.ask("sam-1", "sam")
+        self.assertEqual(set(streamed._jobs["sam-1"].people), {"lou"}, "kept for the other one")
+        with self.assertRaises(streamed.No):
+            self.ask("sam-1", "lou")
+        self.assertNotIn("sam-1", streamed._jobs)
+
+    def test_the_one_being_made_for_outside_stays_in_that_line_when_home_wants_it(self):
+        self.ask("1")
+        until(self, lambda: self.made == ["1"])
+        self.ask("1", "", False)
+        self.assertTrue(streamed._jobs["1"].outside)
+
+    def test_no_thread_now(self):
+        with mock.patch.object(streamed.threading, "Thread", side_effect=RuntimeError):
+            reader = self.ask("1")
+        self.assertEqual((streamed._jobs, streamed._running[True], reader.job.failed), ({}, None, True))
+        self.assertEqual(list(reader.pieces(lambda: None)), [])
+
+    def test_the_list_of_who_was_served_stays_short(self):
+        streamed._served.update({f"p{n}": float(n) for n in range(1000)})
+        self.ask("1")
+        self.assertEqual((len(streamed._served), "p0" in streamed._served, "kim" in streamed._served), (1000, False, True))
+
+    def test_nothing_can_be_written_where_the_copies_lie(self):
+        there = smaller.DIR / "a-file"
+        there.write_bytes(b"")
+        with mock.patch.object(smaller, "DIR", there), self.assertLogs(streamed.log, "WARNING"), self.assertRaises(streamed.No):
+            self.ask("1")
+        self.assertEqual(streamed._jobs, {})
+
+    def test_a_copy_that_goes_while_the_room_is_looked_at(self):
+        os.symlink(smaller.DIR / "nowhere", smaller.DIR / "gone.mp3")
+        self.ask("1")
+        self.assertEqual(set(streamed._jobs), {"1"})
+
+    def test_a_file_given_up_or_cut_short_while_it_is_read(self):
+        reader = self.ask("1")
+        reader.job.have = 500
+        self.assertEqual(list(reader.pieces(lambda: None)), [], "not there any more")
+        reader.job.copy.path.write_bytes(b"")
+        self.assertEqual(list(reader.pieces(lambda: None)), [])
+
+    def held(self, name, people, **more):
+        """A job as it would stand, without a thread."""
+        job = streamed._jobs[name] = streamed.Job(FakeCopy(name), True, len(streamed._jobs))
+        job.people.update(people)
+        for key, value in more.items():
+            setattr(job, key, value)
+        return job
+
+    def test_only_a_wish_of_the_same_people_that_still_waits_ends_one_early(self):
+        left = self.held("left", {"kim": 1}, begun=1.0)
+        left.left -= streamed.LEFT + 1
+        for other in (
+            self.held("of-sam", {"sam": 2}),
+            self.held("unread", {"kim": 3}),
+            self.held("begun", {"kim": 4}, begun=1.0),
+        ):
+            if other.copy.name != "unread":
+                other.readers["x"] = 1
+            self.assertFalse(left.idle(), other.copy.name)
+        streamed._jobs["unread"].readers["kim"] = 1
+        self.assertTrue(left.idle())
+        streamed._jobs.clear()
+
+    def test_one_that_is_stopped_or_idle_is_not_begun_and_counts_for_nobody(self):
+        gone = self.held("gone", {"kim": 1}, stopped=True)
+        gone.readers["kim"] = 1
+        self.held("idle", {"kim": 2}).left -= streamed.IDLE + 1
+        next_ = self.held("next", {"kim": 3})
+        next_.readers["kim"] = 1
+        with mock.patch.object(streamed.threading, "Thread") as thread:
+            streamed._next(True)
+        self.assertEqual((streamed._running[True], thread.call_count), (next_, 1))
+        with mock.patch.object(streamed.threading, "Thread") as thread:
+            streamed._next(True)
+        thread.assert_not_called()
+        streamed._running[True] = None
+        streamed._jobs.clear()
+
+    def test_one_that_is_stopped_already_is_not_given_up_again(self):
+        old = self.held("old", {"sam": 1}, stopped=True)
+        old.left -= streamed.IDLE + 1
+        with mock.patch.object(old, "give_up") as give_up, mock.patch.object(streamed, "_next"):
+            self.ask("new")
+        give_up.assert_not_called()
+        streamed._jobs.clear()
+
+    def test_a_copy_that_is_being_made_is_no_old_one_to_clear_away(self):
+        self.held("being.mp3", {"sam": 1}).readers["sam"] = 1
+        for name, size, at in (("being.mp3", 1000, 1000), ("other.mp3", 2500, 2000)):
+            (smaller.DIR / name).write_bytes(b"x" * size)
+            os.utime(smaller.DIR / name, (at, at))
+        with mock.patch.object(streamed, "MOST", 4000), mock.patch.object(streamed, "_next"):
+            self.ask("new.mp3")
+        self.assertEqual([f.name for f in smaller.DIR.glob("*.mp3")], ["being.mp3"])
+        streamed._jobs.clear()
+
+    def test_a_reader_of_one_that_was_given_up_gets_nothing(self):
+        with mock.patch.object(streamed, "_next"):
+            reader = self.ask("1")
+        reader.job.stopped = True
+        self.assertEqual(list(reader.pieces(lambda: None)), [])
+        streamed._jobs.clear()
+
+    def test_one_who_never_asked_for_it_takes_nothing_from_who_did(self):
+        self.ask("long")
+        until(self, lambda: self.made == ["long"])
+        self.ask("sam-1", "sam")
+        streamed._jobs["sam-1"].asked -= streamed.PATIENCE + 1
+        with self.assertRaises(streamed.No):
+            self.ask("sam-1", "lou")
+        self.assertEqual(set(streamed._jobs["sam-1"].people), {"sam"})
+
+    def test_a_kind_of_file_that_ffmpeg_is_not_told_to_read(self):
+        source = smaller.DIR / "a.ogg"
+        source.write_bytes(b"x" * 100)
+        with mock.patch.object(streamed, "ready", return_value=True), self.assertRaises(streamed.No):
+            streamed.Copy({"duration": 10, "codec": "flac", "size": 100, "mtime": source.stat().st_mtime}, source)
+
+    def test_how_long_it_still_takes(self):
+        job = streamed.Job(FakeCopy("1", streamed.CHUNK * 4), True, 1)
+        job.begun = time.monotonic() - 2
+        self.assertEqual(job.to_go(), 0.0, "nothing known yet")
+        job.have = streamed.CHUNK * 2
+        self.assertAlmostEqual(job.to_go(), 2, delta=0.2)
+
+    def test_a_program_that_is_gone_already_can_be_given_up(self):
+        job = streamed.Job(FakeCopy("1"), True, 1)
+        job.process = mock.Mock(**{"kill.side_effect": ProcessLookupError})
+        with streamed._turn:
+            job.give_up()
+        self.assertTrue(job.stopped)
+
+    def test_stop_does_not_wait_for_ever(self):
+        job = streamed._jobs["1"] = streamed.Job(FakeCopy("1"), True, 1)
+        job.process = mock.Mock(**{"wait.side_effect": subprocess.TimeoutExpired("ffmpeg", 2)})
+        streamed._running[True] = job
+        streamed.stop()
+        job.process.kill.assert_called_once_with()
+        job.process.wait.assert_called_once_with(2)
+        streamed._jobs.clear()
+        streamed._running[True] = None
+
     def test_what_the_last_run_left(self):
         size = streamformat.RECIPE
         whole, half, other = (smaller.DIR / n for n in (f"a-1-2.m{size}abcdef01{10:x}.mp3", f"b-1-2.m{size}abcdef01{99:x}.mp3", "c.m4a"))
         for f in (whole, half, other):
             f.write_bytes(b"x" * 10)
+        (smaller.DIR / "odd.mp3").write_bytes(b"x")  # no size in its name: left alone
         streamed.tidy_up()
-        self.assertEqual({f.name for f in smaller.DIR.iterdir()}, {whole.name, other.name})
+        self.assertEqual({f.name for f in smaller.DIR.iterdir()}, {whole.name, other.name, "odd.mp3"})
 
 
 if __name__ == "__main__":

@@ -21,7 +21,22 @@ from unittest import mock
 import test_old_python
 import test_podcastrelay
 
-from server import config, database, episodeahead, episodelevels, episodewave, outbox, outward, player, podcastrelay, podcasts, profiles, renderers
+from server import (
+    config,
+    database,
+    episodeahead,
+    episodeformat,
+    episodelevels,
+    episodewave,
+    meters,
+    outbox,
+    outward,
+    player,
+    podcastrelay,
+    podcasts,
+    profiles,
+    renderers,
+)
 
 PLAYLIST = b"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttps://files.example/part.ts\n#EXT-X-ENDLIST\n"
 PACE = episodewave.PACE
@@ -1089,6 +1104,455 @@ class Outlines(test_podcastrelay.Publisher):
         (episodewave.folder() / "tmpabc").write_bytes(b"left")
         episodewave.clean()
         self.assertEqual(list(episodewave.folder().glob("*")), [])
+
+
+class WaveDecisionsTest(unittest.TestCase):
+    """Each way a job can go, with the publisher, ffmpeg and the database played."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.plays = podcastrelay.File("https://files.example/a", "https://files.example/a", 10, "", "audio/mpeg", "v")
+        self.follows, self.row = True, (None, 0.0, 0.0, False)
+        for obj, name, value in (
+            (config, "DATA_DIR", self.dir),
+            (config, "WAVEFORM", True),
+            (episodewave, "can", True),
+            (episodewave, "_job", None),
+            (episodewave, "_done", {}),
+            (episodewave, "_seen", {}),
+            (episodewave, "_fetched", []),
+            (episodewave, "_refused", {}),
+            (episodewave, "PACE", 1e12),
+            (podcasts, "ready", lambda: True),
+            (podcasts, "follows", lambda n, who: self.follows),
+            (podcastrelay, "known", lambda n: self.plays),
+            (profiles, "current", lambda: "main"),
+            (profiles, "setting", lambda key, who: None),
+            (database, "lock", threading.RLock),
+            (episodewave, "_key", lambda n: "k"),
+            (episodewave, "_row", lambda n, k: self.row),
+            (episodewave, "all_there", lambda n, k: False),
+        ):
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def job(self, **more):
+        job = episodewave._Job(1, "k", who="main")
+        for k, v in more.items():
+            setattr(job, k, v)
+        return job
+
+    def test_levels_are_given_only_when_podcasts_are_on_and_the_outline_is_of_this_file(self):
+        with mock.patch.object(episodelevels, "get", return_value={"x": 1}), mock.patch.object(episodewave, "_size", return_value=10):
+            for row, ready, got in ((b"p", True, {"x": 1}), (b"p", False, None)):
+                self.row = (row, 8.0, 0.0, True)
+                with mock.patch.object(podcasts, "ready", lambda ready=ready: ready):
+                    self.assertEqual(episodewave.levels(1, mine=False), got)
+            for self.row in ((None, 0.0, 0.0, True), (b"p", 8.0, 0.0, False)):
+                self.assertIsNone(episodewave.levels(1, mine=False), self.row)
+
+    def test_a_part_is_said_only_to_who_may_hear_of_it(self):
+        episodewave._job = self.job(part=[-20.0], size=10)
+        self.assertEqual(episodewave.coming(1, "main"), [-20.0])
+        for obj, name, value in ((config, "WAVEFORM", False), (podcasts, "ready", lambda: False), (podcasts, "follows", lambda n, who: False)):
+            with mock.patch.object(obj, name, value):
+                self.assertEqual(episodewave.coming(1, "main"), [], name)
+        episodewave._job.size = 99
+        self.assertEqual(episodewave.coming(1, "main"), [], "another file plays by now")
+
+    def test_an_episode_with_no_outline_kept_has_no_size(self):
+        with mock.patch.object(database, "query", return_value=[]):
+            self.assertEqual(episodewave._size("k"), 0)
+        with mock.patch.object(database, "query", return_value=[{"size": 7}]):
+            self.assertEqual(episodewave._size("k"), 7)
+
+    def words(self, outside=False, quiet=False, duration=8.0):
+        episodewave._seen.clear()
+        with mock.patch.object(episodewave, "_size", return_value=10):
+            said = episodewave.words(1, "main", duration, outside, quiet)
+        return said["meters"], said["meters_coming"]
+
+    def test_whether_the_meters_are_here_or_to_come(self):
+        with mock.patch.object(episodelevels, "known", return_value=True):
+            for self.row in ((b"p", 8.0, 0.0, True), (None, 0.0, 0.0, True), (b"p", 8.0, 0.0, False)):
+                self.assertEqual(self.words()[0], self.row[0] is not None and self.row[3], self.row)
+        self.row = (None, 0.0, 0.0, False)
+        self.assertEqual(self.words(), (False, True))
+        self.assertEqual(self.words(quiet=True), (False, False))
+        self.assertEqual(self.words(outside=True), (False, False))
+        with mock.patch.object(episodewave, "can", False):
+            self.assertEqual(self.words(), (False, False))
+        for obj, name, value in ((config, "WAVEFORM", False), (podcasts, "ready", lambda: False), (podcasts, "follows", lambda n, who: False)):
+            with mock.patch.object(obj, name, value):
+                self.assertEqual(self.words(), (False, False), name)
+        with mock.patch.object(episodewave, "_left_today", return_value=0):
+            self.assertEqual(self.words(), (False, False))
+        with mock.patch.object(episodewave, "all_there", lambda n, k: True):
+            self.assertEqual(self.words(), (False, False))
+        self.row = (None, 0.0, time.time() + 100, False)
+        self.assertEqual(self.words(), (False, False), "it failed a while ago")
+        self.row = (None, 0.0, time.time() + 10 * episodewave.AGAIN, False)
+        self.assertEqual(self.words(), (False, True), "the clock was set back")
+        episodewave._done[1] = time.monotonic() + 100
+        self.assertEqual(self.words(), (False, False))
+        episodewave._job = self.job()
+        self.assertEqual(self.words(), (False, True), "under way")
+        episodewave._job.stopped = True
+        self.assertEqual(self.words(), (False, False))
+        episodewave._job = self.job(number=2)
+        self.assertEqual(self.words(), (False, False), "another one is under way, and this one failed a while ago")
+
+    def test_a_play_takes_over_the_one_made_ahead_or_makes_it_give_way(self):
+        for follows, taken, given_way in ((False, False, False), (True, True, False), (True, False, True)):
+            self.follows, episodewave._job = follows, self.job(ahead=True)
+            with mock.patch.object(episodewave, "take_over", return_value=taken), mock.patch.object(episodewave, "give_way") as way:
+                episodewave.want(1, "main")
+            self.assertEqual(way.called, given_way, (follows, taken))
+
+    def test_what_keeps_one_from_being_started(self):
+        with mock.patch.object(threading.Thread, "start") as start:
+            with mock.patch.object(episodewave, "can", False):
+                episodewave.want(1, "main")
+            self.row = (None, 0.0, time.time() + 100, False)
+            episodewave.want(1, "main")
+            self.assertAlmostEqual(episodewave._done[1] - time.monotonic(), episodewave.SOON, delta=5)
+            self.assertEqual(start.call_count, 0)
+            episodewave._done.clear()
+            self.row = (None, 0.0, time.time() + 10 * episodewave.AGAIN, False)
+
+            def meanwhile(n, k):
+                episodewave._job = other
+                return False
+
+            other = self.job()
+            with mock.patch.object(episodewave, "all_there", meanwhile):
+                episodewave.want(1, "main")
+            self.assertEqual((start.call_count, episodewave._job), (0, other), "another one began meanwhile")
+            episodewave._job = None
+            episodewave.want(1, "main")
+            self.assertEqual(start.call_count, 1, "the clock was set back")
+
+    def test_only_one_made_ahead_that_still_works_is_taken_over_or_gives_way(self):
+        with mock.patch.object(episodewave, "_later") as later:
+            for job in (None, self.job(), self.job(ahead=True, number=2), self.job(ahead=True, stopped=True), self.job(ahead=True, ends=True)):
+                episodewave._job = job
+                self.assertFalse(episodewave.take_over(1), job and vars(job))
+            later.assert_not_called()
+            episodewave._job = self.job(ahead=True)
+            self.assertTrue(episodewave.take_over(1))
+            self.assertFalse(episodewave._job.ahead)
+            later.assert_called_once_with("k", episodewave.AGAIN)
+        for job in (None, self.job()):
+            episodewave._job = job
+            episodewave.give_way()
+            self.assertFalse(job and job.stopped)
+
+    def test_the_file_is_remembered_only_when_it_is_still_the_one_that_plays(self):
+        for plays, size, told in ((None, 10, True), (self.plays, 10, True), (self.plays, 11, False)):
+            with mock.patch.object(podcastrelay, "known", return_value=plays), mock.patch.object(podcasts, "saw_file") as saw:
+                episodewave._saw(1, size, None)
+            self.assertEqual(saw.called, told, size)
+
+    def made(self, job, fault=None):
+        with (
+            mock.patch.object(episodewave, "_outline", side_effect=fault),
+            mock.patch.object(episodewave, "_keep") as keep,
+            mock.patch.object(episodewave, "_later") as later,
+            mock.patch.object(episodewave, "_rest", return_value=77.0) as rest,
+        ):
+            episodewave._make(job, "k")
+        return keep, later, rest
+
+    def test_what_is_here_stays_when_only_the_levels_are_missing(self):
+        for stopped, again in ((False, episodewave.AGAIN), (True, episodewave.SOON)):
+            self.row = (b"p", 8.0, 0.0, True)
+            keep, later, _ = self.made(self.job(stopped=stopped))
+            keep.assert_not_called()
+            later.assert_called_once_with("k", again)
+        self.row = (b"p", 8.0, 0.0, False)
+        self.assertTrue(self.made(self.job())[0].called, "of another file: written anew")
+
+    def test_a_publisher_that_hangs_up_is_asked_sooner_only_for_who_plays(self):
+        _, later, rest = self.made(self.job(), episodewave._Refused("no"))
+        rest.assert_called_once_with("k")
+        later.assert_called_once_with("k", 77.0)
+        _, later, rest = self.made(self.job(ahead=True), episodewave._Refused("no"))
+        rest.assert_not_called()
+        later.assert_called_once_with("k", 0.0)
+
+    def outline(self, job, row, fetch=None, seconds=8.0):
+        self.row = row
+        with (
+            mock.patch.object(episodewave, "_fetch", side_effect=fetch or (lambda *a: "audio/mpeg")) as fetched,
+            mock.patch.object(episodeformat, "of_file", return_value=None),
+            mock.patch.object(episodewave, "_saw"),
+            mock.patch.object(episodewave, "_measure", return_value=(seconds, b"p")) as measure,
+            mock.patch.object(episodewave, "_keep"),
+            mock.patch.object(episodewave, "_Meanwhile") as meanwhile,
+            mock.patch.object(episodewave, "_levels", return_value=b""),
+            mock.patch.object(episodelevels, "keep"),
+            mock.patch.object(episodelevels, "known", return_value=False),
+        ):
+            meanwhile.return_value.all_of_it.return_value = None
+            episodewave._outline(job, self.plays, "k")
+        self.assertEqual(list(episodewave.folder().iterdir()), [])
+        return fetched, measure, meanwhile
+
+    def test_read_as_it_comes_only_for_a_play_that_lacks_the_outline(self):
+        gone = (None, 0.0, 0.0, False)
+        _, measure, meanwhile = self.outline(self.job(), gone)
+        self.assertEqual((meanwhile.called, measure.called), (True, True))
+        _, measure, meanwhile = self.outline(self.job(ahead=True), gone)
+        self.assertEqual((meanwhile.called, measure.called), (False, True))
+        _, measure, meanwhile = self.outline(self.job(), (b"p", 8.0, 0.0, True))
+        self.assertEqual((meanwhile.called, measure.called), (False, False))
+        _, measure, meanwhile = self.outline(self.job(), (b"p", 8.0, 0.0, False))
+        self.assertEqual((meanwhile.called, measure.called), (True, True), "the one kept is of another file")
+
+        def broken(*a):
+            raise episodewave._No("no")
+
+        with self.assertRaises(episodewave._No):
+            self.outline(self.job(ahead=True), gone, broken)
+        with self.assertRaises(episodewave._No):
+            self.outline(self.job(), gone, broken)
+        self.assertEqual(list(episodewave.folder().iterdir()), [])
+
+    def test_the_other_address_is_tried_only_when_nothing_came_from_the_first(self):
+        self.plays = podcastrelay.File("https://files.example/a", "https://files.example/b", 10, "", "audio/mpeg", "v")
+
+        def refused(job, address, size, out, meanwhile):
+            if address.endswith("/b"):
+                out.write(written)
+                raise episodewave._Refused("no")
+            return "audio/mpeg"
+
+        written = b""
+        fetched, _, _ = self.outline(self.job(), (None, 0.0, 0.0, False), refused)
+        self.assertEqual([c.args[1][-1] for c in fetched.call_args_list], ["b", "a"])
+        written = b"some"
+        with self.assertRaises(episodewave._Refused):
+            self.outline(self.job(), (None, 0.0, 0.0, False), refused)
+
+    def test_only_the_last_day_counts_against_what_may_be_fetched(self):
+        now = time.monotonic()
+        episodewave._fetched[:] = [(now - 90_000, 5), (now - 10, 3)]
+        self.assertEqual(episodewave._left_today(), episodewave.DAY - 3)
+        self.fetch(b"ID3" + bytes(7))
+        self.assertEqual([size for _, size in episodewave._fetched], [3, 10], "the old one is forgotten")
+
+    def fetch(self, body, job=None, kind="audio/mpeg", refused=None):
+        episodewave.folder().mkdir(exist_ok=True)
+        answer = mock.MagicMock(status=200, headers={})
+        answer.__enter__.return_value = answer
+        answer.read.side_effect = [body, b""]
+        with mock.patch.object(outward, "open", return_value=answer, side_effect=refused), mock.patch.object(podcastrelay, "kind", return_value=kind):
+            return episodewave._fetch(job or self.job(), "https://files.example/a", len(body), io.BytesIO())
+
+    def test_ahead_of_time_only_some_kinds_are_fetched(self):
+        ahead = episodewave.AHEAD_KINDS[0] if isinstance(episodewave.AHEAD_KINDS, tuple) else sorted(episodewave.AHEAD_KINDS)[0]
+        self.assertEqual(self.fetch(b"x" * 10, self.job(ahead=True), ahead), ahead)
+        with self.assertRaisesRegex(episodewave._No, "ahead of time"):
+            self.fetch(b"x" * 10, self.job(ahead=True), "audio/other")
+        self.assertEqual(self.fetch(b"x" * 10, kind="audio/other"), "audio/other")
+
+    def test_a_busy_publisher_is_asked_again_sooner(self):
+        for why, again in (("busy", episodewave.SOON), (next(w for w in outward.WHY if w != "busy"), episodewave.AGAIN)):
+            with self.assertRaises(episodewave._Refused) as e:
+                self.fetch(b"x", refused=outward.Refused(why))
+            self.assertEqual(e.exception.again, again, why)
+
+    def process(self, job, well, code=0, stop=False):
+        p = mock.Mock(pid=0)
+        p.wait.return_value = code
+
+        def take(said):
+            if stop:
+                job.process = "another"
+            return well
+
+        with mock.patch.object(episodewave.subprocess, "Popen", return_value=p), mock.patch.object(os, "setpriority"):
+            got = episodewave._read(job, ["ffmpeg"], take)
+        return got, p.kill.called
+
+    def test_ffmpeg_is_ended_when_what_it_says_is_wrong(self):
+        job = self.job()
+        self.assertEqual(self.process(job, True), (True, False))
+        self.assertEqual(self.process(job, False), (False, True))
+        self.assertIsNone(job.process)
+        self.process(job, True, stop=True)
+        self.assertEqual(job.process, "another", "not its own: left")
+
+        def broken(said):
+            job.process = "another"
+            raise OSError
+
+        p = mock.Mock(pid=0)
+        with mock.patch.object(episodewave.subprocess, "Popen", return_value=p), mock.patch.object(os, "setpriority"), self.assertRaises(OSError):
+            episodewave._read(job, ["ffmpeg"], broken)
+        p.kill.assert_called_once_with()
+        self.assertEqual(job.process, "another")
+
+    def test_sound_that_says_nothing_has_no_outline(self):
+        for said in ([], [float("-inf")] * 2):
+            with mock.patch.object(episodewave, "_read", lambda job, command, take, said=said: True), mock.patch.object(episodewave, "_into") as into:
+                into.side_effect = lambda levels, said=said: levels.extend(said)
+                with self.assertRaisesRegex(episodewave._No, "could not be read"):
+                    episodewave._measure(self.job(), self.dir / "a", "audio/mpeg")
+
+    def test_what_was_read_as_it_came_counts_only_when_all_of_it_was_read(self):
+        def got(well=True, given=10, part=(-20.0, -20.0), stopped=False):
+            meanwhile = episodewave._Meanwhile(self.job(part=list(part), stopped=stopped), self.dir / "a", 10)
+            meanwhile._reads = mock.Mock(is_alive=lambda: False)
+            meanwhile._well, meanwhile._given = well, given
+            return meanwhile.all_of_it()
+
+        with mock.patch.object(episodewave, "SHORT", 1.0):
+            self.assertEqual(got()[0], 1.0)
+            for how in ({"well": False}, {"given": 9}, {"part": (float("-inf"),) * 2}, {"part": (-20.0,)}):
+                self.assertIsNone(got(**how), how)
+            with mock.patch.object(episodewave, "SHORT", 0.0):
+                self.assertIsNone(got(part=()), "nothing was read")
+            with self.assertRaises(episodewave._No):
+                got(stopped=True)
+
+    def levels(self, said, job=None):
+        def read(job, command, take):
+            if not take(io.BytesIO(said)):
+                return False
+            return True
+
+        with mock.patch.object(episodewave, "_read", read):
+            return episodewave._levels(job or self.job(), self.dir / "a", "audio/mpeg")
+
+    def test_levels_that_do_not_end_or_make_no_sense_are_none(self):
+        with mock.patch.object(meters, "frames", lambda lines: [b"abcd"] * 3):
+            self.assertEqual(self.levels(b""), b"abcd" * 3)
+            with mock.patch.object(episodelevels, "MOST", 8), mock.patch.object(meters, "RATE", 0):
+                self.assertEqual(self.levels(b""), b"")
+
+        def wrong(lines):
+            raise ValueError
+
+        with mock.patch.object(meters, "frames", wrong):
+            self.assertEqual(self.levels(b""), b"")
+            with self.assertRaises(episodewave._No):
+                self.levels(b"", self.job(stopped=True))
+
+    def test_the_mean_of_no_power_is_silence(self):
+        self.assertEqual(episodewave._shared_out([float("-inf")] * 2, 1), [float("-inf")])
+        self.assertEqual(episodewave._shared_out([-10.0], 1), [-10.0])
+
+
+class WaveEdgesTest(unittest.TestCase):
+    """What needs no publisher and no ffmpeg: no thread to be had, one that is under way, and writes that fail."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for obj, name, value in (
+            (config, "DATA_DIR", Path(tmp.name)),
+            (config, "WAVEFORM", True),
+            (episodewave, "can", True),
+            (episodewave, "_job", None),
+            (episodewave, "_done", {}),
+            (episodewave, "_seen", {}),
+            (podcasts, "ready", lambda: True),
+            (podcasts, "follows", lambda n, who: True),
+            (episodewave, "_key", lambda n: "k"),
+            (episodewave, "_row", lambda n, k: (None, 0.0, 0.0, False)),
+            (episodewave, "all_there", lambda n, k: False),
+        ):
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def broken(self, fault=None):
+        conn = mock.Mock()
+        conn.execute.side_effect = fault or sqlite3.OperationalError("locked")
+        return conn
+
+    def test_without_waveforms_there_is_none_to_ask_for(self):
+        with mock.patch.object(config, "WAVEFORM", False):
+            self.assertFalse(episodewave.there(1))
+            self.assertIsNone(episodewave.get(1, mine=False))
+            self.assertIsNone(episodewave.levels(1, mine=False))
+
+    def test_the_levels_of_what_is_not_followed_are_not_given(self):
+        with mock.patch.object(podcasts, "episode", side_effect=podcasts.NotHere):
+            self.assertIsNone(episodewave.levels(1, mine=True))
+            self.assertIsNone(episodewave.get(1, mine=True))
+
+    def test_no_thread_to_be_had_leaves_nothing_under_way(self):
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError):
+            episodewave.want(1, "main")
+            self.assertFalse(episodewave.at_work())
+            self.assertIsNone(episodewave.ahead(1, "k"))
+        self.assertFalse(episodewave.at_work())
+
+    def test_one_at_a_time(self):
+        with mock.patch.object(threading.Thread, "start") as start:
+            job = episodewave.ahead(1, "k")
+            self.assertIsNone(episodewave.ahead(2, "k2"))
+            episodewave.want(2, "main")
+        self.assertEqual((start.call_count, episodewave._job), (1, job))
+
+    def test_one_ahead_of_time_gives_way_and_its_ffmpeg_ends(self):
+        with mock.patch.object(threading.Thread, "start"):
+            job = episodewave.ahead(1, "k")
+        job.process = mock.Mock()
+        episodewave.give_way()
+        self.assertTrue(job.stopped)
+        job.process.kill.assert_called_once_with()
+        self.assertFalse(episodewave.take_over(1), "one that ends is not taken over")
+
+    def test_what_cannot_be_written_is_taken_back(self):
+        conn = self.broken()
+        with mock.patch.object(database, "conn", return_value=conn), self.assertRaises(sqlite3.OperationalError):
+            episodewave._keep("k", 1.0, None, 10.0, 1)
+        conn.rollback.assert_called_once_with()
+        conn.commit.assert_not_called()
+
+    def test_a_start_goes_on_when_the_old_outlines_cannot_be_marked(self):
+        conn = self.broken()
+        with mock.patch.object(database, "conn", return_value=conn), self.assertLogs("wax-player", "WARNING") as logs:
+            episodewave.clean()
+        conn.rollback.assert_called_once_with()
+        self.assertIn("OperationalError", logs.output[0])
+        self.assertFalse(episodelevels.folder().is_dir(), "the next start does it again")
+
+    def test_a_stop_does_not_wait_for_a_busy_database(self):
+        job = episodewave._Job(1, "k")
+        lock = mock.Mock()
+        lock.acquire.return_value = False
+        with mock.patch.object(database, "_lock", lock), mock.patch.object(episodewave, "_later") as later:
+            episodewave._sooner(job)
+        later.assert_not_called()
+        lock.release.assert_not_called()
+
+    def test_what_ffmpeg_says_that_is_no_number_is_silence(self):
+        for said in (b"nan", b"", b"-inf", b"x"):
+            self.assertEqual(episodewave._db(said), float("-inf"), said)
+        self.assertEqual(episodewave._db(b"-12.5"), -12.5)
+
+    def test_nothing_is_fetched_when_the_day_is_used_up_or_podcasts_are_off(self):
+        job = episodewave._Job(1, "k")
+        with mock.patch.object(episodewave, "_left_today", return_value=0), mock.patch.object(outward, "open") as opened:
+            with self.assertRaises(episodewave._No):
+                episodewave._fetch(job, "https://files.example/a", 10, None)
+            with mock.patch.object(podcasts, "ready", return_value=False), self.assertRaises(episodewave._No):
+                episodewave._outline(job, mock.Mock(size=10), "k")
+        opened.assert_not_called()
+
+    def test_only_so_many_askers_are_remembered(self):
+        with mock.patch.object(episodewave, "step", return_value=0), mock.patch.object(podcasts, "follows", return_value=False):
+            for i in range(101):
+                episodewave._seen[i] = (0.0, {})
+            episodewave.words(1, "main", 10.0, True, False)
+        self.assertEqual(len(episodewave._seen), 1)
 
 
 if __name__ == "__main__":

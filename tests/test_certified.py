@@ -1,6 +1,8 @@
 """Certified models: the list that ships (server/devices.json), what the page gets (server/certified.py), and the tool that brings the list
 from the reports' repository (tools/device_list.py)."""
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -98,6 +100,45 @@ class PageTest(unittest.TestCase):
         certified.close_ask(other.udn)
         self.assertFalse(certified.ask(other))
         self.assertEqual(renderers.load_settings()["devicetest_closed"], ["uuid:2"])
+
+
+class ListProblemsTest(unittest.TestCase):
+    """What the tests and tools/device_list.py refuse in a list."""
+
+    def problems(self, **change):
+        return certified.problems({"devices": [{**listed(), **change}]})
+
+    def test_what_is_no_list_at_all(self):
+        for bad in (None, [], {}, {"devices": {}}):
+            self.assertEqual(certified.problems(bad), ['not {"devices": [...]}'], bad)
+
+    def test_each_fault_of_a_device_is_named(self):
+        self.assertEqual(self.problems(), [])
+        self.assertTrue(certified.problems({"devices": ["x"]})[0].startswith("not the fields of a device"))
+        self.assertTrue(certified.problems({"devices": [{**listed(), "extra": 1}]})[0].startswith("not the fields of a device"))
+        key = listed()["key"]
+        self.assertEqual(self.problems(maker=5), [f"{key}: not plain words"])
+        self.assertEqual(self.problems(firmware=["<b>"]), [f"{key}: not plain words"])
+        self.assertEqual(self.problems(key="other/thing"), ["other/thing: not the key of Fernhill Audio Stream 2"])
+        self.assertEqual(self.problems(status="great"), [f"{key}: status or people"])
+        self.assertEqual(self.problems(people=0), [f"{key}: status or people"])
+        self.assertEqual(self.problems(people="3"), [f"{key}: status or people"])
+        self.assertEqual(self.problems(not_ok={"no such step": "nope"}), [f"{key}: steps"])
+        self.assertEqual(certified.problems({"devices": [listed(), listed()]}), [f"{key}: twice"])
+
+
+class ListFileTest(unittest.TestCase):
+    def test_a_list_that_cannot_be_read_certifies_nothing(self):
+        certified._models.cache_clear()
+        self.addCleanup(certified._models.cache_clear)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "devices.json"
+            bad.write_text('{"devices": [{}]}')
+            out = io.StringIO()
+            with mock.patch.object(certified, "LIST", bad), contextlib.redirect_stdout(out):
+                self.assertEqual(certified._models(), {})
+                self.assertIsNone(certified.of(device()))
+        self.assertIn("could not be read", out.getvalue())
 
 
 if __name__ == "__main__":

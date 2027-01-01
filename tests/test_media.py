@@ -1,6 +1,7 @@
 """The one place that looks inside files of music and pictures (server/media.py): what it answers when it cannot, and that nobody else does it."""
 
 import base64
+import json
 import math
 import os
 import re
@@ -97,6 +98,51 @@ class Media(unittest.TestCase):
         starts = re.compile(r"\bsubprocess\b|config\.(FFMPEG|FFPROBE)")
         found = {f.stem for f in SERVER.rglob("*.py") if starts.search(f.read_text())}
         self.assertEqual(found - TALK_WITH_IT, {"media", "start"}, "start only asks whether it is there")
+
+
+class ByPrograms(unittest.TestCase):
+    """What ffprobe and ffmpeg say, mocked."""
+
+    def says(self, code=0, out=b"", err=b""):
+        return mock.patch.object(media.subprocess, "run", return_value=subprocess.CompletedProcess([], code, out, err))
+
+    def test_an_m4a_is_taken_only_with_a_sound_that_plays(self):
+        f = Path("/nowhere/a.m4a")
+        for codec, taken in (("aac", True), ("alac", False)):
+            said = {"streams": [{"codec_type": "video", "codec_name": "mjpeg"}, {"codec_type": "audio", "codec_name": codec}]}
+            with self.subTest(codec), self.says(out=json.dumps(said).encode()):
+                self.assertEqual(media.about(f), said if taken else None)
+                self.assertEqual(media.unplayed(f), "" if taken else "ALAC")
+        with self.says(out=b"{}"):
+            self.assertIsNone(media.about(f))
+        with self.says(out=b""):
+            self.assertEqual(media.about(Path("/nowhere/a.flac")), {})
+
+    def test_pixels_of_another_number_are_none(self):
+        for code, out, want in ((0, bytes(12), bytes(12)), (0, bytes(11), b""), (1, bytes(12), b"")):
+            with self.says(code, out):
+                self.assertEqual(media.pixels(Path("a"), 2), want, (code, len(out)))
+
+    def test_a_loudness_of_silence_is_none(self):
+        for said, want in ((b"Integrated loudness:\n    I: -inf LUFS", None), (b"Integrated loudness:\n    I:  -9.5 LUFS", -9.5), (b"", None)):
+            with self.says(err=said):
+                self.assertEqual(media.loudness(Path("a")), want, said)
+
+    def test_the_programs_child_gets_a_lower_priority_if_it_may(self):
+        with mock.patch.object(media.os, "nice") as nice:
+            media._nice()
+        nice.assert_called_once_with(10)
+        with mock.patch.object(media.os, "nice", side_effect=OSError("not allowed")):
+            media._nice()
+
+    def test_without_nice_the_command_runs_as_it_is(self):
+        with mock.patch.object(media.shutil, "which", return_value=None):
+            self.assertEqual(media._behind(), [])
+
+    def test_levels_of_a_mono_file_are_the_same_on_both_sides(self):
+        lines = ["lavfi.astats.1.RMS_level=-1", "frame:0", "lavfi.astats.1.RMS_level=-3", "lavfi.astats.1.Peak_level=odd", "other", "frame:1"]
+        self.assertEqual(list(media.levels_in(lines)), [(-3.0, -3.0, -math.inf, -math.inf), (-math.inf,) * 4])
+        self.assertEqual(list(media.levels_in([])), [])
 
 
 class Pretend:
@@ -254,6 +300,30 @@ class ByAnother(unittest.TestCase):
                     self.assertEqual({i for i, x in enumerate(said) if not x}, nothing)
         with mock.patch.object(self.own, "picture", return_value=b"no JPEG"), mock.patch.object(self.own, "pixels", return_value=b"few"):
             self.assertEqual((media.jpeg(self.song, 9), media.pixels(self.song, 9)), (None, b""))
+
+    def test_a_file_that_is_no_music_or_not_there(self):
+        notes = self.dir / "notes.flac"
+        notes.write_bytes(b"not music at all")
+        self.assertIsNone(media.about(notes))
+        self.assertEqual((media.outline(notes, 10, 1000), media.loudness(notes), media.jpeg(notes, 9)), ([], None, None))
+        self.assertEqual(media.outline(self.dir / "gone.flac", 10, 1000), [])
+        self.assertEqual(self.own.asked, [], "the decoder is not asked about it")
+
+    def test_a_sound_of_no_kind_is_not_named(self):
+        said = {"format": {"duration": 3, "tags": {}}, "streams": [{"codec_type": "audio", "codec_name": ""}]}
+        with mock.patch.object(media.tagread, "read", return_value=(said, b"")):
+            self.assertIsNone(media.about(self.song))
+        self.assertEqual(media.unplayed(self.song), "")
+
+    def test_an_outline_of_no_parts_is_none(self):
+        with mock.patch.object(self.own, "sound", return_value=media.Sound([], [], -9.0)):
+            self.assertIsNone(media.loudness(self.song))
+        self.assertEqual(media._sounds, {})
+
+    def test_who_waited_for_the_turn_takes_what_the_other_one_read(self):
+        with mock.patch.object(media, "_known", side_effect=[None, "read meanwhile"]):
+            self.assertEqual(media._sound(self.song), "read meanwhile")
+        self.assertEqual(self.own.asked, [])
 
     def test_a_kind_it_does_not_play(self):
         for codec, wanted in (("aac", True), ("alac", False), ("mp3", True), ("drms", False), ("pcm_s16le", True)):

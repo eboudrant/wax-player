@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -22,6 +23,71 @@ def _probed(libs, vpath, cue_cache, cue_lock):
         "title": title, "artist": artist, "album": album, "album_artist": artist, "track_no": int(number), "disc_no": 0, "year": 2001,
         "genre": "", "duration": path.stat().st_size / 7, "codec": "flac", "sample_rate": 44100, "bits": 16, "channels": 2, "has_art": 0,
     }  # fmt: skip
+
+
+class DecisionsTest(unittest.TestCase):
+    """One rule at a time, on what the library knows."""
+
+    def setUp(self):
+        self.c = sqlite3.connect(":memory:")
+        self.addCleanup(self.c.close)
+        self.c.row_factory = sqlite3.Row
+        self.c.execute("CREATE TABLE tracks (id INTEGER PRIMARY KEY, path TEXT)")
+        for patch in (mock.patch.object(moved, "_ids", {}), mock.patch.object(moved, "_newest", 10), mock.patch.object(moved, "_queued", frozenset({13}))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ids(self):
+        return {r["path"]: r["id"] for r in self.c.execute("SELECT * FROM tracks")}
+
+    def test_a_track_gets_its_id_back_only_when_it_is_new_and_nobody_holds_one_of_the_two(self):
+        self.c.executemany(
+            "INSERT INTO tracks VALUES (?, ?)",
+            [(11, "new"), (12, "same"), (9, "older"), (13, "queued"), (14, "taken"), (2, "other"), (15, "stays"), (16, "kept")],
+        )
+        moved._ids.update({"a": 1, "b": 12, "c": 3, "d": 4, "e": 2, "stays": 5, "f": 6})
+        pairs = {"a": "new", "b": "same", "c": "older", "d": "queued", "e": "taken", "stays": "kept", "f": "nowhere", "g": "kept"}
+        with mock.patch.object(moved, "renumbered", False):
+            moved._keep_ids(self.c, pairs)
+            self.assertTrue(moved.renumbered)
+        self.assertEqual(self.ids(), {"new": 1, "same": 12, "older": 9, "queued": 13, "taken": 14, "other": 2, "stays": 15, "kept": 16})
+
+    def test_only_a_track_of_the_library_is_remembered_by_its_id(self):
+        self.c.execute(f"CREATE TABLE gone_tracks ({moved._FIELDS}, gone_at)")
+        self.c.execute("ALTER TABLE tracks ADD COLUMN home_key TEXT DEFAULT ''")
+        for column in ("size", "duration", "title", "disc_no", "track_no"):
+            self.c.execute(f"ALTER TABLE tracks ADD COLUMN {column} DEFAULT 0")
+        self.c.execute("INSERT INTO tracks (id, path) VALUES (3, 'here')")
+        with mock.patch.object(moved, "going", {}):
+            moved.remember(self.c, ["here", "never"])
+            self.assertEqual((moved._ids, moved.going), ({"here": 3}, {3: "here"}))
+
+    def test_what_the_owner_gave_a_single_song_is_the_albums_own(self):
+        for table, col, _ in moved._OWN:
+            self.c.execute(f"CREATE TABLE IF NOT EXISTS {table} ({col}, kind, key, auto)" if col not in ("kind", "key", "auto") else
+                           f"CREATE TABLE IF NOT EXISTS {table} (kind, key, auto)")  # fmt: skip
+        self.c.execute("ATTACH ':memory:' AS u")
+        for table, col, _ in moved._OWN:
+            columns = ", ".join(dict.fromkeys((col, "kind", "key", "auto")))
+            self.c.execute(f"CREATE TABLE u.{table} ({columns})")
+        self.c.execute("CREATE TABLE u.playlist_tracks (track_path)")
+        self.c.execute("CREATE TABLE u.track_edits (track_path)")
+        self.assertFalse(moved._has_own(self.c, "k", ["p"]))
+        for sql in ("INSERT INTO u.likes (kind, key) VALUES ('track', 'p')", "INSERT INTO u.playlist_tracks VALUES ('p')",
+                    "INSERT INTO u.track_edits VALUES ('p')"):  # fmt: skip
+            self.c.execute(sql)
+            self.assertTrue(moved._has_own(self.c, "k", ["q", "p"]), sql)
+            self.c.execute(f"DELETE FROM {sql.split()[2]}")
+
+    @staticmethod
+    def track(path, key="k", title="T", size=1):
+        return {"path": path, "home_key": key, "size": size, "duration": 1.0, "title": title, "disc_no": 0, "track_no": 0}
+
+    def test_a_name_that_is_gone_goes_to_the_one_track_of_the_same_sound(self):
+        was = {p: self.track(p, size=n) for p, n in (("one", 1), ("two-a", 2), ("two-b", 2), ("three", 3), ("stays", 4))}
+        now = {p: self.track(p, size=n) for p, n in (("ONE", 1), ("TWO", 2), ("THREE-a", 3), ("THREE-b", 3), ("stays", 4))}
+        now["elsewhere"] = self.track("elsewhere", key="other")
+        self.assertEqual(moved._only_gone(was, now, {"k"}), {"one": "ONE"})
 
 
 class MovedTest(unittest.TestCase):

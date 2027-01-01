@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import database, smaller
+from server import database, files, smaller
 from tests import test_files
 
 FFMPEG = shutil.which("ffmpeg")
@@ -31,6 +31,81 @@ class SizeTest(unittest.TestCase):
     def test_the_rate(self):
         for rate, copy in ((44_100, 44_100), (48_000, 48_000), (88_200, 44_100), (96_000, 48_000), (192_000, 48_000), (32_000, 32_000), (None, 44_100)):
             self.assertEqual(smaller._rate(rate), copy)
+
+
+class MakingTest(unittest.TestCase):
+    """What can go wrong while a copy is made or tidied, without ffmpeg."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.dir, self.source = root / "smaller", root / "a.flac"
+        self.dir.mkdir()
+        self.source.write_bytes(b"x" * 100)
+        st = self.source.stat()
+        self.version = files.version(st.st_size, st.st_mtime)
+        for what in (mock.patch.object(smaller, "DIR", self.dir), mock.patch.object(smaller, "SPARE", 0), mock.patch.object(smaller, "_sweep_later")):
+            what.start()
+            self.addCleanup(what.stop)
+
+    def made(self, run):
+        with mock.patch.object(subprocess, "run", run), self.assertLogs(smaller.log, "WARNING") as log:
+            self.assertIsNone(smaller._make(self.source, self.version, 44_100, self.dir / "a.m4a"))
+        self.assertEqual(list(self.dir.iterdir()), [], "no copy and no half one")
+        return log.output[0]
+
+    def test_ffmpeg_that_takes_too_long_leaves_nothing(self):
+        def slow(command, **kw):
+            Path(command[-1]).write_bytes(b"half")
+            raise subprocess.TimeoutExpired(command, 1800)
+
+        self.assertIn("takes too long", self.made(slow))
+
+    def test_a_music_file_that_changed_meanwhile_gives_no_copy(self):
+        def run(command, **kw):
+            Path(command[-1]).write_bytes(b"whole")
+            os.utime(self.source, (5, 5))
+            return mock.Mock(returncode=0, stderr=b"")
+
+        self.assertIn("the file changed", self.made(run))
+
+    def test_the_child_goes_on_when_its_priority_cannot_be_lowered(self):
+        with mock.patch.object(os, "nice", side_effect=OSError) as nice:
+            smaller._nice()
+        nice.assert_called_once_with(19)
+
+    def test_a_folder_that_cannot_be_looked_at_is_left_as_it_is(self):
+        old = self.dir / "old.m4a"
+        old.write_bytes(b"1")
+        os.utime(old, (1, 1))
+        os.symlink(self.dir / "nowhere", self.dir / "gone.m4a")  # one that went just now
+        smaller.sweep()
+        self.assertTrue(old.exists())
+
+    def test_a_copy_that_is_asked_for_while_it_is_tidied_stays(self):
+        old = self.dir / "old.m4a"
+        old.write_bytes(b"1")
+        os.utime(old, (1, 1))
+
+        class Asked:
+            def __enter__(self):
+                os.utime(old)  # it is sent again, just before the sweep takes the lock
+
+            def __exit__(self, *_):
+                return False
+
+        with mock.patch.object(smaller, "_lock", Asked()):
+            smaller.sweep()
+        self.assertTrue(old.exists())
+
+    def test_the_tidying_stops_once_no_copy_is_left(self):
+        with mock.patch.object(smaller, "_sweep_later") as later:
+            smaller._sweep_again()
+            later.assert_not_called()
+            (self.dir / "a.mp3").write_bytes(b"1")
+            smaller._sweep_again()
+            later.assert_called_once_with()
 
 
 class Copies(test_files.Served):
@@ -160,6 +235,17 @@ class SmallerTest(Copies):
             go.set()
             for job in jobs:
                 job.result(5)
+
+    def test_asking_again_from_outside_keeps_its_place_in_their_queue(self):
+        go = threading.Event()
+        with mock.patch.object(smaller, "_make", lambda *_: go.wait(10) and None), mock.patch.object(smaller, "WAIT", 0.05):
+            for _ in range(2):
+                with self.assertRaises(TimeoutError):
+                    smaller.get(Path("/away"), "v", outside=True, whose="kim")
+            self.assertEqual(list(smaller._away.values()), ["kim"])
+            job = next(iter(smaller._making.values()))
+            go.set()
+            job.result(5)
 
     def test_home_goes_past_the_queue_of_the_others(self):
         go, last = threading.Event(), Path("/away3")
