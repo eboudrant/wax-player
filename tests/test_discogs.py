@@ -351,6 +351,16 @@ class DiscogsTest(unittest.TestCase):
                 asked.append(len(self.d["asked"]))
         self.assertEqual(asked, [3, 3, 2, 2, 0, 0], "three in a row end a pass, and nothing is tried for ever")
 
+    def test_odd_answers_do_not_end_the_pass(self):
+        odd = [["x"], [None, 5], [{"type": "primary"}], [{"type": "primary", "uri": 7}]]
+        for n, _ in enumerate(odd):
+            self.without_a_cover(f"Album of Ada {n}", 10 + n)
+        self.without_a_cover("Night Bus", 99)
+        self.connect()
+        self.d["pages"] = {f"/masters/{10 + n}": {"title": f"Album of Ada {n}", "images": images} for n, images in enumerate(odd)}
+        self.d["pages"]["/masters/99"] = self.page("Night Bus", "primary")
+        self.assertEqual(self.cover_pass(), 1)
+
     def test_a_title_that_was_corrected_is_looked_at_again(self):
         a = self.without_a_cover("Night Bus 3", 7)
         self.connect()

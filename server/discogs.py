@@ -434,13 +434,13 @@ def start_background() -> None:
 # ── covers (server/covers.py) ─────────────────────────────
 
 
-def _has_image(url: str) -> bool:
-    return url.startswith("https://") and not url.split("?")[0].endswith(".gif")  # spacer.gif: no image
+def _has_image(url) -> bool:
+    return isinstance(url, str) and url.startswith("https://") and not url.split("?")[0].endswith(".gif")  # spacer.gif: no image
 
 
 def _images(item: dict, title: str) -> list[dict]:
     """The images of a master or release, the front first."""
-    images = [i for i in item.get("images") or [] if _has_image(i.get("uri", ""))]
+    images = [i for i in item.get("images") or [] if isinstance(i, dict) and _has_image(i.get("uri", ""))]
     images.sort(key=lambda i: i.get("type") != "primary")
     out = []
     for n, i in enumerate(images[:MAX_IMAGES], 1):
@@ -501,7 +501,7 @@ def cover_of(album: dict) -> str:
     item = request(f"/{kind}s/{n}", background=True) if kind else {}
     if not metadata.same_numbers(str(item.get("title", "")), album["title"]):
         return ""
-    fronts = [i["uri"] for i in item.get("images") or [] if i.get("type") == "primary" and _has_image(i.get("uri", ""))]
+    fronts = [i["uri"] for i in item.get("images") or [] if isinstance(i, dict) and i.get("type") == "primary" and _has_image(i.get("uri", ""))]
     return fronts[0] if fronts else ""
 
 
