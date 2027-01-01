@@ -39,6 +39,7 @@ MAX_TRACKS = 1000  # of an album that can be looked up
 MAX_ANSWER = 5_000_000  # bytes
 MAX_SHOWN = 12  # lines to choose from: editions with the very same titles are one
 MAX_COMPARED = 10_000  # our tracks times theirs, to look for a better order by the lengths
+MAX_COMPARED_ALL = 500_000  # the same for all editions together: nothing else runs for long meanwhile
 GROUPS = 2  # albums of that name that are looked at after a search
 KEEP_SECONDS = 1800
 WAIT_SECONDS = 10.0  # for the search before
@@ -205,9 +206,9 @@ def _by_length(ours: list[dict], theirs: list[dict]) -> list[dict | None]:
     return out
 
 
-def pair(ours: list[dict], theirs: list[dict]) -> list[dict | None]:
+def pair(ours: list[dict], theirs: list[dict], compare: bool = True) -> list[dict | None]:
     """For each of our tracks the one of the edition: by disc and number, in the order they stand when there are as many, or by length,
-    whichever has the most that are as long. The first of these wins when two are as good."""
+    whichever has the most that are as long. The first of these wins when two are as good. Not `compare`: without the last of them."""
     ways = [_by_number(ours, theirs)]
     if len(ours) == len(theirs):
         ways.append(list(theirs))
@@ -215,18 +216,18 @@ def pair(ours: list[dict], theirs: list[dict]) -> list[dict | None]:
     def good(way: list) -> tuple[int, int]:
         return sum(bool(t and _fits(o, t)) for o, t in zip(ours, way, strict=True)), sum(t is not None for t in way)
 
-    if max(good(w)[0] for w in ways) < len(ours) and len(ours) * len(theirs) <= MAX_COMPARED:
+    if compare and max(good(w)[0] for w in ways) < len(ours) and len(ours) * len(theirs) <= MAX_COMPARED:
         other = _by_length(ours, theirs)
         if good(other)[0] > max(good(w)[0] for w in ways):
             return other
     return max(ways, key=good)
 
 
-def _shown(ours: list[dict], same: list[dict]) -> dict:
+def _shown(ours: list[dict], same: list[dict], compare: bool = True) -> dict:
     """One line to choose: an edition, with those that have the very same titles."""
     edition = same[0]
     titles = []
-    for o, t in zip(ours, pair(ours, edition["tracks"]), strict=True):
+    for o, t in zip(ours, pair(ours, edition["tracks"], compare), strict=True):
         new = t["title"] if t else ""
         titles.append(
             {
@@ -263,7 +264,10 @@ def _choices(ours: list[dict], releases: list[dict]) -> list[dict]:
         written = Counter(tuple(t["title"] for t in e["tracks"]) for e in es)
         # one that tells the lengths speaks for them, written as most of them are
         es.sort(key=lambda e: (-sum(bool(t["length"]) for t in e["tracks"]), -written[tuple(t["title"] for t in e["tracks"])]))
-    out = [_shown(ours, es) for es in same.values()]
+    out, compared = [], 0
+    for es in sorted(same.values(), key=len, reverse=True):  # what most editions say first
+        compared += len(ours) * len(es[0]["tracks"])
+        out.append(_shown(ours, es, compared <= MAX_COMPARED_ALL))
     # the most that fit; those that tell no lengths after them; then as many tracks as ours, and what most editions say
     out.sort(key=lambda s: (s["fits"] is None, -(s["fits"] or 0), s["track_count"] != len(ours), -s["editions"], s["from"] or 9999))
     return [s for s in out if any(t["new"] for t in s["titles"])][:MAX_SHOWN]

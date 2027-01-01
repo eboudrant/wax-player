@@ -90,6 +90,11 @@ class ChoicesTest(unittest.TestCase):
         self.assertEqual([(c["id"], c["fits"]) for c in found], [("good", 3), ("poor", 1), ("silent", None)])
         self.assertEqual({t["fits"] for t in found[2]["titles"]}, {None})
 
+    def test_many_editions_are_not_all_compared_by_length(self):
+        shifted = [edition(f"e{i}", [(f"Before {i}", 50), ("A", 100), ("B", 200), ("C", 300)]) for i in range(5)]
+        with mock.patch.object(tracktitles, "MAX_COMPARED_ALL", 24):
+            self.assertEqual([c["fits"] for c in self.choices(*shifted)], [3, 3, 0, 0, 0])
+
     def test_an_answer_that_is_something_else(self):
         strange = [
             {}, {"id": 5}, {"id": "a", "media": "x"}, {"id": "b", "media": [None, {"tracks": [None, {"title": 7}]}]},
