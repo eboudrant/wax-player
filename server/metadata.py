@@ -52,8 +52,12 @@ def state() -> dict:
 # ── HTTP ──────────────────────────────────────────────────
 
 
-def http_json(url: str, tries: int = 3) -> dict:
-    """GET JSON with the project User-Agent; retries on rate limits and server errors."""
+class TooLong(ValueError):
+    pass
+
+
+def http_json(url: str, tries: int = 3, most: int | None = None) -> dict:
+    """GET JSON with the project User-Agent; retries on rate limits and server errors. `most`: a longer answer is a ValueError."""
     if not url.startswith("https://"):
         raise ValueError(f"refusing non-HTTPS URL: {url}")
     global _mb_last
@@ -67,7 +71,12 @@ def http_json(url: str, tries: int = 3) -> dict:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=20) as r:  # nosec B310 - https only, checked above
-                return json.loads(r.read())
+                data = r.read() if most is None else r.read(most + 1)
+                if most is not None and len(data) > most:
+                    raise TooLong("a longer answer than is read")
+                return json.loads(data)
+        except TooLong:
+            raise
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return {}

@@ -24,6 +24,8 @@ POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/re
 POST /api/albums/<id>/cover/upload  a picture of the owner's (the body, Content-Type image/jpeg, image/png or image/webp)
 GET  /api/albums/<id>/details  what the edit form shows: per field the value, the files' and MusicBrainz's (?names=1 asks for its names)
 POST /api/albums/<id>/details  {"title", "artist", "year", "genre"}: corrects the album, null goes back to the files (server/albumedits.py)
+POST /api/albums/<id>/titles/find  {"title"?, "artist"?}: the album's editions at MusicBrainz with their track titles (server/tracktitles.py)
+POST /api/albums/<id>/titles  {"edition", "tracks": [ids]}: keeps these titles; {"files": true or [ids]}: the files' own; {"undo": true}
 POST /api/like              {"kind": "album"|"track"|"episode", "id": n, "liked": true|false}
 POST /api/outbox            {"server", "now", "before", "lines": [...]}: what a client tells later, each line once (server/outbox.py)
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
@@ -192,6 +194,7 @@ from server import (
     metadata,
     meters,
     moved,
+    news,
     otherserver,
     outbox,
     outsidecheck,
@@ -212,6 +215,7 @@ from server import (
     smaller,
     streamed,
     testsounds,
+    tracktitles,
     trash,
     updates,
     userdata,
@@ -590,7 +594,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(data) if data else self._404()
         m = re.fullmatch(r"/api/tracks/(\d+)/waveform", p)
         if m and podcasts.is_one(int(m.group(1))):  # what is here: only an episode that plays gets one
-            data = episodewave.get(int(m.group(1)), mine=self._outside())
+            number, mine = int(m.group(1)), self._outside()
+            data = episodewave.get(number, mine)
+            if not data and self._query("part") == "1" and not mine and (data := episodewave.part(number, profiles.current())):
+                return self.send_json(data, headers={"Cache-Control": "no-store"})
             return self.send_json(data) if data else self._404()
         if m:
             track = database.get_track(int(m.group(1))) if config.WAVEFORM else None
@@ -619,7 +626,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             state = pl.glance()
             if self.headers.get(otherserver.FROM) and pl.other:  # another server asks what is ours: not what a third one plays
                 state = {**state, "external": pl.external}
-            return self.send_json(state)
+            return self.send_json(state | news.now())
         if p == "/api/events":
             return self._events()
         if p == "/api/player/art":
@@ -785,7 +792,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {
             **database.counts(),
             "scan": scanner.state(),
-            "regrouped": scanner.grouping_count(),  # albums regrouped (a scan, box sets found in the background)
+            "regrouped": news.regrouped(),  # albums regrouped (a scan, box sets found in the background), or covers that are others now
             "album_info": metadata.state(),
             "covers": covers.auto_state(),
             "labels": labels.state(),  # how many albums are done, while the labels are looked for
@@ -872,6 +879,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except albumedits.EditError as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({**database.get_album(int(m.group(1))), "looking_up": looking})
+        m = re.fullmatch(r"/api/albums/(\d+)/titles(/find)?", p)
+        if m:
+            album_id = int(m.group(1))
+            try:
+                if m.group(2):
+                    return self.send_json(tracktitles.find(album_id, body.get("title", ""), body.get("artist", "")))
+                tracktitles.save(album_id, body)
+            except KeyError:
+                return self._404()
+            except tracktitles.TitlesError as e:
+                return self.send_json({"error": str(e), "why": e.why}, 503 if e.why in ("busy", "offline", "off") else 409 if e.why == "old" else 400)
+            return self.send_json(database.get_album(album_id))
         m = re.fullmatch(r"/api/albums/(\d+)/tags", p)
         if m:
             try:
@@ -1518,7 +1537,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _glance(self) -> dict:
         if not self.at_door and access.elsewhere(self.headers):  # since it began, outside has a port of its own
             raise player.NoPlace("closed")
-        return self._zone().glance()
+        return self._zone().glance() | news.now()
 
     def _renderers(self) -> dict:
         client = self._client()

@@ -11,7 +11,7 @@ import wave
 from pathlib import Path
 from unittest import mock
 
-from server import config, covers, database, duplicates, libraries, loudness, metadata, renderers, scanner, tags, trash
+from server import config, covers, database, duplicates, libraries, loudness, media, metadata, renderers, scanner, tags, trash
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -399,7 +399,7 @@ class NewMusicTest(unittest.TestCase):
         self.cue("Trio/a.cue", {"01.wav": "Dawn"})
         scanner.scan(settle=True)
         self.cue("Trio/a.cue", {"01.wav": "Dawn, corrected"})
-        with mock.patch.object(tags, "probe", return_value=None) as read:
+        with mock.patch.object(media, "about", return_value=None) as read:
             for _ in range(8):
                 scanner.scan(settle=True)
         self.assertEqual(read.call_count, scanner.CUE_TRIES)
@@ -509,7 +509,7 @@ class NewMusicTest(unittest.TestCase):
         self.assertEqual(len(self.tracks()), 2)
         self.assertEqual(scanner.state()["error"], "")
         (album / "03.flac").write_bytes(b"no music")
-        with mock.patch.object(scanner.shutil, "which", return_value=None):
+        with mock.patch.object(media.shutil, "which", return_value=None):
             scanner.scan()
         self.assertEqual(scanner._damaged, {}, "without ffprobe nothing is known about it")
         scanner.scan()
@@ -654,7 +654,7 @@ class NewMusicTest(unittest.TestCase):
         _tone(new, "One", "New", 1)
         _age(new, 600)
         before = scanner.grouping_count()
-        with mock.patch.object(scanner.tags, "probe", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):  # the share stops answering
+        with mock.patch.object(media, "about", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):  # the share stops answering
             self.look(check=True)
         self.assertEqual((len(self.tracks()), scanner.grouping_count()), (1, before), "nothing came, and no page loads its list again for nothing")
         self.look(check=True)
@@ -663,7 +663,7 @@ class NewMusicTest(unittest.TestCase):
     def test_a_file_that_could_not_be_read_in_a_full_scan_is_tried_by_the_next_check(self):
         new = self.music / "Artist - New" / "01.flac"
         _tone(new, "One", "New", 1)
-        with mock.patch.object(scanner.tags, "probe", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):
+        with mock.patch.object(media, "about", return_value=None), mock.patch.object(scanner, "_opens", return_value=False):
             scanner.scan()
         _age(new, 600)
         self.look(check=True)

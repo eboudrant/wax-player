@@ -216,15 +216,17 @@ def _ours(tracks: list[dict]) -> dict[int, dict]:
     """Their number -> the same track in our library: the same names, and as long."""
     titles = sorted({form for t in tracks for form in (t["title"], *(unicodedata.normalize(f, t["title"]) for f in ("NFC", "NFD")))})
     have: dict[tuple, list[dict]] = {}
-    for i in range(0, len(titles), 500):  # stay under SQLite's variable limit
-        chunk = titles[i : i + 500]
-        rows = database.query(
-            f"SELECT t.id, t.title, {database.ARTIST} AS artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - placeholders only
-            f" FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.title IN ({','.join('?' * len(chunk))})",
-            tuple(chunk),
+    for i in range(0, len(titles), 400):  # stay under SQLite's variable limit
+        chunk = titles[i : i + 400]
+        marks = ",".join("?" * len(chunk))
+        rows = database.query(  # its title there may be the file's or one kept by hand (server/tracktitles.py), and so may ours
+            f"SELECT t.id, t.title, t.edit_title, {database.ARTIST} AS artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - placeholders only
+            f" FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.title IN ({marks}) OR t.edit_title IN ({marks})",
+            (*chunk, *chunk),
         )
         for r in rows:
-            have.setdefault((_plain(r["title"]), _plain(r["artist"]), _plain(r["album"])), []).append(r)
+            for title in {_plain(r["title"]), _plain(r.pop("edit_title") or r["title"])}:
+                have.setdefault((title, _plain(r["artist"]), _plain(r["album"])), []).append(r)
     found = {}
     for t in tracks:
         same = [r for r in have.get((_plain(t["title"]), _plain(t["artist"]), _plain(t["album"])), []) if abs((r["duration"] or 0) - t["duration"]) <= 2]

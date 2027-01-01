@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, renderers, scanner, waveform
+from server import config, database, media, renderers, scanner, waveform
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -190,7 +190,7 @@ class LevelsTest(unittest.TestCase):
 
     def test_parse(self):
         text = "frame:0\nlavfi.astats.Overall.RMS_level=-20.5\nframe:1\nlavfi.astats.Overall.RMS_level=-inf\n"
-        self.assertEqual(waveform._parse_rms(text), [-20.5, -math.inf])
+        self.assertEqual(media._outline_in(text), [-20.5, -math.inf])
 
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")

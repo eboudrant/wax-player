@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import albumsets, backup, config, covers, database, renderers, scanner, spelling, tags, userdata
+from server import albumsets, backup, config, covers, database, media, renderers, scanner, spelling, tags, userdata
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -68,7 +68,7 @@ class TagsTest(unittest.TestCase):
         return {"format": {"duration": "60", "tags": spoken}, "streams": [{"codec_type": "audio", "codec_name": "flac"}]}
 
     def scan(self):
-        with mock.patch.object(tags, "probe", self.probe):
+        with mock.patch.object(media, "about", self.probe):
             return scanner.scan()
 
     def test_one_album_and_one_artist(self):

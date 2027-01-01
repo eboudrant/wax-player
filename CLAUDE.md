@@ -153,6 +153,8 @@ repository: run it in each version's PR; it says what to expect, never what to o
 "after the album" works through `Player._next_pos`, which then says None, so no next track is sent; `go_to_sleep`, `wake`: StreamMagic
 `system/power` ON / NETWORK, Cambridge devices only. Asleep, a device forgets its track and still says "paused": `Player._slept` keeps the place),
 `tests/test_sleep.py`,
+`server/media.py` (the one place that looks inside files with ffprobe and ffmpeg: tags, picture, pixels, outline, levels, loudness, as plain values; the rules in `tags.py`, `art.py`, `covercolors.py`,
+`waveform.py`, `meters.py`, `loudness.py` know no program), `tests/test_media.py`,
 `server/start.py` (the start in parts: `data`, `begin` with `PARTS`, `answer`, `end`: `server.py` does all of it, another Python program can run the server inside itself, without a port; something new that
 runs by itself becomes a part; every module must load without `ssl`, `resource` and OpenSSL, and `outward.lines_by` is then the way to https), `tests/test_start.py`,
 `server/datafolder.py` (asked by `server.py` before `config.py` is read: may it write in the data folder? If not it says so once, with the folder, the user and what to press on a Synology, and waits, never a loop; it changes
@@ -170,7 +172,7 @@ place back, two files never in one answer), `tests/test_podcastrelay.py`; an epi
 episode, so nothing that reads files gets one; an episode can stand among music in a queue (`podcasts.to_queue`, `Player._ask_first`: its publisher is asked when its turn comes, with no lock held; a queue of music alone takes the way it always took) and in a playlist (`podcasts.lines`, `as_line`: `can_play`, `why`; `u.playlist_tracks.track_path` is then `episode:` and a hash), `tests/test_mixed_queue.py`, `tests/test_playlist_episodes.py`), the place in `_follow_episode` and `_keep_spot`, rules in `shared/cases/podcasts.json`, `tests/test_podcast_play.py`,
 `server/podcastpictures.py` (their pictures: fetched once by the server, kept in a cover's sizes, `/art/<hash>`; the address stands in library.db only as a hash), `tests/test_podcast_pictures.py`,
 `server/episodewave.py` (an episode's waveform: once it has played for 30 seconds at home, its whole file is fetched a second time, `outward.SOUND`, one at a time, read by ffmpeg as a stranger's file and deleted;
-only the outline stays, `podcast_outlines` in library.db under `podcasts.outline_key`; asking for one starts nothing; `track.waveform` says when it is there)
+only the outline stays, `podcast_outlines` in library.db under `podcasts.outline_key`; asking for one starts nothing; `track.waveform` says when it is there; an MP3 or AAC is read while it comes: `_Meanwhile`, `track.waveform_part`, `?part=1`, and the page lets it grow)
 and `server/episodelevels.py` (the levels for its VU meters, from the same file by a second ffmpeg; `data/episode-meters/`, 50 MB at most, in no backup; `track.meters`, and `track.meters_coming` while they
 are to come; what the page does meanwhile: `NpLayout.episode`), `tests/test_episodewave.py`,
 `server/episodeahead.py` (both for a new episode before anybody plays it: only when a follower listened to the podcast in the last 40 days (`podcasts.LISTENED`, `u.podcast_heard`: a day, in no answer), while nothing plays;
@@ -214,6 +216,9 @@ Files are never written, and the key comes from the tags only, never from a corr
 read. Show a track's names through `database.ARTIST`, `YEAR`, `GENRE` or `get_track`, group by the plain columns. A track by the album's artist
 follows its new name, a guest does not. A set keeps its names in `u.album_sets`, only its genres here. The streamer's own screen changes with the
 next track it is sent: a next track sent twice may play twice), own cover pictures in `covers.upload` (source `upload`), `tests/test_albumedits.py`,
+`server/tracktitles.py` + `static/js/albumtitles.js` (an album's track titles from MusicBrainz, by hand, from Edit album: editions, old and new side by side; `u.track_edits` by track path, laid by
+`rebuild_albums` as `tracks.edit_title`; the page names tracks, never a title, the server keeps its answer for it. `tracks.title` stays the file's: show a title through `database.TITLE`,
+compare files by the plain column), `tests/test_tracktitles.py` (it counts who reads which),
 `server/duplicates.py` (duplicate albums for Settings > Tidy up: an error in one folder, a warning across folders, the copy to keep;
 `explain` says what an error is: copies (same track titles) or a split album with tags that disagree, and only copies can be fixed; the discs
 of one set (own subfolders or disc tags, other tracks) are not listed: owner decision),
@@ -266,6 +271,7 @@ Other clients of the API: `shared/` (`examples/` and `themes.json`, made by `nod
 `demo/fake-*.js`; `api.json`, the answers' shapes; `cases/`, tests of the rules every client follows, run by the page's code; `queue.json`, the queue's, by the server's: `tests/test_queue_cases.py`), `server/settingslist.py` +
 `settingslist.json` (`/api/settings`: the simple settings as a list: a new setting of the page gets a line there too), `server/hello.py` (`/api/hello`: the API
 only gets additions), `server/events.py` (`/api/events`: what plays, sent when it changes),
+`server/news.py` (that the library changed, and how far a scan is, in that same state: from memory only, `library_turn`, `scan`, `choices_turn`), `tests/test_news.py`,
 `server/outbox.py` (`POST /api/outbox`: likes, tags, listens and places in episodes that a client tells later, each line once by its id (`u.outbox_seen`, never thrown away, written with what
 the line changes); the last word wins by time; names given up lead to the new ones; a new kind of line goes in `_Batch.line`; `tests/test_outbox.py`, `tests/test_episode_lines.py`).
 Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues

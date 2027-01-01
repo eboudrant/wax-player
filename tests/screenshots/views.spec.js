@@ -1958,6 +1958,19 @@ test.describe('Album', () => {
     await expect(page.locator('#detail-body .discogs-chip')).toHaveCount(0);
   });
 
+  test('Discogs is named beside a cover from there, and nowhere else', async ({ page }) => {
+    await openAlbum(page, 1);
+    await expect(page.locator('#detail-body .discogs-credit')).toHaveCount(0);
+    await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), cover_source: 'discogs', cover_page: 'https://www.discogs.com/release/12' } }));
+    await page.reload();
+    const credit = page.locator('#detail-body .discogs-credit');
+    await expect(credit).toHaveText('Data provided by Discogs.');
+    await expect(credit.locator('a')).toHaveAttribute('href', 'https://www.discogs.com/release/12');
+    await expect(credit.locator('a')).toHaveAttribute('rel', 'noopener');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.album-top')).toHaveScreenshot('discogs-credit.png');
+  });
+
   test('Discogs: without a token the picker does not mention it', async ({ page }) => {
     await mockApi(page);
     await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), discogs_covers: false } }));
@@ -2874,6 +2887,96 @@ test.describe('Player', () => {
     expect((await page.locator('#np-title').boundingBox()).width).toBeGreaterThan(100);
     await page.locator('#np-art').click();
     await expect(page).toHaveURL(/#now$/);
+  });
+
+  test('an episode: its waveform grows while the server fetches it, and is dropped when that breaks off', async ({ page }) => {
+    let has = { waveform: false, waveform_part: 0 }, until = 0, asked = 0;
+    await mockApi(page, { live: 'podcasts' });
+    await page.addInitScript(() => {
+      const real = window.fetch;
+      window.__has = { waveform: false, waveform_part: 0 };
+      window.fetch = async (...a) => {
+        const r = await real(...a);
+        if (!/\/api\/player(\/play)?(\?|$)/.test(String(a[0]?.url || a[0])) || !r.ok) return r;  // also what Play answers
+        const s = await r.json();
+        if (s.track) Object.assign(s.track, window.__has);
+        return new Response(JSON.stringify(s), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+    });
+    await page.route(/\/waveform(\?part=1)?$/, r => {
+      asked++;
+      if (has.waveform) return r.fulfill({ json: { duration: 9060, points: Array(1000).fill(255) } });
+      return until && r.request().url().endsWith('?part=1') ? r.fulfill({ json: { until, points: Array(Math.round(until / 9.06)).fill(200) } }) : r.fulfill({ status: 404, json: {} });
+    });
+    const say = async (more, to = 0) => { has = { ...has, ...more }; until = to; await page.evaluate(h => { window.__has = h; }, has); };
+    // the heights of the bars in ten places from left to right, in parts of the canvas
+    const heights = () => page.evaluate(() => {
+      const c = document.getElementById('np-wave'), x = c.getContext('2d');
+      return Array.from({ length: 10 }, (_, i) => {
+        const d = x.getImageData(Math.floor((i + 0.3) * c.width / 10), 0, 4, Math.floor(c.height * 0.6)).data;
+        let rows = 0;
+        for (let y = 0; y < c.height * 0.6 - 1; y++) if ([0, 1, 2, 3].some(k => d[(Math.floor(y) * 4 + k) * 4 + 3] > 100)) rows++;
+        return rows / c.height;
+      });
+    });
+    const tall = async () => (await heights()).map(h => h > 0.3);
+    await page.goto('/#podcast/1');
+    await page.locator('#podcast-body .pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
+    asked = 0;  // the track before it was asked for
+    await page.waitForTimeout(1500);
+    expect(asked, 'nothing is asked for before it is said').toBe(0);
+    // how high the first bars stand, frame by frame
+    const watch = () => page.evaluate(() => {
+      const c = document.getElementById('np-wave');
+      window.__steps = new Set();
+      const look = () => {
+        const d = c.getContext('2d').getImageData(Math.floor(c.width * 0.13), 0, 3, Math.floor(c.height * 0.6)).data;
+        window.__steps.add(d.filter((v, i) => i % 4 === 3 && v > 100).length);
+        window.__looks = requestAnimationFrame(look);
+      };
+      cancelAnimationFrame(window.__looks);
+      look();
+    });
+    const steps = () => page.evaluate(() => window.__steps.size);
+    await watch();
+    await say({ waveform_part: 16 }, 9060 * 0.4);
+    await expect(page.locator('#np-seek')).toHaveClass(/wave/);
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
+    expect((await tall()).slice(5), 'what is to come is flat').toEqual(Array(5).fill(false));
+    expect(await steps(), 'they rise').toBeGreaterThan(4);
+    const box = await page.locator('#np-seek').boundingBox();
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height / 2);
+    const before = asked;
+    await page.waitForTimeout(3000);
+    expect(asked, 'nothing is asked for on a timer').toBe(before);
+    await say({ waveform_part: 32 }, 9060 * 0.8);
+    await page.waitForTimeout(1500);
+    expect((await tall()).slice(5), 'nothing moves under a finger').toEqual(Array(5).fill(false));
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(6);
+    expect((await tall())[9]).toBe(false);
+    await say({ waveform: true, waveform_part: 0 });
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
+    await say({ waveform: false, waveform_part: 12 }, 9060 * 0.3);  // played again, and it is another file now
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeLessThan(5);
+    await say({ waveform: true, waveform_part: 0 });
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
+    await page.waitForTimeout(1200);
+    const then = asked;
+    await page.waitForTimeout(2500);
+    expect(asked, 'it is asked for once when it is whole').toBe(then);
+    await say({ waveform: false, waveform_part: 0 });  // another file plays by now
+    await expect(page.locator('#np-seek')).not.toHaveClass(/wave/);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await watch();
+    await say({ waveform_part: 16 }, 9060 * 0.4);
+    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
+    expect(await steps(), 'or are there at once').toBeLessThan(4);
   });
 
   test('no waveform: plain seek line', async ({ page }) => {
@@ -7281,6 +7384,114 @@ test.describe('Sets: albums grouped into one', () => {
   });
 });
 
+test.describe('Track titles online: an edition is picked, the files left alone', () => {
+  const form = page => page.locator('#details-modal');
+  const box = page => page.locator('#titles-modal');
+  const ONLINE = ['Harbour Lights Out', 'The Long Way Round', 'Small Hours', 'Northern Window', 'Last Tram Home'];
+
+  /** Edit album of an album whose files all say "Track Title", and the search there. `answers`: what the server says to each search. */
+  async function open(page, answers) {
+    await mockApi(page, { live: true });
+    const sent = [];
+    await page.route('**/api/albums/1/titles/find', async route => {
+      sent.push(route.request().postDataJSON());
+      const a = answers[Math.min(sent.length, answers.length) - 1];
+      if (a === 'never') return;
+      await route.fulfill({ status: a.why ? 503 : 200, json: a });
+    });
+    await page.goto('/#album/1');
+    await page.waitForLoadState('networkidle');
+    const ours = await page.evaluate(() => _currentAlbum.tracks.map(t => ({ id: t.id, no: t.track_no, duration: t.duration })));
+    const line = (from, to, more, names, fits) => ({
+      id: more.id, editions: 1, from, to, country: '', format: 'CD', track_count: ours.length, fits, changes: ours.length, first: names.slice(0, 4), ...more,
+      titles: ours.map((t, i) => ({ track: t.id, disc: 1, no: t.no, old: 'Track Title', new: names[i] || '', duration: t.duration, length: i === 3 ? 192 : t.duration, fits: names[i] ? i !== 3 : null, same: false })),
+    });
+    const found = { editions: [
+      line(1998, 2021, { id: 'demo-1', editions: 8, format: '' }, ONLINE, 4),
+      line(1998, 1998, { id: 'demo-2', country: 'Japan' }, ['夜の港', '雨のあと', '小さな時間'], 4),
+      line(0, 0, { id: 'demo-3', track_count: 16 }, ONLINE, null),
+    ] };
+    answers.forEach((a, i) => { if (a === 'found') answers[i] = found; });
+    await page.locator('#detail-body button', { hasText: /^\s*Edit\s*$/ }).click();
+    await form(page).getByText('Find the track titles online').click();
+    return sent;
+  }
+
+  test('the editions, the titles of one, used and undone', async ({ page }) => {
+    await open(page, ['found']);
+    const lines = box(page).locator('.titles-edition');
+    await expect(lines).toHaveCount(3);
+    await expect(lines.nth(0)).toContainText('1998 to 2021');
+    await expect(lines.nth(0)).toContainText('8 editions');
+    await expect(lines.nth(1)).toContainText('1998 · Japan');
+    await expect(lines.nth(2)).toContainText('Date unknown');
+    await expect(lines.nth(2).locator('.titles-fit')).toHaveCount(0);  // no lengths online: nothing is said
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('titles-editions.png');
+    await lines.nth(0).click();
+    await expect(box(page).getByRole('heading')).toHaveText('New titles');
+    const ticks = box(page).getByRole('checkbox');
+    await expect(ticks.nth(0)).toBeChecked();
+    await expect(ticks.nth(3)).not.toBeChecked();  // its length does not fit
+    await expect(page).toHaveScreenshot('titles-new.png');
+
+    const body = page.waitForRequest(r => r.url().endsWith('/api/albums/1/titles'));
+    await ticks.nth(1).uncheck();
+    await ticks.nth(3).check();
+    await box(page).getByText('Use these titles').click();
+    const sent = (await body).postDataJSON();
+    expect(Object.keys(sent).sort()).toEqual(['edition', 'tracks']);  // never a title
+    expect(sent.edition).toBe('demo-1');
+    await expect(box(page)).toBeHidden();
+    await expect(form(page)).toContainText('from online');
+    await expect(page.locator('#detail-body')).toContainText('(Album Version)');  // as the pretend server has that edition
+    await page.locator('#toast-container').getByText('Undo').click();
+    await expect(page.locator('#detail-body')).not.toContainText('(Album Version)');
+    const asked = page.waitForRequest(r => r.url().includes('/api/tracks?'));  // the list of tracks that was read before is read anew
+    await page.evaluate(() => { AppModal.hide('details-modal'); location.hash = '#library/tracks'; });
+    await asked;
+    await expect(form(page)).not.toContainText('from online');
+  });
+
+  test('back to the files’ titles, and what was typed in the form stays', async ({ page }) => {
+    await open(page, ['found']);
+    await box(page).locator('.titles-edition').first().click();
+    await box(page).getByText('Use these titles').click();
+    await expect(box(page)).toBeHidden();
+    await form(page).locator('#edit-title').fill('Typed');
+    await form(page).getByText('Back to the files’ titles').click();
+    await expect(form(page).getByText('Back to the files’ titles')).toHaveCount(0);
+    await expect(form(page).locator('#edit-title')).toHaveValue('Typed');
+  });
+
+  test('looking, busy, nothing found, other words', async ({ page }) => {
+    const sent = await open(page, [{ why: 'busy', error: 'MusicBrainz is busy' }, { editions: [] }, 'found']);
+    await expect(box(page)).toContainText('MusicBrainz is busy');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('titles-busy.png');
+    await box(page).getByText('Try again').click();
+    await expect(box(page).getByRole('heading')).toHaveText('Nothing found');
+    await expect(box(page).getByLabel('Title')).toHaveValue('Paper Lanterns');
+    await expect(page).toHaveScreenshot('titles-nothing.png');
+    await box(page).getByLabel('Title').fill('Lanterns');
+    await box(page).getByLabel('Title').press('Enter');
+    await expect(box(page).locator('.titles-edition')).toHaveCount(3);
+    expect(sent[2].title).toBe('Lanterns');
+    await box(page).getByText('Search other words').click();
+    await expect(box(page).getByLabel('Title')).toHaveValue('Lanterns');
+    await box(page).getByRole('button', { name: 'Back' }).click();
+    await expect(box(page).locator('.titles-edition')).toHaveCount(3);
+  });
+
+  test('a search that takes its time can be closed', async ({ page }) => {
+    await open(page, ['never']);
+    await expect(box(page)).toContainText('Looking online');
+    await box(page).getByRole('button', { name: 'Close' }).click();
+    await expect(box(page)).toBeHidden();
+    await expect(form(page)).toBeVisible();
+  });
+});
+
 test.describe('Edit album: its details corrected, the files left alone', () => {
   test('an iPhone does not enlarge the page at a tap in a field; elsewhere nothing changes', async ({ page }) => {
     await openAlbum(page);
@@ -8321,6 +8532,41 @@ test.describe('podcasts', () => {
     await expect(page.locator('.pod-marks')).toHaveCount(1);
     await page.evaluate(() => { closeQueue(); openQueue(); });
     await expect(page.locator('.drawer-tab.active')).toBeVisible();  // the timeline again
+  });
+
+  test('bookmarks made, colored and removed on another device show here by themselves', async ({ page }) => {
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await page.goto('/#now');
+    await expect(page.locator('#npf-bookmark')).toBeVisible();
+    const flags = page.locator('.npf-dot'), asked = [];
+    page.on('request', r => { if (/\/api\/podcasts\/episodes\/\d+$/.test(r.url())) asked.push(r.url()); });
+    const there = body => page.evaluate(b => fetch('/api/podcasts/bookmark', { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ id: '1'.repeat(32), episode: playerState.track.id, ...b }) }).then(r => r.ok), body);
+    expect(await there({ position: 1360 })).toBe(true);
+    await expect(flags).toHaveCount(1);
+    await there({ color: 'yellow' });
+    await expect(flags).toHaveAttribute('data-color', 'yellow');
+    await there({ gone: true });
+    await expect(flags).toHaveCount(0);
+    expect(asked.length, 'each change is read once').toBe(3);
+    await page.waitForTimeout(2500);
+    expect(asked.length, 'and nothing without one').toBe(3);
+
+    // the list is open, and the keyboard is in it: it stays on its bookmark when one comes before it
+    await there({ id: '2'.repeat(32), position: 3000 });
+    await expect(flags).toHaveCount(1);
+    await page.evaluate(() => Bookmarks.toggle());
+    const row = page.locator(`.mark-row[data-mark="${'2'.repeat(32)}"] .mark-time`);
+    await row.focus();
+    await there({ id: '3'.repeat(32), position: 100 });
+    await expect(page.locator('.mark-row')).toHaveCount(2);
+    await expect(row).toBeFocused();
+
+    // a read that fails is made up for
+    let fails = 1;
+    await page.route(/\/api\/podcasts\/episodes\/\d+$/, r => (fails-- > 0 ? r.fulfill({ status: 500, json: { error: 'x' } }) : r.fallback()));
+    await there({ id: '4'.repeat(32), position: 6000 });
+    await expect(page.locator('.mark-row')).toHaveCount(3, { timeout: 12000 });
   });
 
   test('bookmarks on the timeline: a drag snaps to one and says what it is, two very close open a zoomed piece', async ({ page }) => {
@@ -9820,4 +10066,41 @@ test('place: an album gone back to after another one that did not come is never 
   await page.evaluate(() => showAlbum(4));
   await expect(page).toHaveURL(/#library$/);  // back at the one before, which does not come either
   await expect(page.locator('#library-grid > *').first()).toBeVisible();
+});
+
+test.describe('Short messages have room', () => {
+  test('without a button, with one, and too long for a line', async ({ page }) => {
+    await openLibrary(page);
+    const told = page.locator('#toast-container .app-toast:not(.closing)');
+    await page.evaluate(() => { toast('Cover updated', 'success'); });
+    await expect(told).toHaveScreenshot('toast-plain.png');
+    await page.evaluate(() => { Toasts.show({ text: 'Track titles changed', kind: 'done', key: 'a', action: ['Undo', () => {}] }); });
+    await expect(told).toContainText('Undo');
+    await expect.poll(async () => {  // once it has opened, its button can be pressed over the whole height, as far as the edge
+      const all = await told.boundingBox(), undo = await told.locator('.toast-do').boundingBox();
+      return [all.height, undo.height, all.x + all.width - undo.x - undo.width].map(Math.round);
+    }).toEqual([60, 60, 0]);
+    await expect(told).toHaveScreenshot('toast-undo.png');
+    await page.evaluate(() => { Toasts.show({ text: 'The album “A Rather Long Title for a Record” is no longer in the playlist “Songs for a Long Train”', kind: 'done', key: 'b', action: ['Undo', () => {}] }); });
+    await expect(told).toContainText('Long Train');
+    await expect(told).toHaveScreenshot('toast-long.png');
+  });
+
+  test('a narrow screen, large text and a long button: the words keep their room', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const theme of ['black-hifi', 'pixel']) {
+      await openLibrary(page);
+      await page.evaluate(t => {
+        document.documentElement.dataset.theme = t;
+        document.documentElement.style.setProperty('--wx-text-scale', '1.15');
+        Toasts.show({ text: 'Wax Player has a new version', kind: 'notify', key: `n-${t}`, action: ['How to update', () => {}] });
+      }, theme);
+      const told = page.locator('#toast-container .app-toast:not(.closing)');
+      await expect.poll(async () => (await told.boundingBox())?.width).toBeGreaterThan(250);
+      await expect(told.locator('.toast-was')).toHaveCount(0);
+      const [all, words, button] = await Promise.all(['.toast-in', '.toast-words', '.toast-do'].map(c => told.locator(c).boundingBox()));
+      expect(words.width, theme).toBeGreaterThan(90);
+      expect(button.x + button.width, theme).toBeLessThanOrEqual(all.x + all.width + 1);
+    }
+  });
 });

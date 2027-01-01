@@ -191,7 +191,7 @@ def get(playlist: str) -> dict:
         c = database.conn()
         row = _mine(c, playlist)
         items = c.execute(
-            f"SELECT p.item, t.id, COALESCE(t.title, p.title) AS title, CASE WHEN t.id IS NULL THEN p.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608
+            f"SELECT p.item, t.id, COALESCE({database.TITLE}, p.title) AS title, CASE WHEN t.id IS NULL THEN p.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608
             " COALESCE(a.title, p.album) AS album, t.album_id, COALESCE(a.art_hash, '') AS art_hash, COALESCE(t.duration, p.duration) AS duration,"
             " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked"
             " FROM u.playlist_tracks p LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
@@ -274,7 +274,8 @@ def _chance(v, what: str) -> str:
 
 def _tracks(c, body: dict) -> tuple[list, int]:
     """The tracks that a request names, in its order, and how many of them are not in the library any more."""
-    shown = f"SELECT t.id, t.path, t.title, {database.ARTIST} AS artist, a.title AS album, t.duration FROM tracks t JOIN albums a ON a.id = t.album_id"  # nosec B608
+    names = f"{database.TITLE} AS title, {database.ARTIST} AS artist, a.title AS album"
+    shown = f"SELECT t.id, t.path, {names}, t.duration FROM tracks t JOIN albums a ON a.id = t.album_id"  # nosec B608
     if body.get("album_id") is not None:
         rows = c.execute(f"{shown} WHERE t.album_id = ? ORDER BY t.album_disc, {database.TRACK_NO}, t.path", (_whole(body["album_id"], "album_id"),)).fetchall()
         if not rows:
@@ -331,7 +332,8 @@ def follow() -> None:
                 c.execute("UPDATE u.playlist_tracks SET track_path = ? WHERE track_path = ?", (*new, old))
         c.execute(
             "UPDATE u.playlist_tracks AS p SET title = s.title, artist = s.artist, album = s.album, duration = s.duration"  # nosec B608 - a constant
-            f" FROM (SELECT t.path, t.title, {database.ARTIST} AS artist, a.title AS album, t.duration FROM tracks t JOIN albums a ON a.id = t.album_id) s"
+            f" FROM (SELECT t.path, {database.TITLE} AS title, {database.ARTIST} AS artist, a.title AS album, t.duration"
+            " FROM tracks t JOIN albums a ON a.id = t.album_id) s"
             " WHERE s.path = p.track_path AND (p.title, p.artist, p.album, p.duration) IS NOT (s.title, s.artist, s.album, s.duration)"
         )
         c.commit()
