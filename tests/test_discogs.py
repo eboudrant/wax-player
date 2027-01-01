@@ -332,8 +332,16 @@ class DiscogsTest(unittest.TestCase):
         discogs._from.clear()  # the server started anew between the picker and the choice, or it was chosen by an older one
         self.assertEqual(page(f"{IMG}/c.jpeg"), "https://www.discogs.com")
         b = self.album(title="Known", info={"status": "found", "links": [{"type": "Discogs", "url": "https://www.discogs.com/master/7"}]})
-        covers._store(userdata.album_key(b["id"]), "abc", "discogs", f"{IMG}/old.jpeg")
+        covers._store(userdata.album_key(b["id"]), "abd", "discogs", f"{IMG}/old.jpeg")
+        database.conn().execute("UPDATE albums SET art_hash = 'abd' WHERE id = ?", (b["id"],))
         self.assertEqual(database.get_album(b["id"])["cover_page"], "https://www.discogs.com/master/7")
+
+    def test_a_set_that_shows_a_cover_picked_for_its_disc(self):
+        disc, other = self.album(title="Disc", info={"status": "not_found"}), self.album(title="Together", info={"status": "not_found"})
+        covers._store(userdata.album_key(disc["id"]), "abe", "discogs", "discogs:release/12")
+        self.assertEqual(database.get_album(other["id"])["cover_page"], "")
+        database.conn().execute("UPDATE albums SET art_hash = 'abe' WHERE id = ?", (other["id"],))
+        self.assertEqual(database.get_album(other["id"])["cover_page"], "https://www.discogs.com/release/12")
 
     def test_discogs_image_host_allowed(self):
         self.assertTrue(covers.allowed_image_url(f"{IMG}/a.jpeg"))

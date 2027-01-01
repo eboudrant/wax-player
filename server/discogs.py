@@ -438,10 +438,18 @@ def cover_page(ref: str) -> str:
     return m.group(1) if m else _from.get(ref, "")
 
 
-def credit(album_key: str, ref: str, info: dict | None = None) -> str:
-    """The page that is named beside an album's cover from Discogs: the cover's own, else the album's, else Discogs."""
+def credit(album_key: str, art_hash: str) -> str:
+    """The page to name beside the cover that an album shows, "" when it is not from Discogs: the cover's own, else the album's, else Discogs.
+    Known by its picture: a set shows the cover that was picked for one of its discs."""
+    rows = database.query(
+        "SELECT album_key, url FROM u.album_covers WHERE digest = ? AND digest != '' AND source = 'discogs' ORDER BY album_key != ? LIMIT 1",
+        (art_hash, album_key),
+    )
+    if not rows:
+        return ""
+    ref = rows[0]["url"]
     where = cover_page(ref) if ref.startswith("discogs:") else ""
-    return f"{SITE}/{where}" if where else page_url(album_key, info) or SITE
+    return f"{SITE}/{where}" if where else page_url(rows[0]["album_key"]) or SITE
 
 
 def covers(album: dict, query: str, limit: int) -> list[dict]:

@@ -459,9 +459,8 @@ def get_album(album_id: int) -> dict | None:
     album["labels"] = labels.named(album_id)
     album["discogs_url"] = discogs.page_url(key, album["info"] or {})
     album["discogs_covers"] = discogs.enabled()  # the cover picker asks Discogs too
-    cover = chosen(key) or {}
-    album["cover_source"] = cover.get("source", "")  # set when the owner picked the cover
-    album["cover_page"] = discogs.credit(key, cover["url"], album["info"] or {}) if album["cover_source"] == "discogs" else ""
+    album["cover_source"] = (chosen(key) or {}).get("source", "")  # set when the owner picked the cover
+    album["cover_page"] = discogs.credit(key, album["art_hash"])
     album["path"] = display_path(album["folder"])
     album["tracks"] = query(
         "SELECT id, title, COALESCE(edit_artist, artist) AS artist, COALESCE(set_no, track_no) AS track_no, album_disc AS disc_no,"

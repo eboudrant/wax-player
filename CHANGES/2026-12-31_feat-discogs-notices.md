@@ -8,6 +8,7 @@ Say where Discogs' data come from, beside them. Prompts summary: "only the notic
 - The link leads to the release or master that the cover is from. The server remembers it from the picker's search and keeps it with the cover, in the place of the
   picture's address, which nothing read. A cover picked before leads to the album's page at Discogs, else to Discogs.
 - The sentence about the API and the trademark in Settings > Services and in the guide.
+- A cover from Discogs is known by its picture: a set that shows the cover picked for one of its discs has the line too.
 
 ## Changes
 - `cover_page` in an album's answer: "" for a cover that is not from Discogs.
