@@ -123,15 +123,15 @@ class Run:
     def result(self) -> dict:
         start = self.start_time()
         out = summary(delays(self.taps, start) if start is not None else [])
-        heard = self.clock.position(time.time())
+        w = self.clock.window
         return {
             "token": self.token,
             "state": self.state,
             "error": self.error,
-            "position": round(heard, 3) if heard is not None else None,
+            "position": round(w.position(time.time()), 3) if w else None,
             "clicks": CLICK_TIMES,
             "length": LENGTH,
-            "precision_ms": round(self.clock.spread() * 1000) if self.clock.spread() is not None else None,
+            "precision_ms": round(w.spread() * 1000) if w else None,
             **out,
         }
 
@@ -210,9 +210,10 @@ def _follow(run: Run):
                 run.clock.observe("clicks", pos, at, spread)
                 if pos >= LENGTH - 0.5:
                     break  # the end of the clicks
-            elif run.clock.spread() is not None and time.time() - run.started > 3:
+            elif run.clock.window and time.time() - run.started > 3:
                 break  # stopped on the device (its remote, the app)
-            tick = run.clock.next_tick(time.time() + 0.6) if run.clock.spread() and run.clock.spread() > 0.02 else None
+            w = run.clock.window
+            tick = w.next_tick(time.time() + 0.6) if w and w.spread() > 0.02 else None
             wait = min(1.6, max(0.3, tick - time.time())) if tick else 1.0
             run.done.wait(wait)
     except UpnpError as e:

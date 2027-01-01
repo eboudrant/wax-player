@@ -244,6 +244,29 @@ def jumped(at: float, by: float, duration: float) -> float:
     return max(at, min(at + by, duration - 1)) if duration > 0 else at + by
 
 
+@dataclass(frozen=True)
+class Window:
+    """What the readings of a track say: between `lo` and `hi` (epoch seconds) it started. Never changed, only another one put in its place: one
+    thread reads the device while others tell it things, and nobody may see half of two."""
+
+    key: object
+    lo: float
+    hi: float
+    seen: float  # when the last reading was taken
+
+    def position(self, now: float) -> float:
+        return now - (self.lo + self.hi) / 2
+
+    def spread(self) -> float:
+        return self.hi - self.lo
+
+    def next_tick(self, after: float) -> float:
+        """The first moment from `after` when the device's count ticks over, if the track started in the middle of
+        the window: a reading then splits the window in two."""
+        mid = (self.lo + self.hi) / 2
+        return mid + math.ceil(after - mid)
+
+
 class PositionClock:
     """Where the track really is, to a few hundredths of a second, from positions given in whole seconds.
 
@@ -260,35 +283,32 @@ class PositionClock:
         self.reset()
 
     def reset(self):
-        self.key = None
-        self.lo = self.hi = None  # bounds on the start time of the track (epoch seconds)
-        self.seen = 0.0
+        self.window: Window | None = None  # who needs two things of it takes it once
 
     def observe(self, key, pos: float, at: float, spread: float = 0.0) -> None:
         """A reading: position `pos` (whole seconds or not) for track `key`, taken at `at` (+/- spread)."""
         whole = float(pos).is_integer()
         lo, hi = at - pos - (1.0 if whole else 0.0) - spread, at - pos + spread
-        if self.lo is not None and key == self.key:
-            grow = self.DRIFT * max(0.0, at - self.seen)
-            cur_lo, cur_hi = self.lo - grow, self.hi + grow
+        was = self.window
+        if was and key == was.key:
+            grow = self.DRIFT * max(0.0, at - was.seen)
+            cur_lo, cur_hi = was.lo - grow, was.hi + grow
             if lo <= cur_hi and hi >= cur_lo:  # consistent: narrow the window
-                self.lo, self.hi, self.seen = max(cur_lo, lo), min(cur_hi, hi), at
+                self.window = Window(key, max(cur_lo, lo), min(cur_hi, hi), at)
                 return
-        self.key, self.lo, self.hi, self.seen = key, lo, hi, at
+        self.window = Window(key, lo, hi, at)
 
     def position(self, now: float) -> float | None:
-        return None if self.lo is None else now - (self.lo + self.hi) / 2
+        w = self.window
+        return w.position(now) if w else None
 
     def spread(self) -> float | None:
-        return None if self.lo is None else self.hi - self.lo
+        w = self.window
+        return w.spread() if w else None
 
     def next_tick(self, after: float) -> float | None:
-        """The first moment from `after` when the device's count ticks over, if the track started in the middle of
-        the window: a reading then splits the window in two."""
-        if self.lo is None:
-            return None
-        mid = (self.lo + self.hi) / 2
-        return mid + math.ceil(after - mid)
+        w = self.window
+        return w.next_tick(after) if w else None
 
 
 class Player:
@@ -839,12 +859,13 @@ class Player:
         if not m:
             return None
         track, entry = int(m.group(1)), int(m.group(2))
-        pos = next((i for i, e in enumerate(self.queue) if e.entry == entry), None)
-        if pos is not None and self.queue[pos].track == track:
+        queue, index = list(self.queue), self.index  # asked without the lock too: the queue may be another one a moment later
+        pos = next((i for i, e in enumerate(queue) if e.entry == entry), None)
+        if pos is not None and queue[pos].track == track:
             return pos
         # an entry id we do not know (queue restored from an older file): the current track if it is that track
-        if 0 <= self.index < len(self.queue) and self.queue[self.index].track == track:
-            return self.index
+        if 0 <= index < len(queue) and queue[index].track == track:
+            return index
         return None
 
     # ── commands ──────────────────────────────────────────
@@ -2673,7 +2694,10 @@ class Player:
     def _group_moved(self, transport: str, uri: str) -> bool:
         """Our music played on a Sonos group and this speaker no longer plays it: Sonos may have handed the group to another
         one of its speakers (this one left it), where the music goes on. Then the queue goes there too."""
-        speakers, seen = self._group
+        group = self._group  # another look may have found out meanwhile
+        if not group:
+            return False
+        speakers, seen = group
         if self._is_our_host(uri) and transport in ("PLAYING", "TRANSITIONING"):
             return False
         if time.time() - seen > HANDOVER_SECONDS:
@@ -2721,12 +2745,11 @@ class Player:
             return
         loudness.want(nxt)  # measured before it starts, if it was not
         now = time.time()
-        pos = self.clock.position(now)
-        spread = self.clock.spread()
-        if pos is None or spread is None or spread > 0.2 or not self.duration:
+        w = self.clock.window
+        if not w or w.spread() > 0.2 or not self.duration:
             return  # not precise yet: the next poll schedules it (or the poll that sees the new album levels it)
         delay = renderers.meter_settings(self.device.udn)["delay_ms"] / 1000
-        self.lev.schedule(self.queue[nxt_pos].entry, nxt, now + (self.duration - pos) + delay)
+        self.lev.schedule(self.queue[nxt_pos].entry, nxt, now + (self.duration - w.position(now)) + delay)
 
     def _heard_since(self, now: float) -> float:
         """Seconds of music since the last look, if it plays. A page or a client that plays may have gone silent: the server
@@ -2945,7 +2968,11 @@ class Player:
 
     def _loop(self):
         while not self._ended_for_good:
-            self._wake.wait(timeout=self._next_poll())
+            try:
+                wait = self._next_poll()
+            except Exception:  # noqa: BLE001 - nor for this
+                wait = POLL_SECONDS
+            self._wake.wait(timeout=wait)
             self._wake.clear()
             if self._ended_for_good:
                 return
@@ -3021,22 +3048,21 @@ class Player:
     def _next_poll(self) -> float:
         """Seconds to the next poll: about POLL_SECONDS, timed to narrow the position while it is not yet precise."""
         now = time.time()
-        spread = self.clock.spread()
-        if spread is not None and spread > 0.02:
-            tick = self.clock.next_tick(now + POLL_SECONDS * 0.6)
-            if tick is not None:
-                return min(1.6, max(0.3, tick - now - self._lead))
+        w = self.clock.window
+        if w and w.spread() > 0.02:
+            return min(1.6, max(0.3, w.next_tick(now + POLL_SECONDS * 0.6) - now - self._lead))
         return POLL_SECONDS * random.uniform(0.9, 1.1)  # nosec B311 - timing, not security
 
     def _clock_json(self, playing: bool) -> dict | None:
         now = time.time()
         elsewhere = self.other if self.external else None
-        pos = self.clock.position(now) if playing and (elsewhere or not self.external) else None
-        if pos is None:
+        w = self.clock.window if playing and (elsewhere or not self.external) else None
+        if not w:
             return None
+        pos = w.position(now)
         if duration := elsewhere.track["duration"] if elsewhere else self.duration:
             pos = min(pos, duration)
-        return {"position": round(max(0.0, pos), 3), "at": now, "spread": round(self.clock.spread(), 3)}
+        return {"position": round(max(0.0, pos), 3), "at": now, "spread": round(w.spread(), 3)}
 
     def glance(self) -> dict:
         """The state for a page that only looks. A command on its way to a slow or silent device holds the lock for some seconds: the

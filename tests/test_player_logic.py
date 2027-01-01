@@ -984,8 +984,8 @@ class PlayerLogicTest(unittest.TestCase):
 
     def test_a_jump_counts_from_where_the_device_is_now(self):
         self.poll("PLAYING", 20)
-        self.pl.clock.lo -= 5
-        self.pl.clock.hi -= 5  # it has played on since the last reading
+        w = self.pl.clock.window
+        self.pl.clock.window = player.Window(w.key, w.lo - 5, w.hi - 5, w.seen)  # it has played on since the last reading
         self.assertIn(self.jumps(30)[0], ("0:00:55", "0:00:56"))
 
     def test_a_jump_past_an_end(self):
@@ -1389,6 +1389,63 @@ class PlayerLogicTest(unittest.TestCase):
         with mock.patch.object(pl, "_step", step), mock.patch.object(pl, "_next_poll", lambda: 0), self.assertRaises(SystemExit):
             pl._loop()
         self.assertEqual(len(steps), 2)
+
+    def test_a_clock_that_is_set_back_while_it_is_read(self):
+        """A seek or a pause sets it back, while the device's thread, which holds no lock then, works out when to look again."""
+        clock, real = self.pl.clock, player.Window.spread
+
+        def spread(window):
+            clock.reset()
+            return real(window)
+
+        def heard():
+            clock.observe((0, "x"), 10, time.time(), 0.01)
+
+        with mock.patch.object(player.Window, "spread", spread):
+            heard()
+            self.assertTrue(0.3 <= self.pl._next_poll() <= 1.6)
+            heard()
+            self.assertAlmostEqual(self.pl._clock_json(True)["position"], 10.5, delta=0.3)
+        self.assertIsNone(clock.window)
+
+    def test_the_poll_thread_survives_an_error_about_when_to_look_again(self):
+        pl = player.Player(poll=False)
+        with (
+            mock.patch.object(pl, "_next_poll", side_effect=[TypeError("odd"), 0]),
+            mock.patch.object(player, "POLL_SECONDS", 0.01),
+            mock.patch.object(pl, "_step", side_effect=[None, SystemExit]) as step,
+            self.assertRaises(SystemExit),
+        ):
+            pl._loop()
+        self.assertEqual(step.call_count, 2)
+
+    def test_what_is_turned_off_or_taken_while_it_is_looked_at(self):
+        pl = self.pl
+
+        class Once:
+            """An attribute that is there for the first look only, as when another thread takes it away right after."""
+
+            def __init__(self, first, then=None):
+                self.all = [first]
+                self.then = then
+
+            def __get__(self, *_):
+                return self.all.pop() if self.all else self.then
+
+            def __set__(self, *_):
+                pass
+
+        for name in ("due", "given_up"):
+            with self.subTest(name):
+                sleep = type("Timer", (type(pl.sleep),), {"at": Once(1.0)})(pl)
+                self.assertTrue(getattr(sleep, name)())
+        with mock.patch.object(type(pl), "_group", Once((frozenset(), time.time())), create=True):
+            self.assertFalse(pl._group_moved("STOPPED", "http://x/"))
+        pl.play_tracks([1, 2, 1], 2)
+        uri = f"http://127.0.0.1/media/{pl.queue[2].track}.flac?e={pl.queue[2].entry}"
+        whole, shorter = pl.queue, pl.queue[:1]
+        with mock.patch.object(type(pl), "queue", Once(whole, shorter), create=True):
+            self.assertEqual(pl._queue_pos(uri), 2)
 
     def test_another_wax_player_on_the_same_device_is_another_source(self):
         """Two servers of the house, the second one restored from the first one's backup: the same port, the same queue."""
