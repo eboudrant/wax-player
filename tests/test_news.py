@@ -10,7 +10,7 @@ from unittest import mock
 
 import test_events
 
-from server import admins, config, database, hello, news, player, profiles, renderers, scanner
+from server import admins, config, database, hello, news, player, profiles, renderers, scanner, userdata
 
 
 class News(unittest.TestCase):
@@ -47,6 +47,15 @@ class News(unittest.TestCase):
         self.assertEqual(self.turn(), last)
         self.clock += news.GAP
         self.assertNotEqual(self.turn(), last, "the last one is never left out")
+
+    def test_a_tag_is_told_at_once(self):
+        """Given on one device, seen on the others. A like is told by itself (`likes`), and is not one."""
+        c, first = mock.Mock(), self.turn()
+        self.clock += news.GAP
+        userdata.changed(c, "album", "main", "key", 1.0)
+        self.assertEqual(self.turn(), first)
+        userdata.changed(c, "tag", "", "key", 1.0, "night")
+        self.assertNotEqual(self.turn(), first)
 
     def test_covers_of_a_scan_are_told_at_its_end(self):
         was = self.turn()

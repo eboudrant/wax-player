@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 
-from server import admins, podcasts, profiles, renderers, scanner
+from server import admins, podcasts, profiles, renderers, scanner, userdata
 
 GAP = 5.0  # seconds between two words while much happens, as in a scan: each one has every client read the library again
 
@@ -56,7 +56,7 @@ def _choices_turn() -> int:
 
 def _now() -> dict:
     scan = scanner.progress()
-    return {"library_turn": _number(f"{scanner.grouping_count()} {_covers_now(scan is not None)}"), "scan": scan}
+    return {"library_turn": _number(f"{scanner.grouping_count()} {_covers_now(scan is not None)} {userdata.tags_count}"), "scan": scan}
 
 
 def _covers_now(scans: bool) -> int:
@@ -76,9 +76,9 @@ def regrouped() -> int:
 
 
 def now() -> dict:
-    """{"library_turn": another one each time the albums or their covers changed, or music began or ended to arrive, "scan": how far one is, or None}. A single
-    change is told at once, and so are the beginning and the end of a scan; of many, one every GAP seconds, and always the last. "choices_turn":
-    `_choices_turn`, at once."""
+    """{"library_turn": another one each time the albums, their covers or their tags changed, or music began or ended to arrive, "scan": how far one
+    is, or None}. A single change is told at once, and so are the beginning and the end of a scan; of many, one every GAP seconds, and always the last.
+    "choices_turn": `_choices_turn`, at once."""
     global _told, _told_at
     choices = {"choices_turn": _choices_turn()}
     with _lock:
