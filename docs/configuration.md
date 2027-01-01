@@ -18,7 +18,7 @@ that file, as the file is in that folder.
 | `SCAN_INTERVAL_MIN` | `60` | Full rescan every so many minutes (0: at the start and on demand only) |
 | `SCAN_CHECK_MIN` | `5` | Look for new music by the folders' dates (0: off, to let a NAS's disks sleep; also in Settings > Folders and scans) |
 | `SCAN_WORKERS` | `8` | Files read at the same time |
-| `METADATA_ONLINE` | `1` | Look up album information and missing covers online. `0` (as `--offline`): none of that, no check for new versions, no **Update** button and no podcasts. Backups to Google Drive and Wax Everywhere have their own switches |
+| `METADATA_ONLINE` | `1` | Look up album information and missing covers online. `0` (as `--offline`): none of that, no check for new versions, no **Update** button, no podcasts, and no cover from the internet for what a device plays from a radio or another app. Backups to Google Drive and Wax Everywhere have their own switches |
 | `METADATA_LANG` | `en` | Wikipedia's language for the album stories (English as the fallback) |
 | `WAVEFORM` | `1` | The waveform seek bar (cached in `data/waveform`, up to `WAVEFORM_CACHE_MB`, default 100). `0`: also none for episodes of podcasts, which are downloaded once more for it, and no meters for them. A new episode of a podcast that somebody here listened to in the last 40 days is downloaded for it before anybody plays it, while nothing plays: 1 GB a day at most, 10 GB in 30 days |
 | `METERS_CACHE_MB` | `100` | Room for the VU meters' levels in `data/meters` |

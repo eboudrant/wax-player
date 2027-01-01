@@ -16,6 +16,7 @@ from unittest import mock
 
 from server import config, database, player, renderers, streammagic
 from server.handler import Handler
+from server.upnp import ssdp
 from server.upnp.device import AVT, RC, Device, Service, UpnpError
 
 
@@ -1749,7 +1750,10 @@ class OtherSourceTest(unittest.TestCase):
         self.assertEqual(s["position"], 42)
         self.assertIsNone(s["track"])
         self.assertTrue(s["has_next"] and s["has_previous"])
-        with urllib.request.urlopen(f"{self.base}/api/player/art?v={s['now']['art']}") as r:  # the cover, via the server
+        with (
+            mock.patch.object(ssdp, "is_at_home", return_value=True),  # where the pretend one is
+            urllib.request.urlopen(f"{self.base}/api/player/art?v={s['now']['art']}") as r,  # the cover, via the server
+        ):
             self.assertEqual((r.headers["Content-Type"], r.read()), ("image/jpeg", b"\xff\xd8\xfffake-jpeg"))
 
     def test_controls_go_to_the_device(self):

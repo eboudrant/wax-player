@@ -158,10 +158,11 @@ function toggleFullscreen() { FullScreen.toggle(); }
 /** A button of ours for the file field beside it, which looks different in each browser and stays hidden. */
 function pressFileField(button) { button.parentElement.querySelector('input[type="file"]').click(); }
 
-// A picture that does not come, by its data-broken. It happens by itself, so it is no act of the page (acts.js) but one of these three.
+// A picture that does not come, by its data-broken. It happens by itself, so it is no act of the page (acts.js) but one of these.
 const BROKEN = {
   hide: img => { img.style.display = 'none'; },
   record: img => { img.parentElement.innerHTML = '<i class="bi bi-vinyl text-3xl text-outline-v"></i>'; },
+  playing: img => { img.outerHTML = `<i class="bi bi-vinyl ${img.closest('#np-art') ? 'text-xl ' : ''}text-outline-v"></i>`; },
   choice: img => img.closest('.cover-choice').remove(),
 };
 document.addEventListener('error', e => { const what = e.target.dataset?.broken; if (what && Object.hasOwn(BROKEN, what)) BROKEN[what](e.target); }, true);

@@ -516,7 +516,7 @@ const NowPlaying = (() => {
     const cover = $('npf-cover');
     if (cover.dataset.src !== src) {
       cover.dataset.src = src;
-      cover.innerHTML = src ? `<img src="${esc(src)}" alt="" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-outline-v"></i>';
+      cover.innerHTML = src ? `<img src="${esc(src)}" alt="" data-broken="playing" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-outline-v"></i>';
       $('npf-bg').style.backgroundImage = src ? `url("${src.replace(/"/g, '%22')}")` : '';
     }
     const idle = !t && !now;
