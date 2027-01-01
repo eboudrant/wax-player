@@ -1,5 +1,6 @@
 """Backups of the owner's data: what a zip holds, keeping the last ones, every day, restoring (safely), the API."""
 
+import contextlib
 import http.server
 import json
 import os
@@ -27,6 +28,9 @@ def stamp_of(at: float):
 
 class BackupTest(unittest.TestCase):
     def setUp(self):
+        from_ = mock.patch.object(backup, "data_from", "")
+        from_.start()
+        self.addCleanup(from_.stop)
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.data = root / "data"
@@ -377,7 +381,7 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(into.exists())
 
     def test_a_backup_of_a_newer_version_is_refused(self):
-        with mock.patch.object(config, "VERSION", "26.12.0"):
+        with mock.patch.object(config, "VERSION", "26.12.0"), mock.patch.object(backup, "READS_FROM", "26.12.0"):
             saved = backup.make_zip(config.BACKUP_DIR)
         with mock.patch.object(config, "VERSION", "26.11.0"), self.assertRaisesRegex(backup.BackupError, r"app-2026\.12.*update first"):
             backup.restore(saved, exit_after=None)
@@ -385,6 +389,147 @@ class BackupTest(unittest.TestCase):
         for version in ("26.12.0", "26.12.1", "dev"):
             with mock.patch.object(config, "VERSION", version):
                 self.assertTrue(backup.restore(saved, exit_after=None)["restored"], version)
+
+    def with_manifest(self, saved, **more):
+        """The same backup, its manifest saying something else."""
+        other = saved.with_name("wax-player-backup-20300101-030000.zip")
+        with zipfile.ZipFile(saved) as a, zipfile.ZipFile(other, "w") as b:
+            for n in a.namelist():
+                data = a.read(n)
+                if n == "manifest.json":
+                    data = json.dumps({k: v for k, v in {**json.loads(data), **more}.items() if v is not None}).encode()
+                b.writestr(n, data)
+        return other
+
+    def test_a_backup_of_a_newer_version_that_says_it_can_be_read_here(self):
+        with mock.patch.object(config, "VERSION", "26.12.0"), mock.patch.object(backup, "READS_FROM", "26.10.0"):
+            saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(config, "VERSION", "26.11.0"):
+            self.assertTrue(backup.restore(saved, exit_after=None)["restored"])
+        for version, oldest in (
+            ("26.9.0", "26.10.0"),
+            ("26.11.0", "26.11.1"),
+            ("26.11.0", "26.13.0"),
+            ("26.11.0", None),
+            ("26.11.0", ""),
+            ("26.11.0", "26"),
+            ("26.11.0", "v26.10.0"),
+            ("26.11.0", "26.10.0 "),
+            ("26.11.0", 26),
+            ("26.11.0", ["26.10.0"]),
+            ("26.11.0", True),
+        ):
+            other = self.with_manifest(saved, reads_from=oldest)
+            with self.subTest(version=version, oldest=oldest), mock.patch.object(config, "VERSION", version):
+                with self.assertRaisesRegex(backup.BackupError, "update first"):
+                    backup.restore(other, exit_after=None)
+
+    def says(self, zip_path):
+        with zipfile.ZipFile(zip_path) as z:
+            return json.loads(z.read("manifest.json")).get("reads_from")
+
+    def test_what_it_says_counts_also_when_its_own_version_is_no_number(self):
+        saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(config, "VERSION", "26.11.0"):
+            for version in ("dev", "", "28.0", "28.0.0-rc1", "28.0.0 "):
+                with self.subTest(version=version):
+                    with self.assertRaisesRegex(backup.BackupError, "update first"):
+                        backup.restore(self.with_manifest(saved, version=version, reads_from="28.0.0"), exit_after=None)
+                    self.assertTrue(backup.restore(self.with_manifest(saved, version=version, reads_from="26.10.0"), exit_after=None)["restored"])
+
+    def test_data_that_a_newer_version_has_written_in(self):
+        """28 keeps its data in another way, and its owner goes back: who else understands it, the older one cannot say."""
+
+        def start(version):
+            with mock.patch.object(config, "VERSION", version):
+                backup.before_new_version()
+                return self.says(backup.make_zip(config.BACKUP_DIR))
+
+        self.assertEqual(start("27.8.0"), backup.READS_FROM)
+        self.assertEqual(start("28.0.0"), backup.READS_FROM)
+        self.assertEqual([start("27.8.0"), start("27.8.0"), start("27.9.0")], [None] * 3, "also at the starts after the first")
+        self.assertTrue(all(self.says(z) is None for z in self._zips()[-1:]), "and the one made when it came back")
+        self.assertEqual(start("28.0.1"), backup.READS_FROM)
+        with mock.patch.object(config, "VERSION", "27.5.0"):  # one that knows nothing of this was in between
+            (config.DATA_DIR / backup.LAST_VERSION).write_text("27.5.0")
+        self.assertEqual([start("27.8.0"), start("27.8.0")], [None, None])
+
+    def test_back_from_a_newer_version_with_settings_that_cannot_be_saved(self):
+        (config.DATA_DIR / backup.LAST_VERSION).write_text("28.0.0")
+        with mock.patch.object(config, "VERSION", "27.8.0"), mock.patch.object(renderers, "save_settings", side_effect=OSError("damaged")):
+            made = backup.before_new_version()
+        self.assertIsNotNone(made, "the data is saved all the same")
+        self.assertIsNone(self.says(made))
+
+    def test_data_that_came_with_a_newer_versions_backup(self):
+        with mock.patch.object(config, "VERSION", "28.0.0"), mock.patch.object(backup, "READS_FROM", "27.8.0"):
+            saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(config, "VERSION", "27.9.0"):
+            backup.restore(saved, exit_after=None)
+            self.assertEqual(self.says(backup.make_zip(config.BACKUP_DIR)), backup.READS_FROM, "not before it is in place")
+            self.assertTrue(backup.apply_pending())
+            self.assertIsNone(self.says(backup.make_zip(config.BACKUP_DIR)))
+
+    def test_a_newer_versions_backup_without_settings_leaves_those_that_are_here(self):
+        renderers.save_settings(renderer_udn="uuid:mine")
+        with mock.patch.object(config, "VERSION", "28.0.0"), mock.patch.object(backup, "READS_FROM", "27.8.0"):
+            saved = backup.make_zip(config.BACKUP_DIR)
+        for settings, wanted in ((None, "uuid:mine"), (b"{damaged", None)):
+            other = saved.with_name("wax-player-backup-20300102-030000.zip")
+            with zipfile.ZipFile(saved) as a, zipfile.ZipFile(other, "w") as b:
+                for n in a.namelist():
+                    if n != "settings.json":
+                        b.writestr(n, a.read(n))
+                if settings:
+                    b.writestr("settings.json", settings)
+            with self.subTest(settings=settings), mock.patch.object(config, "VERSION", "27.9.0"):
+                backup.restore(other, exit_after=None)
+                text = (config.DATA_DIR / backup.PENDING / "settings.json").read_bytes()
+                if wanted:
+                    self.assertEqual([json.loads(text).get(k) for k in ("renderer_udn", "data_newest")], [wanted, "28.0.0"])
+                else:
+                    self.assertEqual(text, settings, "as it came")
+
+    def test_the_library_of_a_newer_version_is_left_out(self):
+        with mock.patch.object(config, "VERSION", "26.12.0"), mock.patch.object(backup, "READS_FROM", "26.10.0"):
+            saved = backup.make_zip(config.BACKUP_DIR, include_library=True)
+        for version, comes in (("26.11.0", False), ("26.12.0", True), ("26.13.0", True)):
+            with self.subTest(version=version), mock.patch.object(config, "VERSION", version):
+                backup.restore(saved, exit_after=None)
+                waits = config.DATA_DIR / backup.PENDING
+                self.assertEqual(((waits / "user.db").is_file(), (waits / "library.db").is_file()), (True, comes))
+        with mock.patch.object(config, "VERSION", "26.11.0"):
+            backup.restore(saved, exit_after=None)
+            library = config.DATA_DIR / "library.db"
+            with contextlib.closing(sqlite3.connect(library)) as c:
+                c.execute("CREATE TABLE IF NOT EXISTS it_is_ours (x)")
+                c.commit()
+            self.assertTrue(backup.apply_pending())
+            with contextlib.closing(sqlite3.connect(library)) as c:
+                self.assertTrue(c.execute("SELECT 1 FROM sqlite_master WHERE name = 'it_is_ours'").fetchone(), "the one that was here")
+
+    def test_what_its_manifest_says_does_not_hide_data_of_another_kind(self):
+        self.c.execute(f"PRAGMA u.user_version = {backup.profiles.VERSION + 1}")
+        self.c.commit()
+        with mock.patch.object(config, "VERSION", "26.12.0"), mock.patch.object(backup, "READS_FROM", "26.10.0"):
+            saved = backup.make_zip(config.BACKUP_DIR)
+        with mock.patch.object(config, "VERSION", "26.11.0"), self.assertRaisesRegex(backup.BackupError, "does not know"):
+            backup.restore(saved, exit_after=None)
+
+    def test_the_shape_of_the_data_and_who_understands_it(self):
+        """Another table, another column: does a version as old as READS_FROM still understand this data, and lose nothing of it when it writes? Then
+        the shape here follows (python3 -m unittest prints it). If not, READS_FROM is raised to the version that is being made, in the same commit."""
+        with tempfile.TemporaryDirectory() as tmp:
+            code = (
+                "import json; from server import database; c = database.connect(); "
+                "t = [r[0] for r in c.execute(\"SELECT name FROM u.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name\")]; "
+                "print(json.dumps({n: [r[1] for r in c.execute(f'PRAGMA u.table_info({n})')] for n in t}))"
+            )
+            env = {**os.environ, "DATA_DIR": tmp, "PYTHONPATH": str(Path(config.__file__).parent.parent)}
+            out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
+        known = json.loads((Path(__file__).parent / "data-shape.json").read_text())
+        self.assertEqual((known["reads_from"], known["user_version"]), (backup.READS_FROM, backup.profiles.VERSION))
+        self.assertEqual(known["tables"], json.loads(out), out)
 
     def _zips(self):
         return sorted(config.BACKUP_DIR.glob(f"{backup.UPDATE_PREFIX}*.zip"))
