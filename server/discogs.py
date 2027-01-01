@@ -35,6 +35,7 @@ BACKGROUND_PER_MIN = 30
 LOW_REMAINING = 15  # the background pass waits a minute when Discogs says fewer requests are left than this
 MAX_WAIT = 10  # seconds the cover picker waits for its turn before giving up
 RETRY_NOT_FOUND_DAYS = 30
+KEEP_OFFERED = 500  # covers whose page is known until one is picked
 MAX_IMAGES = 6  # of a master or release: the front, then the back, the labels...
 
 DISCOGS_SCHEMA = """
@@ -419,22 +420,57 @@ def _detail(*parts) -> str:
     return " · ".join(str(p) for p in parts if p)
 
 
+_from: dict[str, str] = {}  # the picture of a cover that was offered -> "release/123" or "master/123", where it stands
+
+
+def _offered(found: list[dict], pages: list[str]) -> list[dict]:
+    for c, where in zip(found, pages, strict=True):
+        _from.pop(c["url"], None)
+        _from[c["url"]] = where
+    for old in list(_from)[:-KEEP_OFFERED]:
+        _from.pop(old, None)
+    return found
+
+
+def cover_page(ref: str) -> str:
+    """Where a cover stands that was picked: `ref` as the picker named it. "" when that is not known any more (a restart meanwhile)."""
+    m = re.fullmatch(r"discogs:((?:release|master)/\d{1,12})", ref)
+    return m.group(1) if m else _from.get(ref, "")
+
+
+def credit(album_key: str, art_hash: str) -> str:
+    """The page to name beside the cover that an album shows, "" when it is not from Discogs: the cover's own, else the album's, else Discogs.
+    Known by its picture: a set shows the cover that was picked for one of its discs."""
+    rows = database.query(
+        "SELECT album_key, url FROM u.album_covers WHERE digest = ? AND digest != '' AND source = 'discogs' ORDER BY album_key != ? LIMIT 1",
+        (art_hash, album_key),
+    )
+    if not rows:
+        return ""
+    ref = rows[0]["url"]
+    where = cover_page(ref) if ref.startswith("discogs:") else ""
+    return f"{SITE}/{where}" if where else page_url(rows[0]["album_key"]) or SITE
+
+
 def covers(album: dict, query: str, limit: int) -> list[dict]:
     """Covers of the album's Discogs page: its images, then the front of each pressing. Typed words, or an album
     Discogs does not seem to have: what a search finds."""
     kind, n = ("", 0) if query else page(album["key"])
     out: list[dict] = []
+    pages: list[str] = []
     if kind:
         item = request(f"/{kind}s/{n}")
         out = _images(item, item.get("title", ""))
+        pages = [f"{kind}/{n}"] * len(out)
         if kind == "master" and item:
             for v in request(f"/masters/{n}/versions", {"per_page": 50}).get("versions", []):
                 if _has_image(v.get("thumb", "")) and str(v.get("id", "")).isdigit():
                     detail = _detail(str(v.get("released", ""))[:4], v.get("country"), v.get("format"))
                     # the list has small images only: the full one is asked for when the owner picks it (image_of)
                     out.append({"source": "discogs", "label": v.get("title", ""), "detail": detail, "thumb": v["thumb"], "url": f"discogs:release/{v['id']}"})
+                    pages.append(f"release/{v['id']}")
         if out:
-            return out[:limit]
+            return _offered(out[:limit], pages[:limit])
     words = query or f"{'' if _is_various(album['artist']) else album['artist']} {metadata.clean_title(album['title'])}"
     for r in request("/database/search", {"type": "release", "q": words.strip(), "per_page": limit}).get("results", []):
         if _has_image(r.get("cover_image", "")):
@@ -449,7 +485,8 @@ def covers(album: dict, query: str, limit: int) -> list[dict]:
                     "url": r["cover_image"],
                 }
             )
-    return out[:limit]
+            pages.append(f"release/{r['id']}" if str(r.get("id", "")).isdigit() else "")
+    return _offered(out[:limit], pages[:limit])
 
 
 def image_of(ref: str) -> str:

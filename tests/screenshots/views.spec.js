@@ -1958,6 +1958,19 @@ test.describe('Album', () => {
     await expect(page.locator('#detail-body .discogs-chip')).toHaveCount(0);
   });
 
+  test('Discogs is named beside a cover from there, and nowhere else', async ({ page }) => {
+    await openAlbum(page, 1);
+    await expect(page.locator('#detail-body .discogs-credit')).toHaveCount(0);
+    await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), cover_source: 'discogs', cover_page: 'https://www.discogs.com/release/12' } }));
+    await page.reload();
+    const credit = page.locator('#detail-body .discogs-credit');
+    await expect(credit).toHaveText('Data provided by Discogs.');
+    await expect(credit.locator('a')).toHaveAttribute('href', 'https://www.discogs.com/release/12');
+    await expect(credit.locator('a')).toHaveAttribute('rel', 'noopener');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.album-top')).toHaveScreenshot('discogs-credit.png');
+  });
+
   test('Discogs: without a token the picker does not mention it', async ({ page }) => {
     await mockApi(page);
     await page.route('**/api/albums/1', r => r.fulfill({ json: { ...FAKE.albumDetail(1), discogs_covers: false } }));
@@ -9855,4 +9868,41 @@ test('place: an album gone back to after another one that did not come is never 
   await page.evaluate(() => showAlbum(4));
   await expect(page).toHaveURL(/#library$/);  // back at the one before, which does not come either
   await expect(page.locator('#library-grid > *').first()).toBeVisible();
+});
+
+test.describe('Short messages have room', () => {
+  test('without a button, with one, and too long for a line', async ({ page }) => {
+    await openLibrary(page);
+    const told = page.locator('#toast-container .app-toast:not(.closing)');
+    await page.evaluate(() => { toast('Cover updated', 'success'); });
+    await expect(told).toHaveScreenshot('toast-plain.png');
+    await page.evaluate(() => { Toasts.show({ text: 'Track titles changed', kind: 'done', key: 'a', action: ['Undo', () => {}] }); });
+    await expect(told).toContainText('Undo');
+    await expect.poll(async () => {  // once it has opened, its button can be pressed over the whole height, as far as the edge
+      const all = await told.boundingBox(), undo = await told.locator('.toast-do').boundingBox();
+      return [all.height, undo.height, all.x + all.width - undo.x - undo.width].map(Math.round);
+    }).toEqual([60, 60, 0]);
+    await expect(told).toHaveScreenshot('toast-undo.png');
+    await page.evaluate(() => { Toasts.show({ text: 'The album “A Rather Long Title for a Record” is no longer in the playlist “Songs for a Long Train”', kind: 'done', key: 'b', action: ['Undo', () => {}] }); });
+    await expect(told).toContainText('Long Train');
+    await expect(told).toHaveScreenshot('toast-long.png');
+  });
+
+  test('a narrow screen, large text and a long button: the words keep their room', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const theme of ['black-hifi', 'pixel']) {
+      await openLibrary(page);
+      await page.evaluate(t => {
+        document.documentElement.dataset.theme = t;
+        document.documentElement.style.setProperty('--wx-text-scale', '1.15');
+        Toasts.show({ text: 'Wax Player has a new version', kind: 'notify', key: `n-${t}`, action: ['How to update', () => {}] });
+      }, theme);
+      const told = page.locator('#toast-container .app-toast:not(.closing)');
+      await expect.poll(async () => (await told.boundingBox())?.width).toBeGreaterThan(250);
+      await expect(told.locator('.toast-was')).toHaveCount(0);
+      const [all, words, button] = await Promise.all(['.toast-in', '.toast-words', '.toast-do'].map(c => told.locator(c).boundingBox()));
+      expect(words.width, theme).toBeGreaterThan(90);
+      expect(button.x + button.width, theme).toBeLessThanOrEqual(all.x + all.width + 1);
+    }
+  });
 });
