@@ -57,11 +57,18 @@ class _Copies:
         self._begun = threading.local()  # .text: a line that has no end yet; print() writes the end by itself
 
     def write(self, text: str) -> int:
-        done = self._to.write(text)
+        try:
+            done = self._to.write(text)
+        except (OSError, ValueError):  # nobody reads it any more, or there is no room: the request goes on, and the day's file has the line
+            done = len(text)
         *lines, self._begun.text = (getattr(self._begun, "text", "") + text)[-100_000:].split("\n")
         for line in lines:
             keep(line)
         return done
+
+    def flush(self) -> None:
+        with contextlib.suppress(OSError, ValueError):
+            self._to.flush()
 
     def __getattr__(self, name):
         return getattr(self._to, name)

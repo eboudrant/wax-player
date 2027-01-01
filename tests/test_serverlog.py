@@ -50,6 +50,22 @@ class LogTest(unittest.TestCase):
         log.warning("an episode gets no waveform")
         self.assertEqual(self.kept()[-1], "an episode gets no waveform")
 
+    def test_when_nobody_takes_what_is_said(self):
+        """The reader of the output is gone, or the disk that it goes to is full: the server goes on, and the day's file has the line."""
+
+        class Gone(io.StringIO):
+            def write(self, text):
+                raise error
+
+            def flush(self):
+                raise error
+
+        for error in (BrokenPipeError("nobody reads it"), OSError(28, "no space left"), ValueError("closed")):
+            with self.subTest(error=error), mock.patch.object(sys, "stdout", serverlog._Copies(Gone())):
+                print("  a line", flush=True)
+                self.assertEqual(self.kept()[-1], "a line")
+                sys.stdout.flush()
+
     def test_no_request_and_nothing_searched(self):
         for line in (
             "  09:12:13  GET    /api/search?q=secret  ->  200",
