@@ -46,6 +46,7 @@ class Zones(unittest.TestCase):
             for udn in (self.evo.udn, browser.udn_of(MAC), browser.udn_of(PHONE)):
                 renderers._devices.pop(udn, None)
         player._zones.clear()
+        player._chosen.clear()
         renderers.SETTINGS_FILE, player.POLL_SECONDS, config.DATA_DIR, config.PUBLIC_HOST, player.POLL_ZONES = self.saved
         self.tmp.cleanup()
 
@@ -108,6 +109,20 @@ class ZonesTest(Zones):
         s = player.choose(MAC, mac, room.udn)
         self.assertEqual((s["zone"], s["track"]["title"], s["queue_length"]), (room.udn, "Song 2", 3))
         self.assertEqual((room.transport, self.evo.transport), ("PLAYING", "STOPPED"))
+
+    def test_a_tap_put_right_at_once_leaves_the_music_of_others(self):
+        """Nothing went along with the first tap: what plays there is somebody else's, and stays."""
+        room, evo = self._room("uuid:room", "Kitchen"), player.zone(self.evo.udn)
+        evo.device = self.evo
+        for to in (room.udn, browser.udn_of(MAC)):
+            with self.subTest(to=to):
+                mac = player.zone(browser.udn_of(MAC))
+                player.choose(MAC, mac, browser.udn_of(MAC))
+                evo.play_tracks([3], 0)  # in the living room
+                player.choose(MAC, mac, self.evo.udn)
+                s = player.choose(MAC, mac, to)
+                self.assertEqual((s["zone"], s["queue_length"]), (to, 0))
+                self.assertEqual((self.evo.transport, [e.track for e in evo.queue]), ("PLAYING", [3]))
 
     def test_an_album_begun_there_while_the_music_was_on_its_way_stays(self):
         mac = player.zone(browser.udn_of(MAC))

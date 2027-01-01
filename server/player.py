@@ -334,6 +334,8 @@ class Player:
         self.looked = False  # its device was found and asked once, answer or not
         self._silent_since: float | None = None  # when it stopped answering
         self.standby = False  # the device says it is in standby (StreamMagic devices)
+        self._going = False  # it is being sent there: that takes seconds, in which it still says that it is on
+        self._powering = threading.RLock()  # one after the other: on and off. Taken before self.lock, never after
         self.external = False  # renderer playing something that is not ours (StreamMagic app, radio, ...)
         self.now: dict | None = None  # what the device says it plays when it is not ours (StreamMagic devices)
         self.times = PauseTimes()
@@ -345,6 +347,7 @@ class Player:
         self._leaned = 0  # and the one that a Play was left to
         self._held = 0  # Pause was the last word on the commands up to this one: what has not started by now does not
         self._chosen = 0  # the last of them that chose music: an earlier one that still waits for the device does not take its place
+        self._wanted = 0  # the last of them that asked for music, no pause and no stop
         self._pausing = -1  # the number of the pause that is being sent
         self._numbers = threading.Lock()
         self._sending = threading.Lock()  # one pause or play at a time is sent and judged. Taken before self.lock, never after
@@ -1742,9 +1745,11 @@ class Player:
     def _new_command(self, quiet: bool = False) -> int:
         """`quiet`: it asks for no music, so a Pause or a Stop before it is still the last word on that."""
         with self._numbers:
-            if not quiet:
-                self._silenced = 0.0
-            return self._numbered()
+            if quiet:
+                return self._numbered()
+            self._silenced = 0.0
+            self._wanted = self._numbered()
+            return self._wanted
 
     def _numbered(self) -> int:
         """(_numbers held)"""
@@ -1763,7 +1768,7 @@ class Player:
     def _wake_for(self, number: int, starts: bool = True) -> bool:
         """`wake`, for a command that starts music after it: a Pause pressed meanwhile holds it (`_hold`). `starts` False: it may
         only go to another place. True when it waited for the device."""
-        waits = bool(self.device and self.standby)
+        waits = bool(self.device and (self.standby or self._going))
         if waits:
             with self._numbers:
                 self._waiting.add(number)
@@ -2365,7 +2370,7 @@ class Player:
         number = self._new_command(quiet=True)  # a Play that is still being tried again does not start the music after it
         dev = self._dev()
         with self.lock:
-            if number != self._commands:
+            if self._wanted > number:
                 return self._wanted_awake()
             self._unasked()
             ours = 0 <= self.index < len(self.queue) and not self.external
@@ -2375,31 +2380,49 @@ class Player:
         if playing:
             self._poll()  # the exact place
         has_standby = streammagic.supported(dev)
+        with self._powering:
+            if (state := self._lie_down(dev, number, ours, has_standby)) is not None:
+                return state
+            try:
+                if has_standby:
+                    streammagic.set_power(dev, False)
+            finally:
+                with self.lock:
+                    self._going = False
+            with self.lock:
+                self.sleep.cancel()
+                self.version += 1
+                self.standby = self.standby or has_standby  # it has just said so: no later than this does music have to wake it
+        return self._refresh()
+
+    def _lie_down(self, dev: Device, number: int, ours: bool, has_standby: bool) -> dict | None:
+        """(_powering held) All that is to be done before the power. Its state when it stays awake after all."""
         with self.lock:
-            if number != self._commands:
+            if self._wanted > number or (ours and not 0 <= self.index < len(self.queue)):  # the music was taken to another device meanwhile
                 return self._wanted_awake()
-            if ours and has_standby and 0 <= self.index < len(self.queue):  # it may have gone to another device meanwhile
+            if ours and has_standby:
                 if not self._slept:
                     stopped = self.transport in ("STOPPED", "NO_MEDIA_PRESENT")  # then the history says where, if part way
                     self._slept = (self.queue[self.index].entry, 0.0 if stopped else self.goes_on_from())
                 self._close_listen("stopped")  # the history has the place too
-            if has_standby:
-                streammagic.set_power(dev, False)
-            self.sleep.cancel()
-            self.version += 1
-        return self._refresh()
+            self._going = has_standby  # who wants music from here on waits for it, and wakes it up
+        return None
 
     def _wanted_awake(self) -> dict:
-        """(lock held) Somebody plays something in the moment in which it was to go to sleep: it stays awake, and the timer is over."""
+        """(lock held) Somebody plays something in the moment in which it was to go to sleep, or has taken the music along: it stays awake, and the
+        timer is over."""
         self.sleep.cancel()
         self.version += 1
         return self.state()
 
     def wake(self) -> bool:
         """A device in standby wakes up before music starts. No lock held: it takes a few seconds. True when it was asleep."""
-        if not (self.device and self.standby):
+        if not (self.device and (self.standby or self._going)):
             return False
-        streammagic.set_power(self.device, True)
+        with self._powering:
+            if not (dev := self.device):
+                return False
+            streammagic.set_power(dev, True)
         self._refresh()
         return True
 
@@ -3526,9 +3549,9 @@ def choose(client: str, current: Player, udn: str) -> dict:
             was, to, at = _chosen.get(client, ("", "", 0.0))
         if client and was == current.zone_udn() and time.monotonic() - at < CHOSEN_LATELY and to in _zones and not current.queue:
             current = zone(to)  # the music went there a moment ago
-        here = current.zone_udn()
+        here, had = current.zone_udn(), bool(current.queue)
         state = _choose(client, current, udn)
-        if client and (target := renderers.plays_for(udn)) != here:
+        if client and had and not current.queue and (target := renderers.plays_for(udn)) != here:  # its music went along
             with _chosen_lock:
                 _chosen[client] = here, target, time.monotonic()
                 _chosen.move_to_end(client)

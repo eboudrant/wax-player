@@ -283,6 +283,47 @@ class SleepTest(unittest.TestCase):
         self.dev.calls.clear()
         return mock.patch.object(streammagic, "set_power", side_effect=slow)
 
+    def test_pause_as_it_goes_to_sleep_does_not_keep_it_awake(self):
+        """A Pause, a Stop: nobody asks for music. An album does."""
+        poll = self.pl._poll
+        for what, press, asleep in (("pause", self.pl.pause, True), ("stop", self.pl.stop, True), ("an album", lambda: self.pl.play_tracks([4, 3], 0), False)):
+            with self.subTest(what):
+                self.pl.play_tracks([1, 2], 0)
+                self.poll("PLAYING", 50)
+                pressed = [press]
+
+                def look(*a, pressed=pressed):
+                    if pressed:
+                        pressed.pop()()
+                    return poll(*a)
+
+                with mock.patch.object(self.pl, "_poll", side_effect=look):
+                    self.pl.go_to_sleep()
+                self.assertEqual(self.pl.state()["standby"], asleep)
+
+    def test_an_album_chosen_as_the_power_goes_wakes_it_again(self):
+        self.pl.play_tracks([1, 2], 0)
+        self.poll("PLAYING", 50)
+        power, said, others = streammagic.set_power, [], []
+
+        def slow(dev, on):
+            said.append(on)
+            if not on:
+                others.append(threading.Thread(target=self.pl.play_tracks, args=([4, 3], 0)))
+                others[0].start()
+                until = time.monotonic() + 5
+                while not self.pl._waiting and time.monotonic() < until:
+                    time.sleep(0.01)
+                self.assertTrue(self.pl.lock.acquire(timeout=1), "the other buttons do not wait for the power")
+                self.pl.lock.release()
+            power(dev, on)
+
+        with mock.patch.object(streammagic, "set_power", side_effect=slow):
+            self.pl.go_to_sleep()
+            others[0].join(10)
+        self.assertEqual((said, self.tracks()), ([False, True], ([4, 3], 0)))
+        self.assertEqual((self.pl.state()["standby"], self.pl.state()["playing"]), (False, True))
+
     def test_pause_while_the_device_wakes_up_wins(self):
         listen = {"track_id": 3, "outcome": "stopped", "position": 60, "duration": 200}
         for what, starts, tracks, place in (

@@ -7,6 +7,8 @@ Prompts summary: the server was read through for what goes wrong when two things
 - Where a track is at this moment is kept as one value that never changes and is put in place of the one before. A seek, a pause or the end of a calibration in the moment in which it was read could end the
   thread that follows a device: it was not followed any more until the next start. An error about when to look again does not end that thread either.
 - Stop, and going to sleep, look once more whether something else was asked for since, as Pause did: an album chosen in that moment goes on playing.
+- A device that is being sent to sleep is woken again for music that is chosen in those seconds; its other buttons do not wait for the power. A Pause or a Stop in that moment does not keep it awake.
+- Two choices of a device in a row: the second takes along what the first did, and never what somebody else plays there.
 - A track that is to go on at its place does not hand that place to an album chosen just then.
 - Two devices chosen one right after the other: the music goes to the second, also when it has just left for the first. Of two choices that leave the same device one is done after the other; another room does not wait.
 - Of two looks at a device at once, the one that began earlier and ends later is dropped: the page does not jump back a track.
