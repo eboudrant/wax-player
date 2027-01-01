@@ -41,6 +41,7 @@ from server import (
     loudness,
     moved,
     otherserver,
+    podcastmarks,
     podcastrelay,
     podcasts,
     profiles,
@@ -3057,9 +3058,8 @@ class Player:
                     length = self.duration or t["duration"]
                     who = "" if elsewhere else profiles.chosen(self.queue[self.index].by)  # another server makes them for what it plays
                     quiet = not who or bool(self.queue[self.index].ear) or _incognito(who) or self._quiet_entry == self.queue[self.index].entry
-                    track = {**t, "cover_color": color, "duration": length, "liked": podcasts.likes(t["id"])} | episodewave.words(
-                        t["id"], who, length, self.outside, quiet
-                    )
+                    track = {**t, "cover_color": color, "duration": length, "liked": podcasts.likes(t["id"])}
+                    track |= {"marks_turn": podcastmarks.turn(t["id"] - podcasts.NUMBERS)} | episodewave.words(t["id"], who, length, self.outside, quiet)
                 elif t:
                     album = database.album_head(t["album_id"])  # at every poll of every page: not the whole album
                     if album and album["cover_color"] is None:

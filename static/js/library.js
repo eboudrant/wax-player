@@ -17,7 +17,8 @@ let _albumsLoaded = false;  // the first list of the page: nothing to announce
 
 let _albumsAsked = 0, _albumsShown = 0;  // the lists asked for, and the one shown
 
-async function loadAlbums() {
+/** `regrouped`: the server says so. What the list does not show may be another then: a track's title (albumtitles.js). */
+async function loadAlbums(regrouped = false) {
   const mine = ++_albumsAsked;
   const list = await apiGet('/api/albums', 60000);  // ms: a line that went away unseen must not end the asking (pollStatus waits for this)
   if (mine < _albumsShown) return;  // asked for before the one that is shown: it knows less
@@ -34,6 +35,9 @@ async function loadAlbums() {
     renderLibrary();
     Selection.refresh();
     if (before) _announceNewAlbums(before, list);
+  } else if (regrouped) {
+    _playingAlbums.clear();
+    refreshTrackList();
   }
   loadTags();
 }

@@ -87,6 +87,7 @@ const AlbumEdit = (() => {
     $('artist-suggestions').innerHTML = [..._artists().keys()].sort(_cmp).map(n => `<option value="${esc(n)}">`).join('');
     $('edit-fields').innerHTML = FIELDS.map(f => fieldHtml(f, fields[f[0]])).join('');
     showCover(a);
+    AlbumTitles.forAlbum(a);
     checkName();
     AppModal.show('details-modal');
     $('edit-body').scrollTop = 0;
@@ -227,7 +228,7 @@ const AlbumEdit = (() => {
     }
   }
 
-  return { open, save, init, group, coverChanged, fieldHtml, FIELDS, loose: _loose };
+  return { open, save, init, group, coverChanged, show, fieldHtml, FIELDS, loose: _loose };
 })();
 
 Acts.of('AlbumEdit', AlbumEdit, 'group open save');

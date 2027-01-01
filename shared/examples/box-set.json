@@ -123,5 +123,6 @@
  "set": false,
  "arriving": false,
  "labels": [],
- "set_hint": null
+ "set_hint": null,
+ "titles_edited": 0
 }

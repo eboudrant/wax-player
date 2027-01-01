@@ -2,13 +2,15 @@
 
 import contextlib
 import io
+import shutil
+import subprocess
 import tempfile
 import time
 import unicodedata
 import unittest
 from pathlib import Path
 
-from server import database, tags
+from server import config, database, tags
 from server.scanner import album_folder, album_group, strip_disc
 
 
@@ -37,6 +39,22 @@ class ParseProbeTest(unittest.TestCase):
         self.assertEqual(t["album_artist"], "Modeselektor")
         self.assertTrue(t["has_art"])
         self.assertEqual(t["bits"], 24)
+
+    @unittest.skipUnless(shutil.which(config.FFPROBE) and shutil.which(config.FFMPEG), "needs ffmpeg")
+    def test_the_disc_of_an_old_mp3(self):
+        """ID3v2.2, three letters for a name: ffprobe has words of its own for all of them but the disc."""
+
+        def frame(name, text):
+            return name + (len(text) + 1).to_bytes(3) + b"\0" + text
+
+        tag = b"".join(frame(*f) for f in ((b"TT2", b"One"), (b"TAL", b"Two discs"), (b"TRK", b"3/9"), (b"TPA", b"2/3")))
+        size = bytes(len(tag) >> n & 127 for n in (21, 14, 7, 0))
+        sound = [config.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "-"]
+        with tempfile.TemporaryDirectory() as d:
+            old = Path(d) / "old.mp3"
+            old.write_bytes(b"ID3\2\0\0" + size + tag + subprocess.run(sound, check=True, capture_output=True).stdout)
+            t = tags.parse_probe(tags.probe(old))
+        self.assertEqual((t["title"], t["album"], t["track_no"], t["disc_no"]), ("One", "Two discs", 3, 2))
 
     def test_untagged(self):
         self.assertEqual((EMPTY["title"], EMPTY["artist"], EMPTY["track_no"], EMPTY["has_art"]), ("", "", 0, False))

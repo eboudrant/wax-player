@@ -15,17 +15,13 @@ from __future__ import annotations
 import base64
 import math
 import os
-import re
-import shutil
-import subprocess
 import threading
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from server import config, waveform
+from server import config, media, waveform
 
-RATE = 20  # frames per second: finer than a needle can follow
-SAMPLE_RATE = 44100  # windows of a fixed number of samples (a 96 kHz file is read at 44.1 kHz for this)
+RATE = media.FRAMES
 FLOOR_DB = -60.0
 CACHE_MB = int(os.environ.get("METERS_CACHE_MB", 100))
 FORMAT = "1"  # bump when the format changes: cached files are then made again
@@ -34,13 +30,6 @@ FORMAT = "1"  # bump when the format changes: cached files are then made again
 # one reading at a time at home: these are slow behind everything else, and must not take both places from an outline that somebody looks
 # at (waveform.py). Outside has a turn of its own already, so home never waits for it
 _turn = threading.Semaphore(1)
-
-
-def _behind() -> list[str]:
-    """Low priority for the command that follows, all its threads: playing, scans and outlines go first on a busy NAS. (With preexec_fn a
-    child can hang where there are many threads.)"""
-    nice = shutil.which("nice")
-    return [nice, "-n", "10"] if nice else []
 
 
 def cache_dir() -> Path:
@@ -54,60 +43,22 @@ def encode_db(db: float) -> int:
     return max(0, min(255, round((db - FLOOR_DB) * 4)))
 
 
-_LINE = re.compile(r"lavfi\.astats\.([12])\.(RMS|Peak)_level=(\S+)")
-
-
-def graph() -> str:
-    """What ffmpeg measures, and prints for `frames`."""
-    return (
-        f"aformat=sample_rates={SAMPLE_RATE}:channel_layouts=stereo,asetnsamples=n={SAMPLE_RATE // RATE}:p=0,"
-        "astats=metadata=1:reset=1:measure_overall=none:measure_perchannel=RMS_level+Peak_level,ametadata=print:file=-"
-    )
-
-
-def parse(text: str) -> bytes:
-    return b"".join(frames(text.splitlines()))
+graph = media.levels_graph  # for who runs ffmpeg by itself (episodewave.py)
 
 
 def frames(lines: Iterable[str]) -> Iterator[bytes]:
-    """The lines of ffmpeg's ametadata -> 4 bytes for each frame (RMS L, RMS R, peak L, peak R)."""
-    frame: dict[str, float] | None = None
+    """What it prints then -> 4 bytes for each frame (RMS L, RMS R, peak L, peak R)."""
+    return map(_four, media.levels_in(lines))
 
-    def four() -> bytes:
-        left_rms, left_peak = frame.get("1RMS", -math.inf), frame.get("1Peak", -math.inf)
-        return bytes((encode_db(left_rms), encode_db(frame.get("2RMS", left_rms)), encode_db(left_peak), encode_db(frame.get("2Peak", left_peak))))
 
-    for line in lines:
-        if line.startswith("frame:"):
-            if frame is not None:
-                yield four()
-            frame = {}
-            continue
-        m = _LINE.match(line)
-        if m and frame is not None:
-            try:
-                frame[m.group(1) + m.group(2)] = float(m.group(3))
-            except ValueError:
-                frame[m.group(1) + m.group(2)] = -math.inf
-    if frame is not None:
-        yield four()
+def _four(frame: tuple[float, float, float, float]) -> bytes:
+    return bytes(map(encode_db, frame))
 
 
 def compute(path: Path, duration: float) -> dict | None:
-    """Run ffmpeg (astats per channel on windows of 1/RATE second) and return the levels, or None if it fails."""
-    if duration <= 0:
-        return None
-    try:
-        out = subprocess.run(
-            [*_behind(), config.FFMPEG, "-nostdin", "-v", "error", "-i", str(path), "-af", graph(), "-f", "null", "-"],
-            capture_output=True,
-            timeout=600,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    levels = parse(out.stdout.decode(errors="replace"))
-    if out.returncode != 0 or not levels:
+    """The levels of each channel in windows of 1/RATE second, or None if they cannot be had."""
+    levels = b"".join(map(_four, media.levels(path))) if duration > 0 else b""
+    if not levels:
         return None
     return {"rate": RATE, "duration": duration, "frames": len(levels) // 4, "levels": base64.b64encode(levels).decode()}
 
