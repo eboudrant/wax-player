@@ -787,6 +787,7 @@ def _regroup(disc_keys: list[str]) -> None:
     scanner.rebuild_albums(only=set(disc_keys))
     forget()
     scanner.set_covers()
+    scanner.albums_changed()
     metadata.request_pass()  # the set's own info, and the info of discs that never had any
 
 

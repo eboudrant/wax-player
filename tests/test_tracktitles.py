@@ -214,7 +214,9 @@ class KeepTest(TitlesCase):
         old, tags = self.titles(), database.query("SELECT path, title FROM tracks ORDER BY id")
         data, key = self.rows(), self.key(self.album)
         version = player.player.version if player.player else None
+        turn = scanner.grouping_count()
         self.keep()
+        self.assertGreater(scanner.grouping_count(), turn, "open pages and other clients are told (server/news.py)")
         self.assertEqual(self.titles(), self.news)
         self.assertEqual(database.get_album(self.album)["titles_edited"], len(old))
         scanner.rebuild_albums()

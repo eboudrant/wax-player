@@ -53,6 +53,35 @@ class MarksTest(test_episode_likes.LikesBase):
         self.assertEqual(self.make(), (200, {"id": A, "gone": True}), "for good")
         self.assertEqual(self.post({"id": A, "color": "pink"})[1], {"id": A, "gone": True})
 
+    def test_a_number_tells_that_they_changed(self):
+        kim = self.somebody_else()
+
+        def turn(who="main"):
+            with profiles.use(who):
+                return podcastmarks.turn(self.number - podcasts.NUMBERS)
+
+        self.assertEqual((turn(), turn(kim)), (0, 0))
+        seen = [0]
+        for change in (
+            lambda: self.make(),
+            lambda: self.post({"id": A, "color": "blue"}),
+            lambda: self.post({"id": A, "color": ""}),
+            lambda: self.post({"id": A, "comment": "x"}),
+            lambda: self.said(self.mark_line(B, position=5)),
+            lambda: self.said(self.mark_line(B, ago=30, position=5, comment="later")),
+            lambda: self.post({"id": A, "gone": True}),
+        ):
+            time.sleep(0.002)
+            change()
+            self.assertNotIn(turn(), seen)
+            seen.append(turn())
+            self.assertEqual(turn(), seen[-1], "and stays until the next")
+        self.assertEqual(turn(kim), 0, "nobody else learns of it")
+        self.make("c" * 32, kim)
+        self.assertEqual(turn(), seen[-1])
+        self.post({"id": B, "gone": True})
+        self.assertEqual(turn(), 0)
+
     def test_taken_away_before_it_is_known(self):
         self.assertEqual(self.post({"id": B, "gone": True}), (200, {"id": B, "gone": True}))
         self.said(self.mark_line(B))

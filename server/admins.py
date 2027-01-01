@@ -72,6 +72,9 @@ _until = {False: 0.0, True: 0.0}
 _links: dict[str, tuple[str, float]] = {}  # hash of the key -> (the path it opens, until when); lost with a restart
 
 
+changes = 0  # a PIN set or taken away, or its length learnt, since the start (server/news.py)
+
+
 def _file() -> Path:
     return config.DATA_DIR / "admin.json"
 
@@ -237,11 +240,14 @@ def _words(seconds: int) -> str:
 
 def unlock(pin, outside: bool = False) -> str:
     """The PIN typed on a device: its token."""
+    global changes
     with _lock:
         d = _copy(_check(pin, outside))
+        new = d.get("four_digits") != (len(pin) == 4)
         d["four_digits"] = len(pin) == 4  # a PIN from before this was noted
         token = _new_token(d)
         _save(d)
+        changes += new
         return token
 
 
@@ -252,6 +258,7 @@ def _easy(pin: str) -> bool:
 
 def set_pin(pin, current=None) -> str:
     """The first PIN, or another one: every other device is asked for it again. The token of the device that set it."""
+    global changes
     if not isinstance(pin, str) or not PIN_RE.fullmatch(pin):
         raise AdminError("a PIN is 4 to 12 digits")
     if not CAN:
@@ -273,16 +280,19 @@ def set_pin(pin, current=None) -> str:
         d = {"salt": salt.hex(), "pin": _hash(pin, salt).hex(), "four_digits": len(pin) == 4, "devices": {}}
         token = _new_token(d)
         _save(d)
+        changes += 1
         return token
 
 
 def remove_pin(current) -> None:
     """No PIN any more: everybody can change everything, as before there was one."""
+    global changes
     with _lock:
         _check(current)
         if _outside().is_switched_on():
             raise AdminError("turn off Settings > Wax Everywhere first: without a PIN it cannot be open", 409)
         _file().unlink(missing_ok=True)
+        changes += 1
         _links.clear()
 
 
