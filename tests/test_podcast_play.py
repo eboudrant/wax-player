@@ -673,6 +673,53 @@ class EpisodeTest(test_podcastrelay.Publisher):
         database.conn().execute("DELETE FROM u.podcast_episodes")
         self.assertEqual([e.track for e in self.a_player(queue_file=kept).queue], [1])
 
+    def test_its_place_is_there_before_play(self):
+        """The server starts, and the device has nothing of ours: where it goes on is shown, five seconds before its place as
+        always, and Play goes there."""
+        kept = self.root / "queue.json"
+        self.pl = self.a_player(queue_file=kept)
+        self.put(298)
+        self.pl.play_episode(self.number)
+        self.pl._save_queue()
+
+        def after(transport, rel, uri):
+            self.pl = self.a_player(queue_file=kept)
+            shown = self.pl.state()["position"]
+            self.dev.uri = uri
+            self.sought.clear()
+            return shown, self.poll(transport, rel)["position"]
+
+        ours = self.dev.uri
+        for transport, uri in (("STOPPED", ""), ("NO_MEDIA_PRESENT", ""), ("STOPPED", ours), ("PAUSED_PLAYBACK", ours)):
+            with self.subTest(transport, uri=bool(uri)):
+                self.assertEqual(after(transport, 0, uri), (293, 293))
+        for _ in range(3):  # started and stopped again, and nobody listened: the place does not wander
+            after("STOPPED", 0, "")
+            with mock.patch.dict(player._zones, {self.dev.udn: self.pl}):
+                player.keep_places()
+        self.assertEqual(self.place(), (298, 0))
+        self.pl.resume()
+        self.dev.transport = "PLAYING"
+        self.pl._poll()
+        self.until(lambda: self.sought)
+        self.assertEqual(self.sought, [player.hms(293)])
+        self.put(298)
+        self.assertEqual(after("PLAYING", 320, ours), (293, 320), "it played on meanwhile: the device knows better")
+        self.put(298)
+        self.assertEqual(after("PAUSED_PLAYBACK", 310, ours), (293, 310))
+        self.pl.ended = True
+        self.pl.version += 1
+        self.pl._save_queue()
+        self.assertEqual(self.a_player(queue_file=kept).state()["position"], 0)
+
+    def test_a_song_begins_at_its_beginning_as_before(self):
+        kept = self.root / "queue.json"
+        self.pl = self.a_player(queue_file=kept)
+        self.pl.play_tracks([1])
+        self.pl._save_queue()
+        pl = self.a_player(queue_file=kept)
+        self.assertEqual((pl.state()["position"], pl._slept), (0, None))
+
     def test_played_by_hand_also_after_a_restart(self):
         self.pl.play_episode(self.number)
         self.poll("PLAYING", 100)

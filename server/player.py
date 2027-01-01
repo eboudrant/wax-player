@@ -395,6 +395,7 @@ class Player:
         self.sleep = sleeptimer.SleepTimer(self)  # server/sleeptimer.py
         self._quiet_since: float | None = None  # since when the device plays nothing (renderers.idle_sleep)
         self._slept: tuple[int, float] | None = None  # (entry, position) of our track when the device went to standby: it forgets
+        self._kept_place: tuple[int, float] | None = None  # the same, of an episode, as it was kept before the server started
         self._ready: int | None = None  # its entry, when a Pause held it while the device woke up: Play is for it, whatever the device has on
         self._fresh = False  # it was chosen then, and never played: from its beginning
         self._hushed = 0.0  # when: what the device plays by itself as it wakes up is paused about then
@@ -472,6 +473,9 @@ class Player:
             e.uncounted = e.entry in guests
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
         self.ended = saved.get("ended") is True
+        if 0 <= self.index < len(self.queue) and not self.ended and (at := self._begins_at(self.index)):
+            self._slept = self._kept_place = (self.queue[self.index].entry, at)  # as after a sleep, until the device tells of its own
+            self.position = at
         self.repeat = saved.get("repeat") if saved.get("repeat") in REPEAT_MODES else "off"
         self.shuffle = saved.get("shuffle") is True
         original = saved.get("original")
@@ -2456,6 +2460,8 @@ class Player:
                 vol = volume_db = None  # changed while we asked: the next reading tells
             qpos = self._queue_pos(pos.get("TrackURI", ""))
             ours = qpos is not None and qpos < len(self.queue) and self._is_our_host(pos.get("TrackURI", ""))
+            if self._slept and self._slept is self._kept_place and ours and qpos == self.index and self.position > 0 and not standby:
+                self._slept = None  # the server was away, and the device was not: it knows better
             held = self._held_position(self.position, self.transport == "PLAYING", qpos if ours else _theirs(elsewhere) if elsewhere else None)
             if held is not None:
                 self.position = held
