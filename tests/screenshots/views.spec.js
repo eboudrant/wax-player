@@ -1259,6 +1259,11 @@ test.describe('Profiles: who is listening', () => {
       await pollStatus();
     });
     await expect.poll(names).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
+    const touch = await page.locator('.person-line').last().evaluate(l => {
+      const [line, dots, pencil] = [l, l.querySelector('.person-handle'), l.querySelector('[title="Edit"]')].map(e => e.getBoundingClientRect());
+      return [dots.width, dots.height, line.right - dots.right, dots.left >= pencil.right];
+    });
+    expect(touch).toEqual([44, 44, 0, true]);  // room for a finger, and a miss does not open Edit
     const sent = [];
     page.on('request', r => { if (r.url().endsWith('/api/profiles/order')) sent.push(r.postDataJSON().ids.length); });
     await page.locator('#settings-profiles').evaluate(el => el.scrollIntoView({ block: 'center' }));
