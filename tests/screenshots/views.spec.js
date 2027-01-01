@@ -8564,6 +8564,21 @@ test.describe('podcasts', () => {
     await expect(title(1)).toBeFocused();
   });
 
+  test('one column: an episode\'s title has one line too, and two only where less movement is asked for', async ({ page }) => {
+    test.skip(isDesktop(page), 'a phone');
+    await openOne(page);
+    await page.locator('.pod-line').nth(1).click();
+    await expect(page.locator('body')).toHaveClass(/plays-episode/);
+    await page.evaluate(() => openNowPlaying());
+    await landed(page);
+    const title = page.locator('#npf-title'), lines = () => title.evaluate(e => Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight)));
+    await expect(title).toHaveClass(/cut/);
+    expect(await lines()).toBe(1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => NowPlaying.fitSoon());
+    await expect.poll(lines).toBe(2);
+  });
+
   test('an episode plays: 10 seconds back and forward, no shuffle, a heart, its notes, what its file is', async ({ page }) => {
     await openOne(page);
     const sent = [];

@@ -875,11 +875,11 @@ const NowPlaying = (() => {
   const _isUnder = () => $('np-full').classList.contains('npf-under');
 
   /** An episode's title has two lines, as its end tells one from another. One that needs more has one, and slides (longtitles.js).
-   * Beside the cover each title has one, and fades out where it is cut. */
+   * With the cover each title has one, and fades out where it is cut; under it an episode's keeps two where nothing may slide. */
   function _cutTitle() {
     const title = $('npf-title'), under = _isUnder();
     const cut = () => title.classList.toggle('cut', title.classList.contains('sliding') || title.scrollWidth > title.clientWidth + 1);
-    if (under) { title.classList.add('one-line'); cut(); return; }
+    if (under || (motionOk() && $('np-full').classList.contains('npf-one'))) { title.classList.add('one-line'); cut(); return; }
     if (title.classList.contains('sliding')) return;
     title.classList.remove('one-line');
     if (isEpisode(playerState?.track)) title.classList.toggle('one-line', title.scrollHeight > title.clientHeight + parseFloat(getComputedStyle(title).fontSize) / 2);

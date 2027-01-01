@@ -9,7 +9,8 @@ sign of the VU meters. On a phone the volume was the lowest row, where a drag se
 - The heart is in the buttons' row, and a short volume in the top bar. On a window narrower than 1100 the device's name would have no room in the middle: the volume stands above the buttons, as in one column.
 - The title has one line, episodes too, and fades out where it is cut. It slides once to its end when it begins. The mouse on it shows the whole name, and nothing slides meanwhile.
 - One column: cover, waveform, text, volume, buttons. The waveform is half as high again where there is room, for which the cover gives 5 % of its width at most; the heart is at the right of the artist;
-  the volume is one sign, the slider and the number. Without a volume the place goes to the cover.
+  the volume is one sign, the slider and the number. Without a volume the place goes to the cover. The title
+  has one line here too, and an episode's two only where less movement is asked for.
 - A phone on its side and the big meters stay as they were.
 
 ## Changes
