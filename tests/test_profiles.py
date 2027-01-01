@@ -111,7 +111,7 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual(self.user_db("SELECT tag, created, added_by FROM album_tags"), [("late night", 5, "main")])
         pk = [r[1] for r in sorted(self.user_db("PRAGMA table_info(likes)"), key=lambda r: r[5]) if r[5]]
         self.assertEqual(pk, ["profile", "kind", "key"])  # one like of each album per person
-        self.assertEqual(profiles.all_profiles(), [{"id": "main", "name": "Me", "color": "", "can_edit": True}])
+        self.assertEqual(profiles.all_profiles(), [{"id": "main", "name": "Me", "color": "sand", "can_edit": True, "place": 0}])
         self.assertEqual(self.user_db("PRAGMA integrity_check"), [("ok",)])
 
     def test_it_runs_once(self):
@@ -556,6 +556,40 @@ class PeopleTest(Library):
             profiles.add(f"Guest {len(profiles.public())}")
         self.refused(409, profiles.add, "One more")
 
+    def test_their_order(self):
+        """On the screen only: the first one goes on being who a request without a profile is about."""
+        kim = profiles.add("Kim")
+        colors = {p["id"]: p["color"] for p in profiles.public()}
+        n = profiles.changes
+        profiles.order([kim, "main", "sam"])
+        self.assertEqual((self.names(), profiles.changes), (["Kim", "Me", "Sam"], n + 1))
+        self.assertEqual({p["id"]: p["color"] for p in profiles.public()}, colors, "no colour of its own: it keeps the one it was shown in")
+        profiles.order([kim, "main", "sam"])
+        self.assertEqual(profiles.changes, n + 1, "nothing new")
+        self.assertEqual((profiles.chosen(""), profiles.chosen("nobody")), ("main", "main"))
+        lee = profiles.add("Lee")
+        self.assertEqual(self.names(), ["Kim", "Me", "Sam", "Lee"], "a new one comes last")
+        for ids in ([kim, "main", "sam"], [kim, "main", "sam", lee, lee], [kim, "main", "sam", "nobody"], []):
+            self.refused(409, profiles.order, ids)
+        for ids in (None, "main", {"main": 1}, [1, 2, 3, 4], [["main"]]):
+            self.refused(400, profiles.order, ids)
+        profiles.remove(kim)
+        profiles.change("main", {"name": "Robin"})
+        database.connect(Path(self.tmp.name) / "library.db", Path(self.tmp.name) / "user.db")  # and after a restart
+        self.assertEqual(self.names(), ["Robin", "Sam", "Lee"])
+        profiles.order([lee, "sam", "main"])
+        self.assertEqual(self.names(), ["Lee", "Sam", "Robin"])
+
+    def test_a_table_of_before_the_order_and_a_version_that_knows_none(self):
+        c = database.conn()
+        c.execute("ALTER TABLE u.profiles DROP COLUMN place")
+        profiles.setup(c)
+        self.assertEqual(self.names(), ["Me", "Sam"])
+        profiles.order(["sam", "main"])
+        c.execute("INSERT INTO u.profiles (id, name, color, can_edit, created) VALUES ('kim', 'Kim', '', 0, 1)")  # as versions before it write
+        profiles.setup(c)
+        self.assertEqual(self.names(), ["Sam", "Me", "Kim"])
+
     def test_only_an_empty_one_goes(self):
         self.refused(409, profiles.remove, "main")
         for sql in (
@@ -644,6 +678,11 @@ class RequestTest(Library):
         self.assertEqual(self.ask("/api/profiles", {"name": "alex"})[0], 409)
         self.assertEqual(self.ask("/api/profiles", {})[0], 400)
         self.assertEqual(self.ask("/api/profiles/nobody", {"name": "x"})[0], 404)
+        status, answer = self.ask("/api/profiles/order", {"ids": ["sam", kim, "main"]})
+        self.assertEqual((status, [p["name"] for p in answer["profiles"]]), (200, ["Sam", "Alex", "Me"]))
+        self.assertEqual([p["name"] for p in self.ask("/api/status")[1]["profiles"]], ["Sam", "Alex", "Me"])
+        self.assertEqual(self.ask("/api/profiles/order", {"ids": ["sam"]})[0], 409)
+        self.assertEqual(self.ask("/api/profiles/order", {"ids": ["main", "sam", kim]})[0], 200)
         self.assertEqual(self.ask(f"/api/profiles/{kim}/remove", {}, {"CF-Connecting-IP": "203.0.113.9"})[0], 403)
         self.ask("/api/like", {"kind": "track", "id": 1, "liked": True}, {"X-Wax-Profile": kim})
         self.assertEqual(self.ask(f"/api/profiles/{kim}/remove", {})[0], 409)

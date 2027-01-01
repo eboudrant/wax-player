@@ -10,7 +10,6 @@ const Playlists = (() => {
   const AGAIN_AFTER = 2000;  // ms: the tab drawn again sooner (somebody types in the search) does not ask the server
   const PATIENCE = 20000;    // ms: a change without an answer by then has failed, and the next one gets its turn
   const PART = 300;          // lines drawn at a time: more come while scrolling
-  const EDGE = 90;           // px: a line dragged this near to the top or the bottom scrolls the page
   const AT_ONCE = 4000;      // tracks in one request outside, where it may have 64 KB
   const SORTS = [['changed', 'Recent'], ['name', 'Name']];
   const ICON = 'bi-music-note-list';
@@ -237,7 +236,7 @@ const Playlists = (() => {
       return false;
     }
     if (mine !== opened || currentView !== 'playlist') return null;
-    if (page && (drag || waiting || at !== changes)) {  // it was read before a change was made here
+    if (page && (drag?.on() || waiting || at !== changes)) {  // it was read before a change was made here
       stale = true;
       _catchUp();
       return null;
@@ -250,7 +249,7 @@ const Playlists = (() => {
 
   /** Reads the open playlist again when something was amiss and nothing is on its way. Cannot it be had, the next change tries again. */
   async function _catchUp() {
-    if (!stale || waiting || drag || !page || currentView !== 'playlist') return;
+    if (!stale || waiting || drag?.on() || !page || currentView !== 'playlist') return;
     stale = false;
     if (await _read(page.id, true) === false) stale = true;
   }
@@ -345,7 +344,7 @@ const Playlists = (() => {
     const end = $('playlist-more');
     if (!end) return;
     more = new IntersectionObserver(es => {
-      if (drag || !es.some(e => e.isIntersecting)) return;
+      if (drag?.on() || !es.some(e => e.isIntersecting)) return;
       shown += PART;
       _drawLines();
     }, { rootMargin: '1200px' });
@@ -380,7 +379,7 @@ const Playlists = (() => {
   const episodeHere = id => page?.items.find(i => i.id === id && canPlay(i));
 
   function linesAgain() {
-    if (drag || !page?.items.some(isEpisode)) return;
+    if (drag?.on() || !page?.items.some(isEpisode)) return;
     const on = episodeHere(playerState?.track?.id);
     for (const i of page.items) if (on && i.id === on.id) i.position = on.position;  // it may be in it twice
     _drawLines();
@@ -407,7 +406,7 @@ const Playlists = (() => {
       return answer;
     }
     if (!flow.waiting && flow.failed) {
-      if (drag) _drop(false);  // its places are those of the lines that go now
+      drag?.cancel();  // its places are those of the lines that go now
       p.items = flow.sure;
       _drawPage();
     }
@@ -440,7 +439,7 @@ const Playlists = (() => {
 
   // ── the order: a line is dragged by its handle, or moved with the arrow keys while the handle has the focus ──
 
-  let drag = null;  // { rows, row, from, to, h, y, scroll, at, moved, timer }
+  let drag = null;  // LineDrag (linedrag.js), once the first playlist is open
 
   /** The line `from` goes to the place `to`: behind the one that is before it then. */
   function _move(from, to) {
@@ -451,38 +450,8 @@ const Playlists = (() => {
     });
   }
 
-  function _follow() {
-    const { rows, row, from, h } = drag;
-    const dy = drag.at - drag.y + window.scrollY - drag.scroll;
-    const to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
-    row.style.transform = `translateY(${Math.max(-from * h, Math.min((rows.length - 1 - from) * h, dy))}px)`;
-    if (to === drag.to) return;
-    for (let i = Math.min(to, drag.to, from); i <= Math.max(to, drag.to, from); i++) {
-      if (i === from) continue;
-      rows[i].style.transform = i > from && i <= to ? `translateY(${-h}px)` : i < from && i >= to ? `translateY(${h}px)` : '';
-    }
-    drag.to = to;
-  }
-
-  function _scrollAlong() {
-    const bar = $('now-playing')?.getBoundingClientRect();
-    const bottom = bar?.height ? Math.min(bar.top, innerHeight) : innerHeight;
-    const by = !drag.moved ? 0 : drag.at < EDGE + 60 ? -1 : drag.at > bottom - EDGE ? 1 : 0;
-    if (by) {
-      window.scrollBy(0, by * 9);
-      _follow();
-    }
-    drag.timer = requestAnimationFrame(_scrollAlong);
-  }
-
-  function _drop(keep) {
-    const { rows, row, from, to, timer } = drag;
-    cancelAnimationFrame(timer);
-    drag = null;
-    document.body.classList.remove('pl-dragging');
-    row.classList.remove('dragged');
-    rows.forEach(r => { r.style.transform = ''; });
-    if (keep && to !== from) return _move(from, to);
+  /** Let go where it was. */
+  function _stayed() {
     const end = $('playlist-more');
     if (end) {  // it may have come near meanwhile: looked at again
       more.unobserve(end);
@@ -493,24 +462,7 @@ const Playlists = (() => {
 
   function _listen() {
     const box = $('playlist-body');
-    box.addEventListener('pointerdown', e => {
-      const handle = e.target.closest('.pl-handle');
-      if (!handle || e.button !== 0 || drag) return;
-      const rows = [...box.querySelectorAll('.pl-line')], row = handle.closest('.pl-line'), from = rows.indexOf(row);
-      handle.setPointerCapture(e.pointerId);
-      drag = { rows, row, from, to: from, h: row.offsetHeight, y: e.clientY, at: e.clientY, scroll: window.scrollY, moved: false, timer: 0 };
-      row.classList.add('dragged');
-      document.body.classList.add('pl-dragging');
-      drag.timer = requestAnimationFrame(_scrollAlong);
-    });
-    box.addEventListener('pointermove', e => {
-      if (!drag) return;
-      drag.at = e.clientY;
-      drag.moved ||= Math.abs(drag.at - drag.y) > 4;  // a press alone moves nothing
-      if (drag.moved) _follow();
-    });
-    box.addEventListener('pointerup', () => { if (drag) _drop(true); });
-    box.addEventListener('pointercancel', () => { if (drag) _drop(false); });
+    drag = LineDrag(box, { line: '.pl-line', handle: '.pl-handle', moved: _move, stayed: _stayed });
     box.addEventListener('click', e => {
       const row = e.target.closest('.pl-line');
       if (!row || e.target.closest('.pl-handle, .heart-btn')) return;
@@ -535,12 +487,11 @@ const Playlists = (() => {
     document.addEventListener('keydown', _escape);
     window.addEventListener('pagehide', _sendAll);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && currentView === 'playlist' && page && !drag) _read(page.id, true);
+      if (!document.hidden && currentView === 'playlist' && page && !drag?.on()) _read(page.id, true);
     });
   }
 
   function _escape(e) {
-    if (drag && e.key === 'Escape') { _drop(false); return; }
     if (currentView === 'playlist' && e.key === 'Escape' && !AppModal.top() && !queueIsOpen() && !e.target.closest?.('input, select')) close();
   }
 
@@ -755,7 +706,7 @@ const Playlists = (() => {
 
   /** Another person listens here now (profiles.js): their own ones. */
   function again() {
-    if (drag) _drop(false);
+    drag?.cancel();
     person++;
     seq++;
     opened++;

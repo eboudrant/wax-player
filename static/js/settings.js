@@ -1142,7 +1142,7 @@ const SettingsNav = (() => {
     ['Meter sensitivity', 'devices', 'device:meters', 'meters vu needles offset percent high low calm'],
     ['Rated power of the amplifier', 'devices', 'device:meters', 'watts blue amber silver meters'],
     ['Meters and the volume', 'devices', 'device:meters', 'follow volume full scale level needles'],
-    ['Profiles: who listens', 'profiles', '#settings-profiles', 'people person user account family name colour color likes history'],
+    ['Profiles: who listens', 'profiles', '#settings-profiles', 'people person user account family name colour color likes history order sort move'],
     ['Admin PIN', 'profiles', '#settings-pin', 'lock password code children kids protect admins'],
     ['Add a profile', 'profiles', '#profile-add', 'new person user people family'],
     ["The cover's colour in the player", 'appearance', '#settings-cover-colors', 'colour color cover art tint background player now playing off slight more'],

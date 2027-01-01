@@ -363,7 +363,7 @@ body { overscroll-behavior: none; }
 
 /* ── THE KEYBOARD ON CARDS AND ROWS (keys.js) ───────────────
    the title has the focus, the ring goes round what it stands for; what a mouse sees when it is over a row, a keyboard sees too */
-[data-act], .pl-handle { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
+[data-act], .pl-handle, .person-handle { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
 .queue-drawer [data-act] { scroll-margin: 3rem 0; }
 [data-act="row"]:focus { outline: none; }
 /* the keyboard's place, in the theme's colour instead of the browser's blue; :where: any rule of its own for something wins */
@@ -1054,13 +1054,15 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pl-text .pod-bar { position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; margin: 0; }  /* not taller for it: a dragged line counts on equal ones */
 .pl-line.gone { cursor: default; }
 .pl-line.gone > :not(.track-end, .pl-handle, .pl-text), .pl-line.gone .pl-title { opacity: 0.45; }  /* not the words that say why */
-.pl-handle { height: 40px; color: rgb(var(--wx-outline)); cursor: grab; touch-action: none; }  /* a finger on it moves the line, not the page */
-.pl-handle:hover { color: rgb(var(--wx-on-surface)); }
-.pl-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
-.pl-dragging .pl-line { transition: transform 0.15s; }
-.pl-dragging .pl-line.dragged { z-index: 2; transition: none; background: rgb(var(--wx-surface-top)); border-radius: var(--wx-radius-lg); box-shadow: var(--wx-elevation-5); }
+.pl-handle, .person-handle { height: 40px; color: rgb(var(--wx-outline)); cursor: grab; touch-action: none; }  /* a finger on it moves the line, not the page */
+.pl-handle:hover, .person-handle:hover { color: rgb(var(--wx-on-surface)); }
+#settings-profiles .person-handle { width: 32px; margin: 0 -8px 0 -12px; }
+/* a line that is dragged, and those that make room (linedrag.js) */
+.line-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.line-dragging :is(.pl-line, .person-line) { transition: transform 0.15s; }
+.line-dragging :is(.pl-line, .person-line).dragged { position: relative; z-index: 2; transition: none; background: rgb(var(--wx-surface-top)); border-radius: var(--wx-radius-lg); box-shadow: var(--wx-elevation-5); }
 @media (max-width: 639px) { .pl-line { gap: 0.5rem; grid-template-columns: 22px 40px minmax(0, 1fr) auto; } .pl-line .track-end { margin-left: 0.5rem; } }
-@media (prefers-reduced-motion: reduce) { .pl-dragging .pl-line { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .line-dragging :is(.pl-line, .person-line) { transition: none; } }
 
 /* ── podcasts (podcasts.js) ─────────────────────────────── */
 .pod-heading { margin-bottom: 0.9rem; font-family: var(--wx-font-headline); font-size: var(--wx-text-lg); font-weight: 700; color: rgb(var(--wx-on-surface)); }

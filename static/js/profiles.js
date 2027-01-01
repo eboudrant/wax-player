@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────
 const Profiles = (() => {
   const $ = id => document.getElementById(id);
-  let list = [];      // [{ id, name, color }], from /api/status: the first one is who everything of before belongs to
+  let list = [];      // [{ id, name, color }], from /api/status: the first one is in the order of the server
   let asked = '';     // the choices last written in "Who is listening?"
   let shown = '';     // what the marks on the page were drawn from
   let answering = ''; // who the server's last status was about
@@ -15,9 +15,14 @@ const Profiles = (() => {
   let opened = 0;  // dialogs so far: an answer that is late is not for the next one
   let editing = '';   // the profile being changed in the dialog, '' for a new one
   let lookedAt = 0;
+  let drag = null;    // LineDrag: a line of Settings > Profiles that is held
+  let ordered = null; // the ids in the order chosen here, until the server has it
+  let ordering = false;
 
   const several = () => list.length > 1;
   const find = id => list.find(p => p.id === id);
+  /** Who everything of before belongs to, wherever it stands in the order. */
+  const first = () => find('main');
   /** Who listens here: the one chosen, else the one the server answers for. */
   const me = () => find(WaxProfile.get()) || find(answering) || list[0] || null;
 
@@ -58,7 +63,7 @@ const Profiles = (() => {
   /** With every status: who there is. Somebody new, another name, or the one chosen here is gone. */
   function seen(s) {
     if (!Array.isArray(s.profiles)) return;
-    list = s.profiles;
+    list = _inOrder(s.profiles);
     Admins.take(s.admin);
     answering = s.profile || '';
     const mine = WaxProfile.get();
@@ -188,14 +193,22 @@ const Profiles = (() => {
   }
 
   function _take(r) {
+    drag?.cancel();  // its places are those of the lines that go now
     choices = r;
-    list = r.profiles.map(({ id, name, color, admin }) => ({ id, name, color, admin }));
+    list = _inOrder(r.profiles.map(({ id, name, color, admin }) => ({ id, name, color, admin })));
     answering = r.profile;
     Admins.renderPin(me());
+    _drawLines();
+    $('profile-hint').classList.toggle('hidden', !(several() && first()?.name === 'Me'));
+    $('profile-add').disabled = list.length >= r.most;
+  }
+
+  function _drawLines() {
+    const held = document.activeElement?.closest('.person-handle')?.closest('.person-line').dataset.profile;
     SettingsNav.summary('profiles', several() ? list.map(p => p.name).join(', ') : 'Only you');
     const here = me()?.id;
     $('settings-profiles').innerHTML = list.map(p => `
-      <div class="flex items-center gap-4 bg-surface-low rounded-lg px-4 py-3" data-profile="${esc(p.id)}">
+      <div class="person-line flex items-center gap-4 bg-surface-low rounded-lg px-4 py-3" data-profile="${esc(p.id)}">
         ${mark(p)}
         <span class="flex-1 min-w-0">
           <span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
@@ -203,9 +216,65 @@ const Profiles = (() => {
         </span>
         ${several() && p.id !== here ? `<button class="btn-ghost-new" data-profile="${esc(p.id)}" data-on-click="Profiles.choose(this.dataset.profile)">Listen as</button>` : ''}
         <button class="track-action" data-profile="${esc(p.id)}" data-on-click="Profiles.edit(this.dataset.profile)" title="Edit" aria-label="Edit ${esc(p.name)}"><i class="bi bi-pencil"></i></button>
+        ${several() ? `<button class="person-handle" title="Move" aria-label="Move ${esc(p.name)}: arrow keys, up or down"><i class="bi bi-grip-vertical"></i></button>` : ''}
       </div>`).join('');
-    $('profile-hint').classList.toggle('hidden', !(several() && list[0].name === 'Me'));
-    $('profile-add').disabled = list.length >= r.most;
+    if (held) _handle(held)?.focus();
+  }
+
+  // ── their order: a line is dragged by its dots, or moved with the arrow keys while the dots have the focus. It is the server's, the same everywhere ──
+
+  const _handle = id => document.querySelector(`.person-line[data-profile="${CSS.escape(id)}"] .person-handle`);
+
+  /** As chosen here, while the server is still being told: an answer that was on its way says the order of before. */
+  function _inOrder(people) {
+    const at = p => { const i = ordered ? ordered.indexOf(p.id) : 0; return i < 0 ? ordered.length : i; };
+    return [...people].sort((a, b) => at(a) - at(b));
+  }
+
+  function _move(from, to) {
+    const ids = list.map(p => p.id);
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    ordered = ids;
+    list = _inOrder(list);
+    _drawLines();
+    _sendOrder();
+  }
+
+  /** One after another: the last order is the one that stays. */
+  async function _sendOrder() {
+    if (ordering) return;
+    ordering = true;
+    try {
+      let r, sent;
+      do {
+        sent = ordered;
+        r = await _post('/api/profiles/order', { ids: sent });
+      } while (sent !== ordered);
+      ordered = null;
+      _take(r);
+    } catch (e) {
+      ordered = null;
+      toast('Could not save the order', 'error');
+      await renderSettingsPage();
+    } finally {
+      ordering = false;
+    }
+    pollStatus();
+  }
+
+  const _lines = $('settings-profiles');
+  if (_lines) {  // not in the component lab
+    drag = LineDrag(_lines, { line: '.person-line', handle: '.person-handle', moved: _move });
+    _lines.addEventListener('keydown', e => {
+      const by = { ArrowUp: -1, ArrowDown: 1 }[e.key], handle = e.target.closest('.person-handle');
+      if (!by || !handle) return;
+      e.preventDefault();
+      const id = handle.closest('.person-line').dataset.profile, from = list.findIndex(p => p.id === id), to = from + by;
+      if (from < 0 || to < 0 || to >= list.length) return;
+      _move(from, to);
+      $('profile-say').textContent = `${list[to].name}, ${to + 1} of ${list.length}`;
+      _handle(id)?.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   // ── a new one, or another name or colour ─────────────────
@@ -220,8 +289,8 @@ const Profiles = (() => {
     if (!choices) return;
     // before the second person: "Me" would say nothing to them
     opened++;
-    naming = !id && !several() && list[0]?.name === 'Me';
-    _fill(naming ? list[0].id : id);
+    naming = !id && !several() && first()?.name === 'Me';
+    _fill(naming ? first().id : id);
     AppModal.show('profile-modal');
     $('profile-name').focus();
   }
@@ -306,7 +375,7 @@ const Profiles = (() => {
       return;
     }
     // whoever makes the first other person is the one who was here: this browser is not asked
-    if (!WaxProfile.get()) WaxProfile.set(list[0].id);
+    if (!WaxProfile.get()) WaxProfile.set(me().id);
     const done = await _save(() => _post('/api/profiles', { name, color, ...admin }));
     if (done) toast(`${name} can now be chosen with the letter at the top`, 'success');
   }

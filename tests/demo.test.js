@@ -315,6 +315,11 @@ test('admins: the first profile may be one no longer, one always stays', () => {
   post('/api/profiles/main', { name: 'Kim' });
   assert.deepEqual(get('/api/status').profiles.map(p => p.admin), [false, true], 'another name changes nothing of it');
   assert.equal(post(`/api/profiles/${sam}`, { admin: false }).status, 409);
+  assert.equal(post('/api/profiles/order', { ids: [sam] }).status, 409);
+  assert.deepEqual(post('/api/profiles/order', { ids: [sam, 'main'] }).body.profiles.map(p => p.name), ['Sam', 'Kim']);
+  post('/api/profiles/main', { name: 'Robin' });
+  assert.deepEqual(get('/api/status').profiles.map(p => p.name), ['Sam', 'Robin'], 'another name keeps its place');
+  post('/api/profiles/order', { ids: ['main', sam] });
   assert.equal(post(`/api/profiles/${sam}/remove`).status, 409);
   assert.equal(post('/api/admin/pin', { pin: '4821' }).status, 403);
 });
