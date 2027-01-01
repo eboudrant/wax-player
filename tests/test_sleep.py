@@ -301,28 +301,40 @@ class SleepTest(unittest.TestCase):
                     self.pl.go_to_sleep()
                 self.assertEqual(self.pl.state()["standby"], asleep)
 
-    def test_an_album_chosen_as_the_power_goes_wakes_it_again(self):
-        self.pl.play_tracks([1, 2], 0)
-        self.poll("PLAYING", 50)
-        power, said, others = streammagic.set_power, [], []
+    def test_an_album_chosen_as_it_goes_to_sleep_wakes_it_again(self):
+        """Chosen while its place is written down, or while the power goes: it waits, and wakes the device."""
+        power, close = streammagic.set_power, self.pl._close_listen
+        for when in ("its place is written down", "the power goes"):
+            with self.subTest(when):
+                self.pl.play_tracks([1, 2], 0)
+                self.poll("PLAYING", 50)
+                said, others = [], []
 
-        def slow(dev, on):
-            said.append(on)
-            if not on:
-                others.append(threading.Thread(target=self.pl.play_tracks, args=([4, 3], 0)))
-                others[0].start()
-                until = time.monotonic() + 5
-                while not self.pl._waiting and time.monotonic() < until:
-                    time.sleep(0.01)
-                self.assertTrue(self.pl.lock.acquire(timeout=1), "the other buttons do not wait for the power")
-                self.pl.lock.release()
-            power(dev, on)
+                def choose(others=others):
+                    others.append(threading.Thread(target=self.pl.play_tracks, args=([4, 3], 0)))
+                    others[0].start()
+                    until = time.monotonic() + 5
+                    while not self.pl._waiting and time.monotonic() < until:
+                        time.sleep(0.01)
 
-        with mock.patch.object(streammagic, "set_power", side_effect=slow):
-            self.pl.go_to_sleep()
-            others[0].join(10)
-        self.assertEqual((said, self.tracks()), ([False, True], ([4, 3], 0)))
-        self.assertEqual((self.pl.state()["standby"], self.pl.state()["playing"]), (False, True))
+                def write(*a, when=when, others=others, choose=choose, **k):
+                    if when == "its place is written down" and not others:
+                        choose()
+                    return close(*a, **k)
+
+                def slow(dev, on, when=when, said=said, choose=choose):
+                    said.append(on)
+                    if not on and when == "the power goes":
+                        choose()
+                        self.assertTrue(self.pl.lock.acquire(timeout=1), "the other buttons do not wait for the power")
+                        self.pl.lock.release()
+                    power(dev, on)
+
+                with mock.patch.object(streammagic, "set_power", side_effect=slow), mock.patch.object(self.pl, "_close_listen", side_effect=write):
+                    self.pl.go_to_sleep()
+                    others[0].join(10)
+                self.assertEqual((said, self.tracks()), ([False, True], ([4, 3], 0)))
+                self.assertEqual((self.pl.state()["standby"], self.pl.state()["playing"], self.pl._going), (False, True, False))
 
     def test_pause_while_the_device_wakes_up_wins(self):
         listen = {"track_id": 3, "outcome": "stopped", "position": 60, "duration": 200}

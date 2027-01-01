@@ -2381,21 +2381,22 @@ class Player:
             self._poll()  # the exact place
         has_standby = streammagic.supported(dev)
         with self._powering:
-            if (state := self._lie_down(dev, number, ours, has_standby)) is not None:
-                return state
+            self._going = has_standby  # who wants music from here on waits for it, and wakes it up. Set before it is looked whether somebody does
             try:
+                if (state := self._lie_down(number, ours, has_standby)) is not None:
+                    return state
                 if has_standby:
                     streammagic.set_power(dev, False)
-            finally:
                 with self.lock:
-                    self._going = False
-            with self.lock:
-                self.sleep.cancel()
-                self.version += 1
-                self.standby = self.standby or has_standby  # it has just said so: no later than this does music have to wake it
+                    self.sleep.cancel()
+                    self.version += 1
+                    self.standby = self.standby or has_standby  # it has just said so: before `_going` ends, or music would find neither
+                    self._told += 1
+            finally:
+                self._going = False
         return self._refresh()
 
-    def _lie_down(self, dev: Device, number: int, ours: bool, has_standby: bool) -> dict | None:
+    def _lie_down(self, number: int, ours: bool, has_standby: bool) -> dict | None:
         """(_powering held) All that is to be done before the power. Its state when it stays awake after all."""
         with self.lock:
             if self._wanted > number or (ours and not 0 <= self.index < len(self.queue)):  # the music was taken to another device meanwhile
@@ -2405,7 +2406,6 @@ class Player:
                     stopped = self.transport in ("STOPPED", "NO_MEDIA_PRESENT")  # then the history says where, if part way
                     self._slept = (self.queue[self.index].entry, 0.0 if stopped else self.goes_on_from())
                 self._close_listen("stopped")  # the history has the place too
-            self._going = has_standby  # who wants music from here on waits for it, and wakes it up
         return None
 
     def _wanted_awake(self) -> dict:
@@ -3476,7 +3476,8 @@ def set_power(udn: str, on: bool) -> None:
     if not pl or not pl.device:
         streammagic.set_power(dev, on)
     elif on:
-        streammagic.set_power(dev, True)
+        with pl._powering:
+            streammagic.set_power(dev, True)
         pl._refresh()
     else:
         pl.go_to_sleep()
