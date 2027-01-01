@@ -1768,6 +1768,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 if ssdp.is_at_home(url):
                     ctype, data = device.picture(url, MAX_ART_BYTES)
+                elif not config.METADATA_ONLINE:
+                    return self._404()
                 else:
                     status, said, data = outward.fetch(url, outward.COVER)
                     ctype = said.get("Content-Type", "") if status == 200 else ""

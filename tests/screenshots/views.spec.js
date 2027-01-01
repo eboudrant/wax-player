@@ -3148,6 +3148,18 @@ test.describe('Player', () => {
     await expect(page.locator('#now-playing')).toHaveScreenshot('seek-line.png');
   });
 
+  test('the cover of another source that does not come: the empty one', async ({ page }) => {
+    const now = { title: 'Morning Show', artist: 'Radio Example', album: '', source: 'Internet Radio', duration: 0, encoding: '', state: 'play', art: 'abc123' };
+    await openLibrary(page, { player: { track: null, external: true, now, playing: true, position: 1260 } });
+    await page.route('**/api/player/art**', r => r.fulfill({ status: 404, body: '' }));
+    await page.reload();
+    await expect(page.locator('#np-art i.bi-vinyl.text-xl')).toBeVisible();
+    await expect(page.locator('#np-art img')).toHaveCount(0);
+    await page.locator('#np-art').click();
+    await expect(page.locator('#npf-cover i.bi-vinyl')).toBeVisible();
+    await expect(page.locator('#npf-cover img')).toHaveCount(0);
+  });
+
   test('another source on the device', async ({ page }) => {
     const now = { title: 'Morning Show', artist: 'Radio Example', album: '', source: 'Internet Radio', duration: 0, encoding: '', state: 'play', art: 'abc123' };
     await openLibrary(page, { player: { track: null, external: true, now, playing: true, position: 1260, has_next: true, has_previous: true } });

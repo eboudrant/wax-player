@@ -745,7 +745,7 @@ function _applyState(s, sent) {
   const src = t && t.art_hash ? `/art/${t.art_hash}-300.jpg` : now?.art ? `/api/player/art?v=${encodeURIComponent(now.art)}&zone=${encodeURIComponent(s.zone || '')}` : '';
   if (art.dataset.src !== src) {
     art.dataset.src = src;
-    art.innerHTML = src ? `<img alt="" src="${esc(src)}" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
+    art.innerHTML = src ? `<img alt="" src="${esc(src)}" data-broken="playing" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-xl text-outline-v"></i>';
   }
   const idleQueue = !t && !s.external;
   const title = document.getElementById('np-title');

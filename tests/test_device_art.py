@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from unittest import mock
 
-from server import handler, outward, player
+from server import config, handler, outward, player
 from server.upnp import ssdp
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(40)
@@ -114,6 +114,12 @@ class DeviceArtTest(unittest.TestCase):
                 self.assertEqual(got if isinstance(got, int) else got[0], wanted)
                 fetch.assert_called_once_with(url, outward.COVER)
                 handler._art_cache.clear()
+        with mock.patch.object(config, "METADATA_ONLINE", False), mock.patch.object(outward, "fetch") as fetch:
+            self.assertEqual(self.ask(url), 404)
+            fetch.assert_not_called()
+            with self.at_home(f"{self.at}/a.png"):
+                self.assertEqual(self.ask(f"{self.at}/a.png")[0], 200, "the device's own")
+            handler._art_cache.clear()
         for error in (outward.Refused("address"), OSError("refused")):
             with mock.patch.object(outward, "fetch", side_effect=error):
                 self.assertEqual(self.ask(url), 404)
