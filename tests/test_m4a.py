@@ -1,5 +1,6 @@
 """Music in .m4a files: AAC is in the library and goes to the players as it is; Apple Lossless, which many cannot play, is left out and counted."""
 
+import contextlib
 import shutil
 import subprocess
 import tempfile
@@ -77,6 +78,7 @@ class M4aTest(unittest.TestCase):
         stats = libstats.library_stats()
         self.assertEqual([f["label"] for f in stats["formats"]], ["AAC"])
         self.assertEqual([q["label"] for q in stats["quality"]], ["Lossy"])
+        self.assertEqual(stats["resolutions"], [], "those are of lossless music")
 
     def read(self, **at):
         """How many files are asked what they are, in one scan."""
@@ -105,6 +107,19 @@ class M4aTest(unittest.TestCase):
         f.unlink()
         self.read(left_out=None)
         self.assertEqual(database.query("SELECT 1 FROM left_out"), [])
+
+    def test_a_scan_that_was_cut_short_leaves_nothing_behind(self):
+        """Between the word that it is left out and its going: the next scan ends it."""
+        f = self.music / "1.m4a"
+        made(f, "aac")
+        made(self.music / "2.m4a", "aac", no=2)
+        scanner.scan()
+        made(f, "alac")
+        with mock.patch.object(scanner.moved, "remember", side_effect=OSError("the disk is full")), contextlib.suppress(OSError):
+            scanner.scan()
+        self.clear()
+        self.assertEqual(self.read(), 0)
+        self.assertEqual([r["path"] for r in database.query("SELECT path FROM tracks")], ["2.m4a"])
 
     def test_a_folder_that_is_away_keeps_what_was_found_out(self):
         made(self.music / "Lossless" / "1.m4a", "alac")
