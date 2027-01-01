@@ -673,52 +673,77 @@ class EpisodeTest(test_podcastrelay.Publisher):
         database.conn().execute("DELETE FROM u.podcast_episodes")
         self.assertEqual([e.track for e in self.a_player(queue_file=kept).queue], [1])
 
-    def test_its_place_is_there_before_play(self):
-        """The server starts, and the device has nothing of ours: where it goes on is shown, five seconds before its place as
-        always, and Play goes there."""
+    def started(self, *tracks, index=0):
+        """A queue as it was kept, and the server just started: it stands at the episode, whose place is 298."""
         kept = self.root / "queue.json"
         self.pl = self.a_player(queue_file=kept)
-        self.put(298)
-        self.pl.play_episode(self.number)
-        self.pl._save_queue()
-
-        def after(transport, rel, uri):
-            self.pl = self.a_player(queue_file=kept)
-            shown = self.pl.state()["position"]
-            self.dev.uri = uri
-            self.sought.clear()
-            return shown, self.poll(transport, rel)["position"]
-
-        ours = self.dev.uri
-        for transport, uri in (("STOPPED", ""), ("NO_MEDIA_PRESENT", ""), ("STOPPED", ours), ("PAUSED_PLAYBACK", ours)):
-            with self.subTest(transport, uri=bool(uri)):
-                self.assertEqual(after(transport, 0, uri), (293, 293))
-        for _ in range(3):  # started and stopped again, and nobody listened: the place does not wander
-            after("STOPPED", 0, "")
-            with mock.patch.dict(player._zones, {self.dev.udn: self.pl}):
-                player.keep_places()
-        self.assertEqual(self.place(), (298, 0))
-        self.pl.resume()
-        self.dev.transport = "PLAYING"
-        self.pl._poll()
-        self.until(lambda: self.sought)
-        self.assertEqual(self.sought, [player.hms(293)])
-        self.put(298)
-        self.assertEqual(after("PLAYING", 320, ours), (293, 320), "it played on meanwhile: the device knows better")
-        self.put(298)
-        self.assertEqual(after("PAUSED_PLAYBACK", 310, ours), (293, 310))
-        self.pl.ended = True
+        self.pl.queue, self.pl.index = player._entries(list(tracks) or [self.number]), index
+        for e in self.pl.queue:
+            e.kind = "audio/mpeg" if podcasts.is_one(e.track) else ""
         self.pl.version += 1
         self.pl._save_queue()
-        self.assertEqual(self.a_player(queue_file=kept).state()["position"], 0)
-
-    def test_a_song_begins_at_its_beginning_as_before(self):
-        kept = self.root / "queue.json"
+        self.put(298)
         self.pl = self.a_player(queue_file=kept)
-        self.pl.play_tracks([1])
-        self.pl._save_queue()
-        pl = self.a_player(queue_file=kept)
-        self.assertEqual((pl.state()["position"], pl._slept), (0, None))
+        self.dev.uri, self.dev.transport, self.dev.rel = "", "STOPPED", 0
+        self.dev.calls.clear()
+        self.sought.clear()
+
+    def did(self):
+        return [c[1] if isinstance(c, tuple) else c for c in self.dev.calls if (c[1] if isinstance(c, tuple) else c) in ("SetAVTransportURI", "Play", "Seek")]
+
+    def test_its_place_is_shown_before_play(self):
+        """The server starts, and the device has nothing of ours: where it goes on is shown, five seconds before its place as always."""
+        self.started()
+        self.assertEqual(self.pl.state()["position"], 293)
+        self.dev.uri = self.pl._item(0)[0]
+        self.assertEqual(self.poll("PAUSED_PLAYBACK", 0)["position"], 0, "Play alone goes on from there")
+        self.pl.standby = True
+        self.assertEqual(self.pl.state()["position"], 293, "it sleeps: Play wakes it, and gives it the episode anew")
+        self.pl.standby = False
+        for transport, ours in (("STOPPED", True), ("NO_MEDIA_PRESENT", False), ("STOPPED", False)):
+            self.dev.uri = self.pl._item(0)[0] if ours else ""
+            self.assertEqual(self.poll(transport, 0)["position"], 293, transport)
+        self.assertEqual(self.pl.position, 0, "only shown")
+        self.put(1200)  # listened to elsewhere meanwhile
+        self.assertEqual(self.pl.state()["position"], 1195)
+        with mock.patch.dict(player._zones, {self.dev.udn: self.pl}):
+            player.keep_places()
+        self.assertEqual(self.place(), (1200, 0))
+        self.pl.resume()
+        self.until(self.answered)
+        self.poll("PLAYING", 1)
+        self.until(lambda: self.sought)
+        self.assertEqual(self.sought, [player.hms(1195)], "Play goes where it is now, not where it was at the start")
+
+    def test_the_device_knows_better_than_what_is_shown(self):
+        for transport in ("PLAYING", "PAUSED_PLAYBACK"):
+            self.started()
+            self.dev.uri = self.pl._item(0)[0]
+            self.assertEqual(self.poll(transport, 320)["position"], 320)
+            self.assertEqual(self.poll("PAUSED_PLAYBACK", 0)["position"], 0, "its beginning, since")
+        self.started(self.number, 1)  # it went on by itself, and was paused there
+        self.dev.uri = self.pl._item(1)[0]
+        s = self.poll("PAUSED_PLAYBACK", 50, 200)
+        self.assertEqual((s["index"], s["position"]), (1, 50))
+
+    def test_what_is_shown_changes_no_command(self):
+        self.started(1, self.number, index=1)
+        self.poll("STOPPED", 0)
+        self.pl.previous()
+        self.assertEqual((self.pl.index, self.did()), (0, ["SetAVTransportURI", "Play"]), "Back: the song before, not the beginning of what never began")
+        self.started()
+        self.dev.uri = "http://radio.example/live"
+        s = self.poll("PAUSED_PLAYBACK", 77)
+        self.assertEqual((s["external"], s["position"]), (True, 77))
+        self.pl.resume()
+        self.assertEqual(self.did(), ["Play"], "Play is for the other source that it has on")
+
+    def test_a_song_and_a_queue_at_its_end_show_their_beginning(self):
+        self.started(1)
+        self.assertEqual(self.pl.state()["position"], 0)
+        self.started()
+        self.pl.ended = True
+        self.assertEqual(self.pl.state()["position"], 0)
 
     def test_played_by_hand_also_after_a_restart(self):
         self.pl.play_episode(self.number)

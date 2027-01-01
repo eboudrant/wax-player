@@ -395,7 +395,7 @@ class Player:
         self.sleep = sleeptimer.SleepTimer(self)  # server/sleeptimer.py
         self._quiet_since: float | None = None  # since when the device plays nothing (renderers.idle_sleep)
         self._slept: tuple[int, float] | None = None  # (entry, position) of our track when the device went to standby: it forgets
-        self._kept_place: tuple[int, float] | None = None  # the same, of an episode, as it was kept before the server started
+        self._unheard: int | None = None  # the entry, an episode, that was current when the server started, until it plays or a device has a place in it
         self._ready: int | None = None  # its entry, when a Pause held it while the device woke up: Play is for it, whatever the device has on
         self._fresh = False  # it was chosen then, and never played: from its beginning
         self._hushed = 0.0  # when: what the device plays by itself as it wakes up is paused about then
@@ -473,9 +473,8 @@ class Player:
             e.uncounted = e.entry in guests
         self.index = new_index if new_index >= 0 else (min(index, len(queue) - 1) if queue and index >= 0 else -1)
         self.ended = saved.get("ended") is True
-        if 0 <= self.index < len(self.queue) and not self.ended and (at := self._begins_at(self.index)):
-            self._slept = self._kept_place = (self.queue[self.index].entry, at)  # as after a sleep, until the device tells of its own
-            self.position = at
+        if (e := self._current()) and podcasts.is_one(e.track):
+            self._unheard = e.entry
         self.repeat = saved.get("repeat") if saved.get("repeat") in REPEAT_MODES else "off"
         self.shuffle = saved.get("shuffle") is True
         original = saved.get("original")
@@ -970,7 +969,7 @@ class Player:
         self.transport = "TRANSITIONING"  # until a poll sees the new track: a resume seek must not hit the previous one
         self.last_playing_position = 0.0
         self.listen_entry = None  # a new start of the same entry counts again
-        self._slept, self._ready, self.sleep.missed = None, None, 0.0
+        self._slept, self._ready, self._unheard, self.sleep.missed = None, None, None, 0.0
         self._started += 1
         self._asking, self._unasked_at = None, 0.0
         self._untold, self._silent_start, self._anew = None, None, None
@@ -985,6 +984,16 @@ class Player:
         """Where an episode begins for whoever it plays for. Music: at its start."""
         e = self.queue[pos]
         return podcasts.begins_at(e.track, profiles.chosen(e.by)) if podcasts.is_one(e.track) and not e.ear else 0.0
+
+    def _shown_at(self) -> float:
+        """(lock held) The position for a page. After a start of the server a device mostly has nothing of ours: then it is where Play goes on in an
+        episode, looked up anew each time. Only shown: whatever is done goes by what the device says."""
+        e = self._current()
+        if not e or e.entry != self._unheard or self.position or self.external or self.ended:
+            return self.position
+        # one that is awake and paused has it, at its beginning: Play alone goes on from there
+        begins_anew = self.standby or self._slept or self.transport in ("STOPPED", "NO_MEDIA_PRESENT", "")
+        return self._begins_at(self.index) if begins_anew else self.position
 
     def goes_on_from(self) -> float:
         """(lock held) Where the music goes on after it was taken off: where it is, or, for an episode that has not come to its place yet, there."""
@@ -1002,6 +1011,7 @@ class Player:
         at = self._begins_at(pos) if at is None else at
         self.index, self.position, self.duration, self.next_queued = pos, at, 0.0, None
         entry = self.queue[pos].entry
+        self._unheard = None
         self._slept, self._ready, self._fresh = (entry, at), entry, not at  # as after a sleep: the device does not have it
         self._hushed = time.time()
         self.listen_entry = None
@@ -2460,8 +2470,8 @@ class Player:
                 vol = volume_db = None  # changed while we asked: the next reading tells
             qpos = self._queue_pos(pos.get("TrackURI", ""))
             ours = qpos is not None and qpos < len(self.queue) and self._is_our_host(pos.get("TrackURI", ""))
-            if self._slept and self._slept is self._kept_place and ours and qpos == self.index and self.position > 0 and not standby:
-                self._slept = None  # the server was away, and the device was not: it knows better
+            if ours and (self.position > 0 or self.transport == "PLAYING"):
+                self._unheard = None
             held = self._held_position(self.position, self.transport == "PLAYING", qpos if ours else _theirs(elsewhere) if elsewhere else None)
             if held is not None:
                 self.position = held
@@ -3090,7 +3100,7 @@ class Player:
                 "by": profiles.chosen(entry.by) if (entry := self._current()) and not self.external else "",  # who it counts for
                 "now": now,  # the device's own playback (another source), when it tells
                 "track": track,
-                "position": self.position,
+                "position": self._shown_at(),
                 "index": self.index,
                 "queue_length": len(self.queue),
                 "queue_version": self.version,
