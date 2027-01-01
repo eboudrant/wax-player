@@ -1831,7 +1831,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             return self._music(p)
         finally:
-            debugmcp.note(self.path, self.headers.get("Range", ""), self._status_sent, time.monotonic() - began, self.client_address[0])
+            if not self.at_door:
+                debugmcp.note(p[7:].partition(".")[0], self.headers.get("Range", ""), self._status_sent, time.monotonic() - began, self.client_address[0])
 
     def _music(self, p: str):
         m = re.fullmatch(r"/media/([0-9]{1,18})(\.\w+)?", p)

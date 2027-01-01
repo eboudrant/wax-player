@@ -6,7 +6,7 @@ It is off, and for most people it should stay off.
 
 ## Before you turn it on
 
-**What the agent reads goes to the company that runs it.** That is the server's log, the names of your devices, and the titles of what plays. It never gets your PIN, passwords or keys, who listens, or your listening history.
+**What the agent reads goes to the company that runs it.** That is the server's log, the names of your devices, and the titles of what plays. It never gets your PIN, passwords or keys, the names of people, or your listening history.
 
 It works at home only, never from outside.
 
@@ -41,7 +41,7 @@ Take the line out again, and build and start the project. To make the old key us
 | `now` | What each device and browser plays as the server sees it, with its volume, and what a browser's page last said |
 | `episode` | One podcast episode: its kind of file, and why its waveform is there or not |
 | `work` | What runs in the background |
-| `requests` | What players asked for, and how long it took |
+| `requests` | When players asked for music, which part of a file, and how long it took, not which music |
 | `library` | Numbers of the library, and what was left out of it |
 
 In private listening the title is left out, and what somebody plays from outside is only counted.
