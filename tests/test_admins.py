@@ -32,7 +32,8 @@ CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/sett
 /api/outside/device /api/settings/podcasts /api/settings/small_stream /api/settings/jam""".split()
 OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser/sync /api/browser/select /api/browser/bye /api/history/12/play
 /api/like /api/outbox /api/scan /api/albums/3/tags /api/albums/3/details /api/albums/3/info/refresh /api/albums/3/cover /api/albums/3/cover/reset
-/api/albums/3/cover/upload /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
+/api/albums/3/cover/upload /api/albums/3/titles
+/api/albums/3/titles/find /api/sets /api/sets/refuse /api/sets/allow /api/renderers/search /api/renderers/select /api/renderers/power
 /api/renderers/volume_again /api/settings/theme /api/admin/unlock /api/admin/lock /api/admin/pin /api/outside/reserve /api/outside/prove
 /api/playlists /api/playlists/0123456789abcdef/add /api/podcasts/look /api/podcasts/add /api/podcasts/check /api/podcasts/1/remove
 /api/podcasts/1/restore /api/podcasts/episodes/100000000001 /api/podcasts/bookmark

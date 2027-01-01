@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 
-from server import albumedits, albumsets, database, spelling, userdata
+from server import albumedits, albumsets, database, spelling, tracktitles, userdata
 
 MOVED_SCHEMA = """
 CREATE TABLE IF NOT EXISTS gone_tracks (
@@ -185,6 +185,7 @@ def _has_own(c, key: str, paths: list[str]) -> bool:
     return any(
         c.execute("SELECT 1 FROM u.likes /* every profile */ WHERE kind = 'track' AND key = ?", (p,)).fetchone()
         or c.execute("SELECT 1 FROM u.playlist_tracks WHERE track_path = ?", (p,)).fetchone()
+        or c.execute("SELECT 1 FROM u.track_edits WHERE track_path = ?", (p,)).fetchone()
         for p in paths
     )
 
@@ -238,7 +239,7 @@ def follow(waiting: set[str] | frozenset = frozenset(), queued: set[int] | froze
     with database.lock():
         c, renumbered = database.conn(), False
         folders = _follow(c, waiting)
-        numbers = albumsets.renumbered(c)
+        numbers = albumsets.renumbered(c) | tracktitles.behind()
         c.commit()  # after an error the lock takes all of it back: what was noted is still there for the next scan
         going.clear()
     if folders:

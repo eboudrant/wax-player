@@ -467,7 +467,7 @@ def as_chosen(tracks: list[dict], discs: list[str]) -> list[dict]:
 def _set_tracks(discs: list[str]) -> list[dict]:
     """The tracks of these albums (their keys before the sets), as chosen: album by album, each in its own order."""
     rows = database.query(
-        f"SELECT t.id, t.path, t.title, {database.ARTIST} AS artist, t.duration, COALESCE(t.home_disc, t.disc_no) AS disc_no,"  # nosec B608
+        f"SELECT t.id, t.path, {database.TITLE} AS title, {database.ARTIST} AS artist, t.duration, COALESCE(t.home_disc, t.disc_no) AS disc_no,"  # nosec B608
         " t.track_no, COALESCE(d.art_hash, a.art_hash) AS art_hash,"
         f" {database.HOME_KEY} AS key FROM json_each(?) k CROSS JOIN tracks t ON t.home_key = k.value JOIN albums a ON a.id = t.album_id"
         " LEFT JOIN set_discs d ON d.disc_key = t.home_key",

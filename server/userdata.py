@@ -218,6 +218,8 @@ def _move_tracks(c, moves: dict[str, str]) -> None:
         c.execute("UPDATE u.playlist_tracks SET track_path = ? WHERE track_path = ?", (new, old))
         c.execute("UPDATE OR IGNORE u.album_set_tracks SET track_path = ? WHERE track_path = ?", (new, old))
         c.execute("DELETE FROM u.album_set_tracks WHERE track_path = ?", (old,))
+        c.execute("UPDATE OR IGNORE u.track_edits SET track_path = ? WHERE track_path = ?", (new, old))
+        c.execute("DELETE FROM u.track_edits WHERE track_path = ?", (old,))
 
 
 # ── tags ──────────────────────────────────────────────────
@@ -388,7 +390,7 @@ def set_like(kind: str, item_id: int, liked: bool) -> bool:
 def liked_tracks() -> list[dict]:
     """Liked tracks still in the library, most recently liked first."""
     return database.query(
-        f"SELECT t.id, t.title, {database.ARTIST} AS artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - a constant
+        f"SELECT t.id, {database.TITLE} AS title, {database.ARTIST} AS artist, t.duration, t.album_id, a.title AS album, a.art_hash"  # nosec B608 - a constant
         " FROM u.likes l JOIN tracks t ON t.path = l.key JOIN albums a ON a.id = t.album_id"
         " WHERE l.profile = wax_profile() AND l.kind = 'track' ORDER BY l.created DESC"
     )
@@ -407,7 +409,7 @@ def counts_as_play(listened: float, duration: float) -> bool:
 def record_play(track_id: int, renderer: str = "", profile: str = profiles.MAIN, listen_id: int | None = None) -> None:
     """A play that counted, for `profile` (who put the track in the queue); `listen_id`: the listen it is part of."""
     rows = database.query(
-        f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.duration, {database.HOME_KEY} AS key, {database.ALBUM} AS album"  # nosec B608 - a constant
+        f"SELECT t.path, {database.TITLE} AS title, {database.ARTIST} AS artist, t.duration, {database.HOME_KEY} AS key, {database.ALBUM} AS album"  # nosec B608 - a constant
         " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
         (track_id,),
     )
@@ -445,8 +447,9 @@ def stats(days: int | None = None, limit: int = 20) -> dict:
         (since, limit),
     )
     top_tracks = database.query(
-        f"SELECT p.track_path, MAX(p.title) AS title, MAX({artist}) AS artist, COALESCE({database.ALBUM}, MAX(p.album)) AS album, COUNT(*) AS plays,"  # nosec B608
-        " t.id, t.album_id, a.art_hash FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path"
+        f"SELECT p.track_path, MAX(COALESCE({database.TITLE}, p.title)) AS title, MAX({artist}) AS artist,"  # nosec B608 - constants
+        f" COALESCE({database.ALBUM}, MAX(p.album)) AS album, COUNT(*) AS plays, t.id, t.album_id, a.art_hash"
+        " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path"
         " LEFT JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE p.profile = wax_profile() AND p.played_at >= ?"
         " GROUP BY p.track_path ORDER BY plays DESC, MAX(p.played_at) DESC LIMIT ?",
         (since, limit),
@@ -460,7 +463,8 @@ def stats(days: int | None = None, limit: int = 20) -> dict:
         (since, limit),
     )
     recent = database.query(
-        f"SELECT p.title, {artist} AS artist, COALESCE({database.ALBUM}, p.album) AS album, p.played_at, t.id, t.album_id, a.art_hash"  # nosec B608
+        f"SELECT COALESCE({database.TITLE}, p.title) AS title, {artist} AS artist,"  # nosec B608 - constants
+        f" COALESCE({database.ALBUM}, p.album) AS album, p.played_at, t.id, t.album_id, a.art_hash"
         " FROM u.plays p LEFT JOIN tracks t ON t.path = p.track_path LEFT JOIN albums a ON a.id = t.album_id"
         " LEFT JOIN set_discs d ON d.disc_key = t.home_key"
         " WHERE p.profile = wax_profile() ORDER BY p.played_at DESC LIMIT ?",

@@ -24,6 +24,8 @@ POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/re
 POST /api/albums/<id>/cover/upload  a picture of the owner's (the body, Content-Type image/jpeg, image/png or image/webp)
 GET  /api/albums/<id>/details  what the edit form shows: per field the value, the files' and MusicBrainz's (?names=1 asks for its names)
 POST /api/albums/<id>/details  {"title", "artist", "year", "genre"}: corrects the album, null goes back to the files (server/albumedits.py)
+POST /api/albums/<id>/titles/find  {"title"?, "artist"?}: the album's editions at MusicBrainz with their track titles (server/tracktitles.py)
+POST /api/albums/<id>/titles  {"edition", "tracks": [ids]}: keeps these titles; {"files": true or [ids]}: the files' own; {"undo": true}
 POST /api/like              {"kind": "album"|"track"|"episode", "id": n, "liked": true|false}
 POST /api/outbox            {"server", "now", "before", "lines": [...]}: what a client tells later, each line once (server/outbox.py)
 POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
@@ -213,6 +215,7 @@ from server import (
     smaller,
     streamed,
     testsounds,
+    tracktitles,
     trash,
     updates,
     userdata,
@@ -873,6 +876,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except albumedits.EditError as e:
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json({**database.get_album(int(m.group(1))), "looking_up": looking})
+        m = re.fullmatch(r"/api/albums/(\d+)/titles(/find)?", p)
+        if m:
+            album_id = int(m.group(1))
+            try:
+                if m.group(2):
+                    return self.send_json(tracktitles.find(album_id, body.get("title", ""), body.get("artist", "")))
+                tracktitles.save(album_id, body)
+            except KeyError:
+                return self._404()
+            except tracktitles.TitlesError as e:
+                return self.send_json({"error": str(e), "why": e.why}, 503 if e.why in ("busy", "offline", "off") else 409 if e.why == "old" else 400)
+            return self.send_json(database.get_album(album_id))
         m = re.fullmatch(r"/api/albums/(\d+)/tags", p)
         if m:
             try:
