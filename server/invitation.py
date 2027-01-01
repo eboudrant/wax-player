@@ -556,11 +556,17 @@ def prove(device, random, at, own: tuple[str, int] | str, who: str) -> dict:
         raise Refused("no_proof")
     try:
         d = next((d for k, d in [*_devices().items(), *_signed().items()] if d["id"] == device and k not in _ended), None)
-        if d and _as_now(d) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
+        if d and _is_known(d) and re.fullmatch(r"[0-9a-f]{64}", str(d.get("shared"))):
             return {"proof": _mac(bytes.fromhex(d["shared"]), "\n".join(("wax-player prove 1", random, at, database.server_id())))}
     except (OSError, sqlite3.Error):
         pass
     raise Refused("no_proof")
+
+
+def _is_known(d: dict) -> bool:
+    """On the list, whatever became of its profile: the proof lets nobody in, and a device without one would ask its person each time whether this is
+    their home. One that a person let in, for as long as they are on the list as they were."""
+    return "mark" not in d or signin.is_on_list(d["address"], d["mark"])
 
 
 def _may_ask(who: str) -> bool:

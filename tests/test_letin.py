@@ -585,6 +585,28 @@ class WhoseItIsTest(LetInTest):
         profiles.remove(two)
         self.assertEqual(self.get(), "trouble", "its person is there, the profile is not: it keeps its key")
 
+    def test_it_knows_its_server_while_its_person_is_on_the_list(self):
+        one, at, random = self.let_in()["device"], "192.168.1.20:8780", secrets.token_urlsafe(32)
+
+        def proves():
+            invitation._asked.clear()
+            try:
+                return "proof" in invitation.prove(one, random, at, ("192.168.1.20", 8780), "192.168.1.30")
+            except invitation.Refused as e:
+                return e.why
+
+        was = signin._people()[0]
+        self.assertIs(proves(), True)
+        self.settings(people=[{**was, "profile": "gone"}])
+        self.assertEqual((proves(), self.get()), (True, "trouble"), "at home it knows where it is, and outside it stays out")
+        self.settings(people=[{**was, "mark": "another"}])
+        self.assertEqual(proves(), "no_proof", "off the list, and there again as somebody new")
+        self.settings(people=[])
+        self.assertEqual(proves(), "no_proof")
+        self.settings(people=[was])
+        invitation.remove(one)
+        self.assertEqual(proves(), "no_proof")
+
     def test_what_cannot_be_read_signs_nobody_out(self):
         self.let_in()
         (self.root / "google-signin.json").write_text("{")
