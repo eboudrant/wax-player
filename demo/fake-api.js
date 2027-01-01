@@ -12,6 +12,7 @@
     const EDITABLE = ['title', 'artist', 'year', 'genre'];
     const FILES = new Map(ALBUMS.map(a => [a.id, Object.fromEntries(EDITABLE.map(f => [f, a[f]]))]));  // what "the files" say
     const FILE_ARTIST = new Map(TRACKS.map(t => [t.id, t.artist]));
+    const FILE_TITLE = new Map(TRACKS.map(t => [t.id, t.title]));
 
     /** Backups (server/backup.py), pretended: a list of zips that were never written; a restore is refused. */
     const backups = {
@@ -190,6 +191,8 @@
       levelling: {},  // volume levelling per device (server/levelling.py): { udn: true }
       meters: {},  // meter settings per device (server/renderers.py meter_settings): { udn: { delay_ms, power_w, sensitivity } }
       edits: {},  // albums corrected by hand (server/albumedits.py): { album id: { title, artist, year, genre } }
+      titles: {},  // titles kept from online (server/tracktitles.py): { track id: title }
+      titlesBefore: {},  // for Undo: { album id: { track id: title or '' } }
       sets: [],  // albums grouped by hand: { id, sid, title, artist, year, cover, discs: [{ id, name }], inherited, ungrouped }
       notSets: [],  // likely sets the listener refused (their folder)
       regrouped: 0,
@@ -455,6 +458,7 @@
       for (const a of ALBUMS) Object.assign(a, FILES.get(a.id), s.edits[a.id]);
       for (const t of TRACKS) {
         const from = FILES.get(t.album_id), to = s.edits[t.album_id]?.artist;
+        t.title = s.titles[t.id] ?? FILE_TITLE.get(t.id);
         t.artist = to && to !== 'Various Artists' && FILE_ARTIST.get(t.id) === from.artist ? to : FILE_ARTIST.get(t.id);
       }
     }
@@ -503,6 +507,50 @@
       s.regrouped += 1;
       changed();
       return { status: 200, body: { ...albumDetail(id), looking_up: false } };
+    }
+
+    // ── an album's track titles from online (server/tracktitles.py): invented editions ──
+    function editionsOf(id) {
+      const st = setById(id), ours = (st ? st.discs.flatMap(d => tracksOf.get(d.id)) : tracksOf.get(id)) || [];
+      const year = Number((st ? setAlbum(st) : albumById.get(id))?.year) || 2001;
+      const edition = (n, more, name, off = () => 0) => {
+        const titles = ours.map((t, i) => {
+          const file = FILE_TITLE.get(t.id), title = name(file, i), length = t.duration + off(i);
+          return { track: t.id, disc: t.disc_no || 1, no: t.track_no, old: t.title, new: title, duration: t.duration, length, fits: Math.abs(length - t.duration) <= 3, same: title === t.title };
+        });
+        return { id: `demo-${n}`, editions: 1, from: year, to: year, country: '', format: 'CD', track_count: ours.length, ...more,
+          fits: titles.filter(t => t.fits).length, changes: titles.filter(t => !t.same).length, first: titles.slice(0, 4).map(t => t.new), titles };
+      };
+      return [
+        edition(1, { editions: 4, to: year + 12, format: '' }, (t, i) => (i % 2 ? t : `${t} (Album Version)`)),
+        edition(2, { country: 'Japan' }, (t, i) => `${t}, Part ${i + 1}`, i => (i === 3 ? -40 : 0)),
+      ];
+    }
+
+    function saveTitles(id, body) {
+      const bad = (error, why = '', status = 400) => ({ status, body: { error, why } });
+      const ids = new Set(editionsOf(id)[0].titles.map(t => t.track));
+      let put;
+      if (body.undo === true) {
+        put = s.titlesBefore[id];
+        if (!put) return bad('there is nothing to undo');
+      } else if ('files' in body) put = Object.fromEntries([...ids].filter(i => body.files === true || body.files.includes(i)).map(i => [i, '']));
+      else {
+        const e = editionsOf(id).find(x => x.id === body.edition);
+        if (!e) return bad('Look for the titles once more', 'old', 409);
+        put = Object.fromEntries(e.titles.filter(t => (body.tracks || []).includes(t.track)).map(t => [t.track, t.new]));
+        if (!Object.keys(put).length) return bad('nothing to change');
+      }
+      if (body.undo === true) delete s.titlesBefore[id];
+      else s.titlesBefore[id] = Object.fromEntries(Object.keys(put).map(i => [i, s.titles[i] || '']));
+      for (const [i, title] of Object.entries(put)) {
+        if (title && title !== FILE_TITLE.get(Number(i))) s.titles[i] = title;
+        else delete s.titles[i];
+      }
+      layEdits();
+      s.regrouped += 1;
+      changed();
+      return { status: 200, body: albumDetail(id) };
     }
 
     // ── sets: albums grouped by hand (server/albumsets.py) ──
@@ -1374,8 +1422,9 @@
       if (!a) return null;
       const d = D.albumDetail(id);
       const heard = listenedByTrack();
-      const tracks = d.tracks.map(t => ({ ...trackJson({ ...t, artist: trackById.get(t.id).artist }), listened: heard.get(t.id) || 0 }));
-      return { ...d, ...albumJson(a), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), labels: labelsOf(id), set_hint: setHint(id) };
+      const tracks = d.tracks.map(t => ({ ...trackJson({ ...t, artist: trackById.get(t.id).artist, title: trackById.get(t.id).title }), listened: heard.get(t.id) || 0 }));
+      return { ...d, ...albumJson(a), tracks, listened: tracks.reduce((n, t) => n + t.listened, 0), labels: labelsOf(id), set_hint: setHint(id),
+        titles_edited: tracks.filter(t => s.titles[t.id]).length };
     }
 
     /** Invented per album: the levelling of a device brings it to -14 LUFS. */
@@ -1938,6 +1987,10 @@
         return ok(albumDetail(id));
       }
       if ((m = path.match(/^\/api\/albums\/(\d+)\/details$/))) return saveDetails(Number(m[1]), body);
+      if ((m = path.match(/^\/api\/albums\/(\d+)\/titles(\/find)?$/))) {
+        if (!albumDetail(Number(m[1]))) return err(404, 'not found');
+        return m[2] ? ok({ editions: editionsOf(Number(m[1])) }) : saveTitles(Number(m[1]), body);
+      }
       if (/^\/api\/albums\/\d+\/cover\/upload$/.test(path)) return err(400, 'The demo does not keep pictures');
       if ((m = path.match(/^\/api\/albums\/(\d+)\/(cover|cover\/reset|info\/refresh)$/))) {
         const id = Number(m[1]);

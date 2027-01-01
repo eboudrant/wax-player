@@ -762,9 +762,9 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
     announce: open pages reload the list now; False when the caller does once the covers are made too (the folder check).
     only: the owner changed a set or a correction, and these are the albums (their keys before the sets; all of a set's) it is about: no
     file was read since, so nothing else can change. When their tracks turn out to be grouped in another way than before, all is done anew."""
-    from server import albumedits, albumsets, boxsets
+    from server import albumedits, albumsets, boxsets, tracktitles
 
-    written = ("album_id", "album_disc", "home_key", "home_disc", "disc_name", "set_no", *albumedits.TRACK_COLUMNS)
+    written = ("album_id", "album_disc", "home_key", "home_disc", "disc_name", "set_no", *albumedits.TRACK_COLUMNS, "edit_title")
     with database.lock():
         c = database.conn()
         only = albumsets.whole_sets(c, only) if only is not None else None
@@ -829,10 +829,12 @@ def rebuild_albums(announce: bool = True, only: set[str] | None = None) -> int:
         alive = set(groups)
         if only is None:
             albumedits.follow(c, moves, alive)
-        edits, files = albumedits.load(c), {}
+        edits, files, titles = albumedits.load(c), {}, tracktitles.load(c)
         for key, tracks in groups.items():
             for t in tracks:
                 t.update(dict.fromkeys(albumedits.TRACK_COLUMNS))
+                title = titles.get(t["path"])
+                t["edit_title"] = title if title != t["title"] else None
             if key in edits:
                 from_tags = _album_values(tracks)
                 files[key] = albumedits.file_values(from_tags)

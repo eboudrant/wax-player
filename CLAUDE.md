@@ -214,6 +214,9 @@ Files are never written, and the key comes from the tags only, never from a corr
 read. Show a track's names through `database.ARTIST`, `YEAR`, `GENRE` or `get_track`, group by the plain columns. A track by the album's artist
 follows its new name, a guest does not. A set keeps its names in `u.album_sets`, only its genres here. The streamer's own screen changes with the
 next track it is sent: a next track sent twice may play twice), own cover pictures in `covers.upload` (source `upload`), `tests/test_albumedits.py`,
+`server/tracktitles.py` + `static/js/albumtitles.js` (an album's track titles from MusicBrainz, by hand, from Edit album: editions, old and new side by side; `u.track_edits` by track path, laid by
+`rebuild_albums` as `tracks.edit_title`; the page names tracks, never a title, the server keeps its answer for it. `tracks.title` stays the file's: show a title through `database.TITLE`,
+compare files by the plain column), `tests/test_tracktitles.py` (it counts who reads which),
 `server/duplicates.py` (duplicate albums for Settings > Tidy up: an error in one folder, a warning across folders, the copy to keep;
 `explain` says what an error is: copies (same track titles) or a split album with tags that disagree, and only copies can be fixed; the discs
 of one set (own subfolders or disc tags, other tracks) are not listed: owner decision),
