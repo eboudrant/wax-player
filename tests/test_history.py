@@ -344,5 +344,102 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(time.time(), self.clock)
 
 
+class HistoryRulesTest(HistoryTest):
+    """What goes into the history, what comes out of it again, and what stays as it was when a write fails."""
+
+    def told(self, path="A/01.flac", **more):
+        return {"path": path, "title": "Told title", "artist": "Told artist", "album": "Told album", "key": "k", "duration": 200, **more}
+
+    def add(self, told=None, began=100.0, position=50.0, heard=50.0, outcome="stopped", who="main"):
+        with database.lock():
+            c = database.conn()
+            history.add_listen(c, told or self.told(), who, began, began + heard, 0.0, position, heard, outcome, "phone")
+            c.commit()
+
+    def all(self, what="title, outcome, counted"):
+        return [tuple(dict(r).values()) for r in database.query(f"SELECT {what} FROM u.listens /* every profile */ ORDER BY id")]
+
+    def plays(self):
+        return database.query("SELECT COUNT(*) AS n FROM u.plays /* every profile */")[0]["n"]
+
+    def test_a_listen_told_later_gets_what_the_library_knows(self):
+        self.add(position=199.0, heard=150.0, outcome="stopped")
+        self.assertEqual(self.all("title, genre, year, outcome, counted"), [("Song 1", "Jazz", 1959, "finished", 1)])
+        self.assertEqual(self.plays(), 1)
+
+    def test_a_listen_of_a_track_that_left_keeps_the_words_it_came_with(self):
+        self.add(self.told("gone.flac"), position=30.0, heard=30.0)
+        self.assertEqual(self.all("title, artist, genre, year, outcome, counted"), [("Told title", "Told artist", "", 0, "stopped", 0)])
+        self.assertEqual(self.plays(), 0)
+
+    def test_one_that_was_only_passed_through_is_not_kept(self):
+        self.add(heard=history.PASS_THROUGH - 1, position=5.0, outcome="skipped")
+        self.assertEqual(self.all(), [])
+        self.add(heard=history.PASS_THROUGH, position=40.0, outcome="skipped")
+        self.assertEqual(len(self.all()), 1)
+
+    def test_a_listen_of_a_track_not_in_the_library_is_not_begun(self):
+        self.assertIsNone(history.open_listen(999, 0.0, "d"))
+        self.assertEqual(self.all(), [])
+
+    def test_play_goes_on_only_where_a_track_was_left_part_way(self):
+        for position, outcome, expected in ((50.0, "stopped", 50.0), (50.0, "playing", 50.0), (50.0, "finished", 0.0), (9.0, "stopped", 0.0),
+                                            (10.0, "stopped", 10.0), (190.0, "stopped", 0.0)):  # fmt: skip
+            database.conn().execute("DELETE FROM u.listens /* every profile */")
+            n = history.open_listen(1, 0.0, "d")
+            history.update_listen(n, position, 20.0, False, outcome)
+            self.assertEqual(history.resume_point(1), expected, (position, outcome))
+        self.assertEqual(history.resume_point(2), 0.0)
+
+    def test_back_leaves_out_the_track_that_is_on_and_those_that_left(self):
+        for track in (2, 1, 1):
+            history.update_listen(history.open_listen(track, 0.0, "d"), 50, 20, False, "stopped")
+            self.clock += 10
+        self.assertEqual(history.previous_playable(None, skip_track=1)["track_id"], 2)
+        self.assertEqual(history.previous_playable(None)["track_id"], 1)
+        self.assertIsNone(history.previous_playable(1, skip_track=1))
+
+    def test_a_listen_that_the_start_cut_off_goes_on_only_where_the_device_is_past_it(self):
+        n = history.open_listen(1, 0.0, "d")
+        history.update_listen(n, 60.0, 60.0, False)
+        self.addCleanup(history._cut.clear)
+        history._cut[:] = []
+        self.assertIsNone(history.cut_off(1, 70.0, "d"))
+        self.assertEqual(history.cut_at(1, "d"), 0.0)
+        history._cut[:] = [n]
+        self.assertEqual(history.cut_at(1, "d"), self.clock)
+        self.assertIsNone(history.cut_off(1, 50.0, "d"), "the track plays anew")
+        self.assertIsNone(history.cut_off(1, 70.0, "other"))
+        self.assertEqual(history._cut, [n])
+        self.assertEqual(history.cut_off(1, 59.0, "d")["listened"], 60.0)
+        self.assertEqual(history._cut, [], "once")
+        history.discard(n)
+        self.assertEqual(self.all(), [])
+
+    def test_a_limit_that_is_none_of_the_choices_is_no_limit(self):
+        renderers.save_settings(history_limit_mb=7)
+        self.assertEqual(history.limit_mb(), 0)
+        with self.assertRaises(ValueError):
+            history.set_limit_mb(7)
+        history.open_listen(1, 0.0, "d")
+        self.assertEqual((history.prune(), len(self.all())), (0, 1))
+
+    def test_a_start_that_fails_half_way_leaves_the_history_as_it_was(self):
+        c = database.conn()
+        history.open_listen(1, 0.0, "d")
+        c.execute("UPDATE u.listens /* every profile */ SET began = NULL")
+        c.commit()
+        with mock.patch.object(history, "_in_order", side_effect=ValueError("odd")), self.assertRaises(ValueError):
+            history.setup_began(c)
+        self.assertFalse(c.in_transaction)
+        self.assertEqual(self.all("began"), [(None,)])
+        history.setup_began(c)
+        self.assertEqual(self.all("began"), [(self.clock,)])
+
+
+for name in [n for n in vars(HistoryTest) if n.startswith("test_")]:
+    setattr(HistoryRulesTest, name, None)
+
+
 if __name__ == "__main__":
     unittest.main()

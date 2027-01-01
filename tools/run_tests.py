@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 APART = 3  # tests at a time, of a class whose tests stand alone
+EXTRA = [p for p in [os.environ.get("TESTS_PATH", "")] if p]  # tools/covered.py: what looks on
 LIMIT = 600  # seconds: a file that hangs does not hold the run for hours
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
 
@@ -56,7 +57,7 @@ def units(tests: list[unittest.TestCase]) -> list[list[str]]:
 def run(names: list[str]) -> tuple[list[str], int, str, float]:
     began = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="wax-tests-") as data:
-        env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(TESTS)]), "PYTHONUNBUFFERED": "1", "DATA_DIR": data}
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join([*EXTRA, str(ROOT), str(TESTS)]), "PYTHONUNBUFFERED": "1", "DATA_DIR": data}
         try:
             r = subprocess.run(
                 [sys.executable, "-m", "unittest", "-v", *names], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

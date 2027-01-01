@@ -212,3 +212,38 @@ class PlayerLineTest(base.PausePlayTest):
 for _name in dir(base.PausePlayTest):  # its pretend device is used here, not its tests
     if _name.startswith("test_") and _name not in PlayerLineTest.__dict__:
         setattr(PlayerLineTest, _name, None)
+
+
+class OnlyThisCommandTest(LineTest):
+    """A line is about one pause or play of a client: nothing else writes into it."""
+
+    def test_a_command_of_the_server_itself_gets_no_line(self):
+        def do():
+            self.t.command(1)
+            self.t.step("sent")
+            self.t.waited()
+            self.t.seen(True, self.now)
+
+        self.assertEqual(self.lines(do), [])
+
+    def test_a_step_counts_the_first_time_only(self):
+        def do():
+            with self.t.client("resume"):
+                self.t.command(1)
+                self.t.command(1)
+                self.t.step("sent")
+                self.now += 1
+                self.t.step("sent")
+                self.t.step("taken")
+            self.t.seen(False, self.now)
+            self.t.seen(True, self.now)
+
+        self.assertEqual(self.lines(do), ["play: sent at 0.00 s, taken at 1.00 s, the device says so at 1.00 s"])
+
+
+for name in [n for n in vars(LineTest) if n.startswith("test_")]:
+    setattr(OnlyThisCommandTest, name, None)
+
+
+if __name__ == "__main__":
+    unittest.main()

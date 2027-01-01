@@ -1,7 +1,11 @@
 """Every file of ours that a page asks for exists: scripts, styles, icons, the manifest. A missing style is a page without its look, and
 nothing else says so."""
 
+import contextlib
+import io
 import re
+import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -64,3 +68,55 @@ class TestStyle(unittest.TestCase):
         self.assertRegex(page, r'src="/static/vendor/tailwind-[\d.]+\.js"')
         self.assertRegex(page, r'src="/static/wax-design/tailwind-preset\.js\?v=')
         self.assertEqual(missing(STATIC / "index.html", page), [])
+
+
+class TestVersions(unittest.TestCase):
+    """The address of a file says what is in it (server/pagefiles.py)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.static = Path(tmp.name)
+        (self.static / "a.js").write_text("one")
+        (self.static / "index.html").write_text('<script src="/static/a.js"></script><script src="/static/gone.js"></script>')
+        for p in (mock.patch.object(config, "STATIC_DIR", self.static), mock.patch.dict(pagefiles._made, clear=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_changed_file_has_another_address_and_a_missing_one_none(self):
+        one = pagefiles.page()
+        self.assertEqual(one, f'<script src="/static/a.js?v={pagefiles.content(b"one")}"></script><script src="/static/gone.js"></script>')
+        (self.static / "a.js").write_text("two, and longer")
+        self.assertIn(f"v={pagefiles.content(b'two, and longer')}", pagefiles.page())
+
+    def test_a_file_that_did_not_change_is_not_read_again(self):
+        first = pagefiles.version(self.static / "a.js")
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read again")):
+            self.assertEqual(pagefiles.version(self.static / "a.js"), first)
+
+    def test_a_release_makes_the_page_once_and_at_its_start(self):
+        with mock.patch.object(config, "VERSION", "1.2.3"):
+            pagefiles.start()
+            for t in threading.enumerate():
+                if t.name == "page-files":
+                    t.join(5)
+            self.assertIn(self.static, pagefiles._made)
+            (self.static / "a.js").write_text("changed afterwards")
+            self.assertIn(f"v={pagefiles.content(b'one')}", pagefiles.page())
+
+    def test_a_checkout_makes_nothing_ahead(self):
+        with mock.patch.object(config, "VERSION", "dev"), mock.patch.object(threading, "Thread") as thread:
+            pagefiles.start()
+        thread.assert_not_called()
+
+    def test_a_page_that_cannot_be_read_at_the_start_is_said(self):
+        (self.static / "index.html").unlink()
+        out = io.StringIO()
+        with mock.patch.object(config, "VERSION", "1.2.3"), contextlib.redirect_stdout(out):
+            pagefiles._ahead()
+        self.assertIn("the page could not be read", out.getvalue())
+        self.assertEqual(pagefiles._made, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

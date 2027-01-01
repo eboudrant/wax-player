@@ -2,6 +2,7 @@
 
 import random
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -160,6 +161,295 @@ class AsFfprobe(unittest.TestCase):
                 except tagread.No:
                     pass
                 self.assertLess(time.monotonic() - began, 2, name)
+
+
+def _box(name: bytes, *parts: bytes) -> bytes:
+    inside = b"".join(parts)
+    return _be(8 + len(inside)) + name + inside
+
+
+def _frame(head: bytes = b"\xff\xfb\x90\x00", size: int = 417) -> bytes:
+    return head + bytes(size - len(head))
+
+
+def _tag(kind: int, body: bytes, flags: int = 0) -> bytes:
+    return b"ID3" + bytes((kind, 0, flags)) + _seven(len(body)) + body
+
+
+def _said(name: bytes, value: bytes, flags: int = 0) -> bytes:
+    """A frame of an ID3v2.4 tag."""
+    return name + _seven(len(value)) + bytes((0, flags)) + value
+
+
+def _comm(rate: int = 44100, frames: int = 44100, exponent: int = 16383 + 15, size: int = 18, kind: bytes = b"") -> bytes:
+    inside = b"\0\2" + _be(frames) + b"\0\x10" + _be(exponent, 2) + _be(rate << 48, 8) + kind
+    return b"COMM" + _be(size) + inside
+
+
+class ByHand(unittest.TestCase):
+    """Files made byte by byte, for what no program here writes: no ffmpeg needed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file = Path(tmp.name) / "a"
+
+    def read(self, content: bytes, picture: bool = True):
+        self.file.write_bytes(content)
+        said, cover = tagread.read(self.file, picture)
+        return said["streams"][0], said["format"], cover, len(said["streams"]) == 2
+
+    def tags(self, content: bytes) -> dict:
+        return self.read(content)[1]["tags"]
+
+    def test_no_more_is_taken_than_was_asked_for_or_is_there(self):
+        self.file.write_bytes(bytes(100))
+        with self.file.open("rb") as opened:
+            f = tagread._File(opened)
+            self.assertEqual(len(f.take(10, 10)), 10)
+            for n, most in ((-1, 10), (11, 10), (101, 1000)):
+                with self.assertRaisesRegex(tagread.No, "too large"):
+                    f.take(n, most)
+
+    def test_a_size_written_the_old_way_is_seen_by_what_follows_it(self):
+        def size(said: int, after: bytes) -> int:
+            return tagread._size(b"TIT2" + _be(said) + bytes(2) + after, 0)
+
+        self.assertEqual(size(200, bytes(200)), 200, "too high a byte for the new way")
+        self.assertEqual(size(256, b"x" * 256), 256, "the old way reaches the end")
+        self.assertEqual(size(256, bytes(128) + b"TALB" + bytes(200)), 128, "the new way reaches a frame")
+        self.assertEqual(size(256, bytes(128) + b"\0" + bytes(200)), 128, "or empty room")
+        self.assertEqual(size(256, b"x" * 128), 128, "or the end")
+        self.assertEqual(size(256, b"x" * 300), 128, "neither fits: as it should be written")
+
+    def test_the_parts_of_an_id3_tag_that_change_where_the_words_are(self):
+        sound = _frame() * 3
+        one = _said(b"TIT2", b"\0One")
+        self.assertEqual(self.tags(_tag(4, _seven(6) + bytes(2) + one, 0x40) + sound), {"title": "One"}, "a longer head in 2.4")
+        self.assertEqual(self.tags(_tag(3, _be(6) + bytes(6) + b"TIT2" + _be(4) + bytes(2) + b"\0One", 0x40) + sound), {"title": "One"}, "in 2.3")
+        self.assertEqual(self.tags(_tag(2, b"TT2\0\0\4\0One", 0x40) + sound), {"title": "One"}, "2.2 has none")
+        self.assertEqual(self.tags(_tag(4, b"ab", 0x40) + sound), {})
+        parted = _said(b"TIT2", b"\0\xff\0\xe9", 0x02)
+        self.assertEqual(self.tags(_tag(4, parted) + sound), {"title": "\u00ff\u00e9"}, "zeros put in one frame only")
+        self.assertEqual(self.tags(_tag(4, _said(b"TIT2", b"\0\xff\0\xe9")) + sound), {"title": "\u00ff"}, "none were put in")
+
+    def test_the_picture_inside_an_id3_tag(self):
+        sound = _frame() * 3
+
+        def cover(body: bytes, kind: int = 4) -> bytes:
+            return self.read(_tag(kind, body) + sound)[2]
+
+        self.assertEqual(cover(_said(b"APIC", b"\0image/png\0\3words\0PICTURE")), b"PICTURE")
+        self.assertEqual(cover(_said(b"APIC", b"\1image/png\0\3" + "ab".encode("utf-16") + b"\0\0PICTURE")), b"PICTURE")
+        self.assertEqual(cover(b"PIC\0\0\x0e\0JPG\3words\0JPG", 2), b"JPG")
+        self.assertEqual(cover(_said(b"APIC", b"\0no end to the kind of picture")), b"")
+        self.assertEqual(cover(_said(b"APIC", b"\0a/b\0\3no end to its words")), b"")
+        self.assertEqual(cover(_said(b"APIC", b"\0a/b\0\3\0FRONT") + _said(b"APIC", b"\0a/b\0\4\0BACK")), b"FRONT", "the first one")
+        self.assertEqual(cover(_said(b"APIC", b"\0a/b\0\3\0FRONT", 0x04)), b"", "one that is locked away")
+
+    def test_words_of_their_own_and_numbered_genres(self):
+        sound = _frame() * 3
+
+        def tags(name: bytes, value: bytes) -> dict:
+            return self.tags(_tag(4, _said(name, value)) + sound)
+
+        self.assertEqual(tags(b"TXXX", b"\0album artist"), {}, "a name and no value")
+        self.assertEqual(tags(b"TXXX", b"\0mood\0calm"), {})
+        self.assertEqual(tags(b"TCON", b"\0(17)Own"), {"genre": "Own"})
+        self.assertEqual(tags(b"TCON", b"\x0017"), {"genre": "Rock"})
+        self.assertEqual(tags(b"TCON", b"\0(999)"), {"genre": "(999)"})
+        self.assertEqual(tags(b"TCON", b"\x0017th century"), {"genre": "17th century"})
+
+    def flac(self, *pieces: tuple, rate: int = 44100, picture: bool = True):
+        about = bytes(10) + (rate << 44 | 1 << 41 | 15 << 36 | rate).to_bytes(8) + bytes(16)
+        pieces = ((0, about), *pieces)
+        body = b"".join(bytes((kind | (128 if n == len(pieces) - 1 else 0),)) + _be(len(b), 3) + b for n, (kind, b) in enumerate(pieces))
+        return self.read(b"fLaC" + body, picture)
+
+    def test_the_words_and_pictures_of_a_flac(self):
+        def words(*said: bytes) -> bytes:
+            return bytes(4) + len(said).to_bytes(4, "little") + b"".join(len(w).to_bytes(4, "little") + w for w in said)
+
+        self.assertEqual(self.flac((4, words(b"TITLE=One", b"noequals", b"GENRE=", b"ARTIST=A")))[1]["tags"], {"title": "One", "artist": "A"})
+        self.assertEqual(self.flac((4, words(b"TITLE=One")[:-13] + (9).to_bytes(4, "little") + b"TITLE=One"))[1]["tags"], {"title": "One"})
+        with mock.patch.object(tagread, "TEXT", 12):
+            self.assertEqual(self.flac((4, words(b"ARTIST=123456", b"ARTIST=123456", b"ARTIST=more", b"ARTIST=last")))[1]["tags"]["artist"], "12345;12345;more")
+
+        def picture(data: bytes) -> bytes:
+            return _be(3) + _be(0) + _be(0) + bytes(16) + _be(len(data)) + data
+
+        self.assertEqual(self.flac((6, picture(b"FRONT")), (6, picture(b"BACK")))[2], b"FRONT")
+        self.assertTrue(self.flac((6, bytes(40)), (6, bytes(2)), picture=False)[3], "one of the two is there")
+        self.assertFalse(self.flac((6, bytes(32)), picture=False)[3], "words and no picture")
+        self.assertTrue(self.flac((6, bytes(33)), picture=False)[3])
+        stream, said, _, _ = self.flac(rate=1)
+        self.assertEqual((stream["duration"], said["guessed"]), (1, False))
+        with self.assertRaisesRegex(tagread.No, "no sound"):
+            self.flac(rate=0)
+
+    def mp3(self, content: bytes):
+        stream, said, _, _ = self.read(content)
+        return stream["sample_rate"], stream["channels"], said["duration"], said["guessed"]
+
+    def test_the_count_of_pieces_of_an_mp3_is_found_in_each_layout(self):
+        for head, size, rate, channels, at, each in (
+            (b"\xff\xfb\x90\x00", 417, 44100, 2, 36, 1152),
+            (b"\xff\xfb\x90\xc0", 417, 44100, 1, 21, 1152),
+            (b"\xff\xf3\x80\x00", 208, 22050, 2, 21, 576),
+            (b"\xff\xf3\x80\xc0", 208, 22050, 1, 13, 576),
+        ):
+            first = bytearray(_frame(head, size))
+            first[at : at + 12] = b"Xing" + _be(1) + _be(100)
+            got = self.mp3(bytes(first) + _frame(head, size) * 2)
+            self.assertEqual(got, (rate, channels, 100 * each / rate, False), head)
+
+    def test_the_silence_at_both_ends_is_taken_off_after_all_that_may_come_before_it(self):
+        for flags, before in ((1, 0), (1 | 2, 4), (1 | 4, 100), (1 | 8, 4)):
+            first = bytearray(_frame())
+            words = b"Info" + _be(flags) + _be(100) + bytes(before) + b"LAME" + bytes(17) + _be(576 << 12 | 1000, 3)
+            first[36 : 36 + len(words)] = words
+            self.assertAlmostEqual(self.mp3(bytes(first) + _frame() * 2)[2], (115200 - 1576) / 44100, msg=flags)
+        first[36 + 16 : 36 + 20] = b"????"
+        self.assertAlmostEqual(self.mp3(bytes(first) + _frame() * 2)[2], 115200 / 44100, msg="no program says what to take off")
+
+    def test_an_mp3_with_no_count_or_the_other_kind_of_count(self):
+        first = bytearray(_frame())
+        first[36:40] = b"VBRI"
+        first[50:54] = _be(100)
+        self.assertEqual(self.mp3(bytes(first) + _frame() * 2)[2:], (115200 / 44100, False))
+        first[36:44] = b"Xing" + bytes(4)
+        self.assertEqual(self.mp3(bytes(first) + _frame() * 2)[2:], (3 * 417 / 16000, True), "a count that is not there")
+
+    def test_bytes_that_only_look_like_the_start_of_an_mp3_are_passed_over(self):
+        mono = b"\xff\xfb\x90\xc0"
+        false = b"\xff\xfb\x90\x00" + bytes(100)
+        self.assertEqual(self.mp3(false + _frame(mono) * 3)[1], 1, "nothing follows where its end would be")
+        other = false + bytes(313) + b"\xff\xf3" + bytes(100)
+        self.assertEqual(self.mp3(other + _frame(mono) * 3)[1], 1, "a piece of another kind follows")
+        self.assertEqual(self.mp3(bytes(100_000) + _frame(mono) * 3)[1], 1, "much empty room first")
+
+    def m4a(self, before: bytes = b"", entry: bytes = b"mp4a", rate: int = 44100, mdhd: bytes = b"", extra: bytes = b"", ilst: tuple = (), other: bytes = b""):
+        esds = _box(b"esds", bytes(4), b"\3\x80\x19\0\0\0\4\x11", b"\x69")
+        described = bytes(16) + b"\0\2\0\x10" + bytes(4) + _be(rate, 2) + bytes(2) + (extra or esds)
+        mdhd = mdhd or bytes(12) + _be(1000) + _be(2000)
+        sound = _box(
+            b"trak",
+            _box(b"mdia", _box(b"mdhd", mdhd), _box(b"hdlr", bytes(8), b"soun"), _box(b"minf", _box(b"stbl", _box(b"stsd", bytes(8), _box(entry, described))))),
+        )
+        atoms = _box(b"udta", _box(b"meta", bytes(4), _box(b"free"), _box(b"ilst", *(_box(n, _box(b"data", bytes(8), v)) for n, v in ilst))))
+        return self.read(_box(b"ftyp", b"M4A ") + before + _box(b"moov", other, sound, atoms))
+
+    def test_what_an_m4a_says_of_its_sound(self):
+        stream, said, _, _ = self.m4a()
+        self.assertEqual((stream["codec_name"], stream["channels"], stream["sample_rate"], said["duration"]), ("mp3 in mp4", 2, 44100, 2.0))
+        self.assertEqual(self.m4a(rate=0)[0]["sample_rate"], 1000, "the rate of its clock")
+        long = b"\1" + bytes(19) + _be(1000) + _be(3000, 8)
+        self.assertEqual(self.m4a(mdhd=long)[1]["duration"], 3.0)
+        self.assertEqual(self.m4a(extra=_box(b"esds", bytes(8)))[0]["codec_name"], "aac", "a description of another shape")
+        alac = self.m4a(entry=b"alac", extra=bytes(1))[0]
+        self.assertEqual((alac["codec_name"], "bits_per_raw_sample" in alac), ("alac", False))
+        self.assertEqual(self.m4a(other=_box(b"trak", _box(b"mdia", _box(b"hdlr", bytes(8), b"vide"))))[0]["channels"], 2, "the picture's track is not it")
+
+    def test_an_m4a_is_looked_through_up_to_its_table_and_no_further_than_it_makes_sense(self):
+        self.assertEqual(self.m4a(before=_box(b"mdat", bytes(40)))[0]["channels"], 2)
+        self.assertEqual(self.read(self.file.read_bytes() + _box(b"moov") + bytes(16))[0]["channels"], 2, "the first table")
+        for bad in (_be(0) + b"mdat", _be(1) + b"mdat" + _be(4, 8)):
+            with self.assertRaisesRegex(tagread.No, "no sound"):
+                self.m4a(before=bad)
+        with self.assertRaisesRegex(tagread.No, "no sound"):
+            self.read(_box(b"ftyp", b"M4A ") + _box(b"moov", _be(4) + b"trak"))
+        with self.assertRaisesRegex(tagread.No, "no sound"):
+            self.read(_box(b"ftyp", b"M4A ") + _box(b"mdat", bytes(40)))
+
+    def test_the_numbers_and_the_picture_of_an_m4a(self):
+        _, said, cover, has = self.m4a(ilst=((b"trkn", b"\0\0\0\3\0\x09"), (b"disk", b"\0\0\0\2"), (b"gnre", b"\0\x12"), (b"covr", b"JPG"), (b"\xa9too", b"x")))
+        self.assertEqual((said["tags"], cover, has), ({"track": "3", "disc": "2", "genre": "Rock"}, b"JPG", True))
+        _, said, cover, has = self.m4a(ilst=((b"trkn", b"\0\0\0"), (b"disk", b""), (b"gnre", b"\x12"), (b"covr", b"")))
+        self.assertEqual((said["tags"], cover, has), ({}, b"", False))
+
+    def wav(self, *pieces: bytes):
+        return self.read(b"RIFF" + bytes(4) + b"WAVE" + b"".join(pieces))
+
+    def fmt(self, kind: int = 1, bits: int = 16, more: bytes = b"", size: int = 16) -> bytes:
+        inside = struct.pack("<HHIIHH", kind, 2, 44100, 176400, 4, bits) + more
+        return b"fmt " + size.to_bytes(4, "little") + inside
+
+    def test_the_kinds_of_wav(self):
+        data = b"data" + (176400).to_bytes(4, "little") + bytes(176400)
+        stream = self.wav(self.fmt(bits=8), data)[0]
+        self.assertEqual((stream["codec_name"], stream["duration"]), ("pcm_u8le", 1.0))
+        extended = self.fmt(0xFFFE, more=bytes(8) + b"\3\0", size=26)
+        self.assertEqual(self.wav(extended, data)[0]["codec_name"], "pcm_f16le")
+        with self.assertRaisesRegex(tagread.No, "another way"):
+            self.wav(self.fmt(0xFFFE, more=b"\0\0"), b"data" + bytes(4))
+        with self.assertRaisesRegex(tagread.No, "no sound"):
+            self.wav(b"fmt \4\0\0\0" + bytes(4))
+
+    def test_a_length_that_does_not_fit_in_a_wav_is_read_beside_it_if_it_is_there(self):
+        huge = b"data\xff\xff\xff\xff" + bytes(352800)
+        long = b"ds64" + (16).to_bytes(4, "little") + bytes(8) + (176400).to_bytes(8, "little")
+        self.assertEqual(self.wav(long, self.fmt(), huge)[0]["duration"], 1.0)
+        none = b"ds64" + (8).to_bytes(4, "little") + bytes(8)
+        self.assertEqual(self.wav(none, self.fmt(), huge)[0]["duration"], 2.0, "what is there")
+
+    def test_the_words_after_the_sound_of_a_wav(self):
+        def info(*said: tuple) -> bytes:
+            inside = b"INFO" + b"".join(n + len(v).to_bytes(4, "little") + v + bytes(len(v) & 1) for n, v in said)
+            return b"LIST" + len(inside).to_bytes(4, "little") + inside
+
+        data = b"data" + (4).to_bytes(4, "little") + bytes(4)
+        words = info((b"INAM", b"One\0"), (b"IART", "Åsa".encode("latin-1")), (b"ICMT", b"no"))
+        self.assertEqual(self.wav(self.fmt(), data, words)[1]["tags"], {"title": "One", "artist": "Åsa"})
+        other = b"LIST" + (8).to_bytes(4, "little") + b"adtlINAM"
+        empty = b"LIST" + (4).to_bytes(4, "little") + b"INFO"
+        name = b"NAME" + (4).to_bytes(4, "little") + b"Two\0"
+        tiny = b"id3 " + (10).to_bytes(4, "little") + _tag(3, b"")
+        self.assertEqual(self.wav(self.fmt(), data, other, empty, name, tiny)[1]["tags"], {})
+        one = _tag(3, b"TIT2" + _be(4) + bytes(2) + b"\0Six")
+        inside = b"ID3 " + len(one).to_bytes(4, "little") + one
+        self.assertEqual(self.wav(self.fmt(), data, inside)[1]["tags"], {"title": "Six"})
+        with mock.patch.object(tagread, "MOST", 20):
+            longer = _tag(3, b"TIT2" + _be(12) + bytes(2) + b"\0Six and more")
+            self.assertEqual(self.wav(self.fmt(), data, b"ID3 " + len(longer).to_bytes(4, "little") + longer)[1]["tags"], {})
+            self.assertEqual(self.wav(self.fmt(), data, info((b"INAM", b"a title that is long")))[1]["tags"], {})
+
+    def aiff(self, *pieces: bytes, kind: bytes = b"AIFF"):
+        return self.read(b"FORM" + bytes(4) + kind + b"".join(pieces))
+
+    def test_the_rate_of_an_aiff_must_be_one(self):
+        stream = self.aiff(_comm(), b"NAME" + _be(4) + b"One\0", b"ANNO" + _be(2) + b"no")
+        self.assertEqual((stream[0]["sample_rate"], stream[0]["duration"], stream[1]["tags"]), (44100, 1.0, {"title": "One"}))
+        self.assertEqual(self.aiff(_comm(), b"AUTH" + _be(4) + b"Mara")[1]["tags"], {"artist": "Mara"})
+        for exponent in (16382, 16383 + 32):
+            with self.assertRaisesRegex(tagread.No, "no sound"):
+                self.aiff(_comm(exponent=exponent))
+        with self.assertRaisesRegex(tagread.No, "no sound"):
+            self.aiff(b"COMM" + _be(10) + bytes(10))
+        with self.assertRaisesRegex(tagread.No, "another way"):
+            self.aiff(_comm(size=22, kind=b"ima4"), kind=b"AIFC")
+
+    def test_the_old_tag_at_the_end_of_an_mp3(self):
+        def old(title=b"One", mark=b"\0", track=7, genre=17) -> dict:
+            t = b"TAG" + title.ljust(30, b"\0") + bytes(60) + bytes(4) + bytes(28) + mark + bytes((track, genre))
+            return self.tags(_frame() * 3 + t)
+
+        self.assertEqual(old(), {"title": "One", "track": "7", "genre": "Rock"})
+        self.assertEqual(old(b"", b"x", genre=255), {}, "the comment reaches into where the number is")
+        self.assertEqual(old(track=0, genre=255), {"title": "One"})
+        t = b"TAG" + b"Old".ljust(125, b"\0")
+        self.assertEqual(self.tags(_tag(3, b"TIT2" + _be(4) + bytes(2) + b"\0New") + _frame() * 3 + t), {"title": "New"}, "it counts only alone")
+
+    def test_what_is_read_must_be_sound(self):
+        for about in ({"sample_rate": 44100, "channels": 0}, {"sample_rate": 0, "channels": 2}):
+            with mock.patch.object(tagread, "_mp3", return_value=about), self.assertRaisesRegex(tagread.No, "no sound"):
+                self.read(bytes(100))
+        with mock.patch.object(tagread, "_mp3", return_value={"sample_rate": 1, "channels": 1, "duration": -1}):
+            self.assertEqual(self.read(bytes(100))[1]["duration"], 0)
+
+    def test_a_last_frame_with_nothing_behind_it_counts_and_empty_room_is_not_searched_without_end(self):
+        self.assertEqual(self.mp3(_frame())[:2], (44100, 2))
+        with mock.patch.object(tagread, "MOST", 100), self.assertRaisesRegex(tagread.No, "no MP3"):
+            self.read(bytes(300_000) + _frame() * 3)
 
 
 class AnEnd(unittest.TestCase):

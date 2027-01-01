@@ -662,7 +662,64 @@ class WhoseItIsTest(LetInTest):
         self.assertNotEqual(self.ask(self.home, "GET", "/auth/device")[0], 200)
 
 
-for cls in (QuestionTest, CodeTest, WhoseItIsTest):  # not the tests of the sign-in once more
+class EndsTest(LetInTest):
+    def setUp(self):
+        super().setUp()
+        self.settings(people=[{**test_signin.KIM, "mark": "kims"}])  # as after a first sign-in
+
+    def person(self, address="kim@example.com", session="one"):
+        return {"by": session, "browser": session, "address": address, "mark": "kims"}
+
+    def test_what_is_over_is_thrown_away_when_something_new_is_kept(self):
+        letin.question(self.person(session="one"), "a" * 64, "Tablet")
+        with mock.patch.object(letin.time, "monotonic", return_value=time.monotonic() + letin.ASKING + 1):
+            letin.question(self.person(session="two"), "a" * 64, "Tablet")
+        self.assertEqual(list(letin._questions), ["two"])
+
+    def test_a_press_after_the_question_ran_out_or_the_door_was_shut_says_nothing(self):
+        later = mock.patch.object(letin.time, "monotonic", return_value=time.monotonic() + letin.ASKING + 1)
+        shut = mock.patch.object(signin, "is_on", lambda *a: False)
+        again = mock.patch.object(signin, "opened", lambda d: "another time")
+        for change in (later, shut, again):
+            word = letin.question(self.person(), "a" * 64, "Tablet")
+            with change:
+                self.assertEqual(letin.answer(self.person(), word, True), "")
+        self.assertEqual(len(letin._codes), 0)
+
+    def test_who_signed_in_for_one_question_is_nobody_for_another(self):
+        person = {"address": "kim@example.com", "mark": "kims"}
+        token = letin.signed_in_for_it(person, "a" * 64)
+        self.assertEqual(letin.who(token, None, "a" * 64)["address"], "kim@example.com")
+        self.assertIsNone(letin.who(token, None, "b" * 64))
+        self.assertIsNone(letin.who("", None))
+        self.assertIsNone(letin.who("", {"session": "s", "address": "", "mark": ""}))
+
+    def test_a_list_of_devices_that_cannot_be_read_asks_nothing(self):
+        self.begin()
+        self.assertEqual(self.google(), "/auth/device")
+        with mock.patch.object(invitation, "has_many", side_effect=OSError):
+            status, _, page = self.b.ask("GET", "/auth/device")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'name="word"', page)
+        self.assertEqual(len(letin._questions), 0)
+
+    def test_only_a_known_why_puts_a_note_on_the_question(self):
+        self.begin()
+        self.google()
+        for why, note in (("press", True), ("stopped", True), ("made-up", False), ("", False)):
+            page = self.b.ask("GET", f"/auth/device?why={why}")[2]
+            self.assertIn(b'name="word"', page)
+            self.assertEqual(b'class="note"' in page, note, why)
+
+    def test_a_device_must_bring_three_secrets_of_its_own(self):
+        a, b = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        for code, proof, key in ((a, a, b), (a, b, b), (a, b, a), ("", a, b), (a, None, b), (a, b, "short")):
+            with self.assertRaises(invitation.Refused) as e:
+                letin.redeem(code, proof, key)
+            self.assertEqual(e.exception.why, "unclear")
+
+
+for cls in (QuestionTest, CodeTest, WhoseItIsTest, EndsTest):  # not the tests of the sign-in once more
     for name in [n for n in dir(test_signin.SignInTest) if n.startswith("test_") and n not in vars(cls)]:
         setattr(cls, name, None)
 del LetInTest, test_door

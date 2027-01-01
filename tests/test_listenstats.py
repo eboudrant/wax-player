@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import database, history, listenstats
+from server import database, history, libstats, listenstats
 
 UTC = datetime.UTC
 
@@ -148,6 +148,38 @@ class ListenStatsTest(unittest.TestCase):
                 database._conn = None
         self.assertEqual([d["day"] for d in s["per_day"]], ["2026-12-20"])
         self.assertEqual(s["longest_session"]["end"] - s["longest_session"]["start"], 300)
+
+
+class SortingTest(unittest.TestCase):
+    """How old a record was when it was heard, and what a file is."""
+
+    def test_the_age_of_a_record_by_its_year(self):
+        for age, words in ((-1, 0), (0, 0), (1, 1), (4, 1), (5, 2), (19, 2), (20, 3), (49, 3), (50, 4)):
+            self.assertEqual(listenstats._age(2000 + age, 2000), listenstats.AGES[words], age)
+        self.assertIsNone(listenstats._age(2000, 0))
+
+    def test_what_a_file_is_by_its_name_and_codec(self):
+        self.assertEqual([libstats._format_of(*a) for a in (("a/b.FLAC", ""), ("a.m4a", "aac"), ("a.m4a", "alac"), ("a.ogg", "vorbis"), ("noext", ""))],
+                         ["FLAC", "AAC", "ALAC", "VORBIS", "?"])  # fmt: skip
+
+    def test_lossy_cd_and_hi_res(self):
+        for args, words in ((("MP3", 96000, 24), "Lossy"), (("FLAC", 0, 16), "Unknown"), (("FLAC", 44100, 16), "CD quality"),
+                            (("FLAC", 48000, 0), "CD quality"), (("FLAC", 44100, 24), "Hi-res"), (("FLAC", 96000, 16), "Hi-res")):  # fmt: skip
+            self.assertEqual(libstats.quality_of(*args), words, args)
+        self.assertEqual(
+            [libstats._resolution(*a) for a in ((44100, 16), (0, 24), (96000, 0), (0, 0))], ["16 bit / 44.1 kHz", "24 bit / ? kHz", "96 kHz", "? kHz"]
+        )
+        self.assertIsNone(libstats._album_ref(None))
+
+    def test_each_named_folder_has_only_its_own_size_also_with_a_wildcard_in_its_name(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        database.connect(Path(tmp.name) / "library.db", Path(tmp.name) / "user.db")
+        c = database.conn()
+        for n, (path, size) in enumerate((("A/1.flac", 1), ("@a_b/A/1.flac", 10), ("@axb/A/1.flac", 100)), 1):
+            c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title) VALUES (?, ?, 'A', 0, ?, 't')", (n, path, size))
+        c.commit()
+        self.assertEqual(libstats._folder_sizes([{"name": ""}, {"name": "a_b"}, {"name": "none"}]), {"": 1, "a_b": 10, "none": 0})
 
 
 if __name__ == "__main__":

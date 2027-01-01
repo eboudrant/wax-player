@@ -259,5 +259,22 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(database.get_track(ids[nfd(self.path)])["path"], self.path)
 
 
+class ChangesFollowTest(unittest.TestCase):
+    """When a like was said follows the name it was said of, and the later time stays."""
+
+    def test_the_later_of_the_two_stays(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        database.connect(Path(tmp.name) / "library.db", Path(tmp.name) / "user.db")
+        old, new = nfd("Café/1.flac"), nfc("Café/1.flac")
+        c = database.conn()
+        userdata.changed(c, "track", "main", old, 200.0)
+        userdata.changed(c, "track", "main", new, 100.0)
+        userdata.changed(c, "album", "main", old, 50.0)
+        self.assertEqual(spelling._follow(c, spelling.TRACK_COLUMNS, {new}), 1)
+        rows = {tuple(r) for r in c.execute("SELECT what, key, at FROM u.last_changes")}
+        self.assertEqual(rows, {("track", new, 200.0), ("album", old, 50.0)})
+
+
 if __name__ == "__main__":
     unittest.main()

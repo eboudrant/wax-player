@@ -9,7 +9,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from server import config, database, history, libstats, listenstats, metadata, player, playlists, scanner, spelling, tracktitles, userdata
+from server import albumsets, config, database, history, libstats, listenstats, metadata, player, playlists, scanner, spelling, tracktitles, userdata
 from tests import test_moved
 from tests.test_albumedits import TIDE, EditsCase
 
@@ -207,6 +207,112 @@ class FindTest(TitlesCase):
         with mock.patch.object(tracktitles, "WAIT_SECONDS", 0.01), tracktitles._finding, self.assertRaises(tracktitles.TitlesError) as e:
             self.find()
         self.assertEqual((e.exception.why, self.asked), ("busy", []))
+
+
+class DecisionsTest(TitlesCase):
+    """What an answer, a request or a file may be short of."""
+
+    def test_words_from_outside_of_another_shape_are_left_out(self):
+        self.assertEqual(tracktitles._list(None, "x"), [])
+        self.assertEqual(tracktitles._list({"x": "no"}, "x"), [])
+        self.assertEqual([tracktitles._number(v) for v in (5, 0, True, "5", -1, 100_000_000)], [5, 0, 0, 0, 0, 0])
+        with mock.patch.object(metadata, "http_json", return_value=["a list"]):
+            self.assertEqual(tracktitles._ask("release"), {})
+        self.assertEqual(tracktitles._edition(edition("e", [("A", 1)], date="98"))["year"], 0)
+
+    def test_what_a_search_asks_for_by_the_artist(self):
+        def asked(artist, *releases):
+            with mock.patch.object(tracktitles, "_ask", return_value={"releases": list(releases)}) as ask:
+                groups = tracktitles._search("Blue", artist, 2)
+            return ask.call_args.kwargs["query"], groups
+
+        self.assertEqual(asked("")[0], 'release:"Blue"')
+        self.assertIn('artist:"Ada"', asked("Ada")[0])
+        self.assertIn(f"arid:{metadata.VARIOUS_MBID}", asked("Various Artists")[0])
+        self.assertEqual(asked("", {"release-group": {"id": "x"}}, {"release-group": {"id": GROUP}})[1], [GROUP])
+        hits = [{"release-group": {"id": g}, "track-count": c} for g, c in ((OTHER, 9), (GROUP, 2), (GROUP, 9))]
+        self.assertEqual(asked("", *hits)[1], [GROUP, OTHER], "one edition of as many tracks is enough")
+
+    def test_tracks_are_not_called_as_long_or_compared_when_a_length_is_missing(self):
+        ours, theirs = track("x", 0), {"length": 100}
+        self.assertIsNone(tracktitles._fits(ours, theirs))
+        ours = [track("x", s, n) for n, s in enumerate((100, 200), 1)]
+        longer = tracktitles._edition(edition("e", [("New", 55), ("A", 100), ("B", 200)]))["tracks"]
+        self.assertEqual([t["title"] for t in tracktitles.pair(ours, longer)], ["A", "B"])
+        self.assertEqual([t["title"] for t in tracktitles.pair(ours, longer, False)], ["New", "A"])
+        with mock.patch.object(tracktitles, "MAX_COMPARED", 5):
+            self.assertEqual([t["title"] for t in tracktitles.pair(ours, longer)], ["New", "A"])
+
+    def test_a_line_for_a_track_with_nothing_of_its_own(self):
+        bare = {"id": 1, "title": None, "duration": None, "track_no": 1, "disc_no": 0}
+        line = tracktitles._shown([bare], [tracktitles._edition(edition("e", [("", 1), ("B", 1)]))])
+        self.assertEqual({k: line["titles"][0][k] for k in ("old", "duration", "same", "disc")}, {"old": "", "duration": 0, "same": True, "disc": 1})
+        self.assertEqual((line["first"], line["changes"]), (["B"], 0))
+
+    def test_no_more_lines_than_are_shown_and_none_that_would_change_nothing(self):
+        ours = [track("x", 100)]
+        many = [edition(f"e{i}", [(f"T{i}", 100)]) for i in range(5)]
+        with mock.patch.object(tracktitles, "MAX_SHOWN", 3):
+            self.assertEqual(len(tracktitles._choices(ours, many)), 3)
+        self.assertEqual(tracktitles._choices(ours, [edition("e", [("", 100), ("B", 2)])]), [])
+
+    def test_when_the_album_is_not_searched_for(self):
+        self.assertEqual(self.find({"releases": []}, artist="Ada"), [])
+        self.assertEqual(self.asked, [], "an artist typed and no title")
+        with mock.patch.object(tracktitles, "MAX_TRACKS", 1), self.assertRaisesRegex(tracktitles.TitlesError, "too many"):
+            self.find()
+
+    def test_a_match_that_was_not_found_or_has_no_number_is_not_asked_for(self):
+        for info in ({"status": "unsure", "mbid": GROUP}, {"status": "found", "mbid": "not one"}, {"status": "found"}):
+            metadata.store(self.key(self.album), info)
+            self.asked.clear()
+            self.find({"releases": []})
+            self.assertEqual(len(self.asked), 1, info)
+            self.assertIn("query=", self.asked[0])
+
+    def test_an_album_that_has_no_tracks_any_more(self):
+        with self.assertRaises(KeyError):
+            tracktitles.save(999999, {"files": True})
+
+    def test_tracks_are_named_by_numbers_and_not_too_many(self):
+        with mock.patch.object(tracktitles, "MAX_TRACKS", 2):
+            for bad in (None, "1", [1, 2, 3], [True], ["1"]):
+                with self.assertRaises(tracktitles.TitlesError, msg=bad):
+                    tracktitles._ids(bad)
+            self.assertEqual(tracktitles._ids([1, 2]), {1, 2})
+
+    def test_a_title_that_is_the_files_own_is_not_kept_and_others_edits_are_left(self):
+        other = database.query("SELECT path FROM tracks WHERE album_id != ? LIMIT 1", (self.album,))[0]["path"]
+        database.conn().execute("INSERT INTO u.track_edits VALUES (?, 'Mine', 'e', 1)", (other,))
+        database.conn().commit()
+        own = [t["title"] for t in self.ours]
+        self.edition = edition("e1", [(n, t["duration"]) for n, t in zip([own[0], *self.news[1:]], self.ours, strict=True)])
+        self.keep()
+        self.assertEqual(database.query("SELECT COUNT(*) AS n FROM u.track_edits")[0]["n"], len(own))
+        tracktitles.save(self.album, {"files": [999999]})
+        self.assertEqual(self.titles(), [own[0], *self.news[1:]], "none of this album's")
+        tracktitles.save(self.album, {"files": True})
+        self.assertEqual(database.query("SELECT track_path FROM u.track_edits"), [{"track_path": other}])
+
+    def test_a_track_the_edition_does_not_name_keeps_its_own(self):
+        own = [t["title"] for t in self.ours]
+        self.edition = edition("e1", [(n, t["duration"]) for n, t in zip(["", *self.news[1:]], self.ours, strict=True)])
+        self.find()
+        with self.assertRaisesRegex(tracktitles.TitlesError, "nothing to change"):
+            tracktitles.save(self.album, {"edition": mbid("e1"), "tracks": [self.ours[0]["id"]]})
+        database.conn().execute("UPDATE tracks SET title = '' WHERE id = ?", (self.ours[0]["id"],))
+        database.conn().commit()
+        tracktitles.save(self.album, {"files": True})
+        self.assertEqual(self.titles()[1:], own[1:])
+
+    def test_the_titles_of_a_set_are_regrouped_with_its_discs(self):
+        discs = [{"id": self.id("ORBITS: First Light")}, {"id": self.album}]
+        self.album = albumsets.save({"title": "Orbits", "discs": discs})
+        self.ours = database.query("SELECT id, title, duration FROM tracks WHERE album_id = ? ORDER BY album_disc, track_no", (self.album,))
+        self.news = [f"New {n}" for n in range(1, len(self.ours) + 1)]
+        self.edition = edition("e1", [(n, t["duration"]) for n, t in zip(self.news, self.ours, strict=True)])
+        self.keep()
+        self.assertEqual(self.titles(), self.news)
 
 
 class KeepTest(TitlesCase):

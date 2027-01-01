@@ -107,5 +107,40 @@ class CliTest(unittest.TestCase):
         self.assertTrue(out.stdout.startswith("wax-player "))
 
 
+class ChoiceTest(unittest.TestCase):
+    """The wizard's choice about the internet, and the environment that says otherwise."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for target, name, value in ((renderers, "SETTINGS_FILE", Path(tmp.name) / "settings.json"), (config, "METADATA_ONLINE", True)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop("METADATA_ONLINE", None)
+
+    def test_the_saved_choice_counts_unless_the_environment_says(self):
+        renderers.save_settings(metadata_online="no")
+        setup.apply_saved()
+        self.assertTrue(config.METADATA_ONLINE)
+        renderers.save_settings(metadata_online=False)
+        os.environ["METADATA_ONLINE"] = "1"
+        setup.apply_saved()
+        self.assertTrue(config.METADATA_ONLINE)
+        del os.environ["METADATA_ONLINE"]
+        setup.apply_saved()
+        self.assertFalse(config.METADATA_ONLINE)
+
+    def test_the_wizard_cannot_change_what_the_environment_says(self):
+        os.environ["METADATA_ONLINE"] = "1"
+        with mock.patch.object(scanner, "request_scan"), mock.patch.object(setup, "metadata"), mock.patch.object(setup, "state", return_value={}):
+            setup.finish(False)
+        self.assertTrue(config.METADATA_ONLINE)
+        self.assertEqual(renderers.load_settings(), {"setup_done": True})
+
+
 if __name__ == "__main__":
     unittest.main()

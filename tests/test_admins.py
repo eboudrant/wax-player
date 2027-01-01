@@ -358,5 +358,98 @@ class AdminsTest(unittest.TestCase):
         self.assertEqual(offs, {admins.REFUSED})
 
 
+class PinFileTest(unittest.TestCase):
+    """The file with the PIN and what asks it, without a server."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for p in (
+            mock.patch.object(config, "DATA_DIR", self.root),
+            mock.patch.object(admins, "_read", (None, {})),
+            mock.patch.object(admins, "_wrong", {False: 0, True: 0}),
+            mock.patch.object(admins, "_until", {False: 0.0, True: 0.0}),
+            mock.patch.object(admins, "_links", {}),
+            mock.patch.object(profiles, "is_admin", return_value=True),
+            mock.patch("server.signin.without_a_pin"),
+            mock.patch("server.signin.is_switched_on", return_value=False),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def refused(self, call, *a):
+        with self.assertRaises(admins.AdminError) as e:
+            call(*a)
+        return e.exception.status, str(e.exception)
+
+    def test_a_file_that_cannot_be_looked_at_keeps_the_settings_closed(self):
+        with mock.patch.object(Path, "stat", side_effect=PermissionError("no")):
+            self.assertEqual(admins._load(), {"broken": True})
+            self.assertFalse(admins.may({}))
+
+    def test_a_file_with_other_things_in_it_is_broken(self):
+        (self.root / "admin.json").write_text('{"salt": "00", "pin": "00", "devices": []}')
+        self.assertEqual(admins._load(), {"broken": True})
+
+    def test_a_file_taken_away_while_it_is_read_is_no_pin(self):
+        (self.root / "admin.json").write_text("{}")
+        with mock.patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            self.assertEqual(admins._load(), {})
+
+    def test_without_a_pin_there_is_nothing_to_unlock_or_remove(self):
+        self.assertEqual(self.refused(admins.unlock, "4821"), (409, "there is no PIN"))
+        self.assertEqual(self.refused(admins.remove_pin, "4821"), (409, "there is no PIN"))
+
+    def test_a_python_without_openssl_keeps_and_looks_at_no_pin(self):
+        token = admins.set_pin("4821")
+        with mock.patch.object(admins, "CAN", False):
+            self.assertEqual(self.refused(admins.set_pin, "5930"), (409, admins.NO_WAY))
+            self.assertEqual(self.refused(admins.unlock, "4821"), (409, admins.NO_WAY))
+            self.assertFalse(admins.known_device({admins.HEADER: token}))
+        self.assertTrue(admins.known_device({admins.HEADER: token}))
+
+    def test_a_long_wait_is_said_in_minutes(self):
+        admins.set_pin("4821")
+        self.assertEqual(admins._words(89), "89 seconds")
+        self.assertEqual(admins._words(90), "2 minutes")
+        with mock.patch.object(admins, "FIRST_WAIT", 600), mock.patch.object(admins, "FREE_TRIES", 1):
+            self.assertEqual(self.refused(admins.unlock, "0000"), (429, "this is not the PIN: try again in 10 minutes"))
+
+    def test_no_first_pin_while_the_door_outside_cannot_be_turned_off(self):
+        with mock.patch("server.signin.without_a_pin", side_effect=OSError("disk full")):
+            status, said = self.refused(admins.set_pin, "4821")
+        self.assertEqual(status, 500)
+        self.assertIn("disk full", said)
+        self.assertFalse(admins.locked())
+
+    def test_the_pin_stays_while_the_door_outside_is_open(self):
+        admins.set_pin("4821")
+        with mock.patch("server.signin.is_switched_on", return_value=True):
+            self.assertEqual(self.refused(admins.remove_pin, "4821")[0], 409)
+        self.assertTrue(admins.locked())
+        admins.remove_pin("4821")
+        self.assertFalse(admins.locked())
+
+    def test_a_link_that_ran_out_is_forgotten(self):
+        with mock.patch.object(admins.time, "monotonic", return_value=1000.0):
+            old = admins.link("/api/backup/a").split("key=")[1]
+        with mock.patch.object(admins.time, "monotonic", return_value=1000.0 + admins.LINK_SECONDS):
+            self.assertFalse(admins.opens("/api/backup/a", old))
+            new = admins.link("/api/backup/b").split("key=")[1]
+            self.assertEqual(len(admins._links), 1)
+            self.assertTrue(admins.opens("/api/backup/b", new))
+            self.assertFalse(admins.opens("/api/backup/a", new), "a key opens its own path only")
+            self.assertFalse(admins.opens("/api/backup/b", ""))
+
+    def test_forgetting_an_unknown_device_changes_nothing(self):
+        token = admins.set_pin("4821")
+        before = (self.root / "admin.json").read_bytes()
+        admins.forget({admins.HEADER: "someone else"})
+        self.assertEqual((self.root / "admin.json").read_bytes(), before)
+        admins.forget({admins.HEADER: token})
+        self.assertFalse(admins.known_device({admins.HEADER: token}))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -172,5 +172,27 @@ class ThemeFilesTest(unittest.TestCase):
             self.assertLessEqual(set_here, roles | fonts | shape | {"--wx-color-scheme"}, f"{f.name}: a theme sets the roles, fonts and shapes of tokens.css")
 
 
+class RefusedChoiceTest(AppearanceTest):
+    """A look that is none of the choices is not kept."""
+
+    def test_meters_and_cover_colours_that_are_none_of_the_choices(self):
+        for set_it, read in ((appearance.set_meters, appearance.meters), (appearance.set_cover_colors, appearance.cover_colors)):
+            before = read()
+            with self.assertRaisesRegex(ValueError, "must be one of"):
+                set_it("plaid")
+            self.assertEqual(read(), before)
+        self.assertFalse(renderers.SETTINGS_FILE.exists())
+
+    def test_old_meters_of_another_kind_give_no_theme(self):
+        renderers.save_settings(meters={"uuid:a": {"theme": "dark"}, "uuid:b": "blue"})
+        self.assertEqual(appearance.theme(), appearance.DEFAULT)
+        renderers.save_settings(meters=["blue"])
+        self.assertEqual(appearance.theme(), appearance.DEFAULT)
+
+
+for name in [n for n in vars(AppearanceTest) if n.startswith("test_")]:
+    setattr(RefusedChoiceTest, name, None)
+
+
 if __name__ == "__main__":
     unittest.main()

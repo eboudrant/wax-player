@@ -1789,5 +1789,331 @@ class OtherSourceTest(unittest.TestCase):
         self.assertEqual(s["track"]["title"], "Song 1")
 
 
+class QueueRulesTest(PlayerLogicTest):
+    """What plays next, what is kept across a restart, and what an order that cannot be followed leaves alone."""
+
+    def now(self):
+        return [e.track for e in self.pl.queue], self.pl.index
+
+    def refused(self, words, call, *a):
+        before = self.now()
+        with self.assertRaisesRegex(UpnpError, words):
+            call(*a)
+        self.assertEqual(self.now(), before)
+
+    def loaded(self, data):
+        """A player started with this queue file."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        f = Path(tmp.name) / "q.json"
+        f.write_text(data if isinstance(data, str) else json.dumps(data))
+        return player.Player(queue_file=f, poll=False)
+
+    PATHS = ["A/01.flac", "A/02.flac", "A/03.flac"]
+
+    def test_a_queue_file_that_cannot_be_read_gives_an_empty_queue(self):
+        again = self.loaded("{")
+        self.assertEqual((again.queue, again.index), ([], -1))
+
+    def test_entries_and_names_that_do_not_fit_the_paths_are_not_believed(self):
+        old = self.loaded({"paths": [*self.PATHS, 7], "entries": [1], "by": ["someone"], "index": "x", "ears": 5, "guests": 3})
+        self.assertEqual([e.track for e in old.queue], [1, 2, 3])
+        self.assertEqual(old.index, -1)
+        self.assertEqual({e.by for e in old.queue}, {"main"})
+        self.assertEqual(len({e.entry for e in old.queue}), 3)
+        self.assertFalse(any(e.uncounted or e.ear for e in old.queue))
+
+    def test_the_place_is_brought_inside_what_is_left(self):
+        again = self.loaded({"paths": ["A/01.flac", "gone.flac"], "index": 1, "repeat": "sometimes", "shuffle": "yes"})
+        self.assertEqual(([e.track for e in again.queue], again.index, again.repeat, again.shuffle), ([1], 0, "off", False))
+
+    def test_what_was_chosen_is_kept(self):
+        again = self.loaded({"paths": self.PATHS, "entries": [41, 42, 43], "index": 2, "repeat": "all", "shuffle": True, "original": [43, 42, 41, "x"],
+                             "ended": True, "guests": [42]})  # fmt: skip
+        self.assertEqual((again.index, again.repeat, again.shuffle, again.ended), (2, "all", True, True))
+        self.assertEqual(again._original, [43, 42, 41])
+        self.assertEqual([e.uncounted for e in again.queue], [False, True, False])
+
+    def test_a_player_that_never_had_anything_writes_no_file(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        f = Path(tmp.name) / "sub" / "q.json"
+        empty = player.Player(queue_file=f, poll=False)
+        empty._saved_version = -1
+        empty._save_queue()
+        self.assertFalse(f.exists())
+
+    def test_a_queue_that_cannot_be_saved_is_said_and_tried_again(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pl.queue_file = Path(tmp.name) / "q.json"
+        with mock.patch.object(Path, "write_text", side_effect=OSError(28, "No space left")):
+            self.pl._save_queue()
+        self.assertIn("could not save the queue", self.pl.error)
+        self.pl._save_queue()
+        self.assertEqual(json.loads(self.pl.queue_file.read_text())["paths"], self.PATHS)
+
+    def test_an_older_save_does_not_write_over_a_newer_one(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pl.queue_file = Path(tmp.name) / "q.json"
+        self.pl._saved_version = self.pl.version + 1
+        self.pl._save_queue()
+        self.assertFalse(self.pl.queue_file.exists())
+
+    def test_what_plays_next_under_each_repeat(self):
+        pl = self.pl
+        self.assertEqual(pl._next_pos(), 1)
+        pl.index = 2
+        self.assertIsNone(pl._next_pos())
+        pl.repeat = "all"
+        self.assertEqual(pl._next_pos(), 0)
+        pl.repeat = "one"
+        self.assertEqual(pl._next_pos(), 2)
+        with mock.patch.object(pl.sleep, "ends_here", return_value=True):
+            self.assertIsNone(pl._next_pos())
+            self.assertEqual(pl._next_pos(sleep=False), 2)
+        pl.index = -1
+        self.assertIsNone(pl._next_pos())
+        pl.queue, pl.repeat = [], "all"
+        self.assertIsNone(pl._over_again())
+
+    def test_next_at_the_end_says_so_and_stays(self):
+        self.pl.play_tracks([1, 2, 3], 2)
+        self.refused("end of the queue", self.pl.next)
+        self.pl.repeat = "all"
+        self.assertEqual(self.pl.next()["index"], 0)
+
+    def test_nothing_to_play_and_albums_that_are_not_there(self):
+        self.refused("nothing to play", self.pl.play_tracks, [])
+        self.refused("nothing to add", self.pl.add, [])
+        self.refused("album not found", self.pl.play_album, 99)
+        self.refused("album not found", self.pl.add_album, 99)
+
+    def test_an_album_from_the_track_that_was_asked_for(self):
+        self.assertEqual(self.pl.play_album(1, track_id=3)["index"], 2)
+        self.assertEqual(self.pl.play_album(1, 1, track_id=999)["index"], 1)
+        self.pl.add_album(1, "next")
+        self.assertEqual(self.now(), ([1, 2, 1, 2, 3, 3], 1))
+
+    def test_a_place_outside_the_queue_moves_nothing(self):
+        for call, args in ((self.pl.remove, (3,)), (self.pl.remove, (-1,)), (self.pl.jump, (3,)), (self.pl.move, (0, 3)), (self.pl.move, (-1, 0))):
+            self.refused("no such queue entry", call, *args)
+        for call, args in ((self.pl.remove, (0, 999999999)), (self.pl.jump, (0, 999999999)), (self.pl.move, (0, 1, 999999999))):
+            self.refused("no longer in the queue", call, *args)
+        self.refused("is playing", self.pl.remove, 0)
+        self.refused("is playing", self.pl.move, 0, 1, self.pl.queue[0].entry)
+
+    def test_a_track_named_by_its_number_is_moved_from_where_it_is_and_never_past_the_one_that_plays(self):
+        self.pl.play_tracks([1, 2, 3], 1)
+        first, _, last = (e.entry for e in self.pl.queue)
+        self.pl.move(2, 0, last)  # the list of a moment ago said place 2: two up, but not past the one that plays
+        self.assertEqual(self.now(), ([1, 2, 3], 1))
+        self.pl.move(0, 2, first)
+        self.assertEqual(self.now(), ([1, 2, 3], 1))
+        self.pl.move(0, 2)  # by places, as older clients ask
+        self.assertEqual(self.now(), ([2, 3, 1], 0))
+
+    def test_taking_a_track_out_before_the_one_that_plays_keeps_it_playing(self):
+        self.pl.play_tracks([1, 2, 3], 1)
+        self.pl.remove(0)
+        self.assertEqual(self.now(), ([2, 3], 0))
+
+    def test_shuffle_off_puts_the_order_back_and_the_added_ones_last(self):
+        self.pl.play_tracks([1, 2, 3], 0)
+        with mock.patch.object(player.random, "shuffle", lambda x: x.reverse()):
+            self.pl.set_shuffle(True)
+        self.assertEqual(self.now(), ([1, 3, 2], 0))
+        self.pl.add([1])
+        self.pl.jump(1)
+        self.pl.set_shuffle(False)
+        self.assertEqual(self.now(), ([1, 2, 3, 1], 2))
+        self.assertEqual(self.pl.set_shuffle(False)["index"], 2)
+
+    def test_back_goes_to_the_start_first_then_to_the_track_before(self):
+        self.pl.play_tracks([1, 2, 3], 1)
+        self.poll("PLAYING", 60)
+        self.assertEqual(self.pl.previous()["index"], 1)
+        self.assertIn("Seek", self.dev.calls)
+        self.poll("PLAYING", 1)
+        self.assertEqual(self.pl.previous()["index"], 0)
+
+    def test_back_at_the_start_without_a_history_goes_to_the_start_of_the_track(self):
+        self.poll("PLAYING", 1)
+        with mock.patch.object(player.history, "previous_playable", return_value=None):
+            self.dev.calls.clear()
+            s = self.pl.previous()
+        self.assertEqual((s["index"], self.now()[0]), (0, [1, 2, 3]))
+        self.assertIn("Seek", self.dev.calls)
+
+    def test_a_history_entry_that_left_the_library_is_not_played(self):
+        for listen in (None, {"track_id": None}):
+            with mock.patch.object(player.history, "get", return_value=listen):
+                self.refused("no longer in the library", self.pl.play_history, 7)
+
+    def test_a_queue_for_a_guest_outside_holds_only_so_many(self):
+        self.pl.whose = "sam"
+        with mock.patch.object(player, "MOST_OUTSIDE", 3):
+            self.refused("from outside", self.pl.add, [1])
+        self.assertEqual(self.pl._reason(OSError(2, "No such file", "/secret/path")), "No such file")
+        self.assertEqual(self.pl._reason(OSError()), "OSError")
+
+    def test_a_profile_that_signed_in_takes_the_queue_as_its_own(self):
+        before = self.pl.version
+        self.pl.listens_as("sam")
+        self.assertEqual({e.by for e in self.pl.queue}, {"sam"})
+        self.assertIsNone(self.pl.listen_entry)
+        self.assertGreater(self.pl.version, before)
+        version = self.pl.version
+        self.pl.listens_as("sam")
+        self.assertEqual(self.pl.version, version)
+
+
+class TurnsRulesTest(PlayerLogicTest):
+    """While people take turns: who may add and skip, and that a Stop is not undone."""
+
+    def setUp(self):
+        super().setUp()
+        self.poll("PLAYING", 100)
+        self.pl.begin_turns()
+        self.pl.joins(1)
+
+    def add(self, track=2, most=2):
+        return self.pl.guest_adds(track, 1, "main", most)
+
+    def test_only_who_takes_turns_adds_and_only_songs_that_are_there(self):
+        with self.assertRaisesRegex(UpnpError, "take no turns"):
+            self.pl.guest_adds(1, 2, "main", 5)
+        with self.assertRaisesRegex(UpnpError, "not in the library"):
+            self.add(999)
+        self.assertEqual(len(self.pl.queue), 3)
+
+    def test_only_so_many_of_ones_songs_wait(self):
+        self.assertIsNotNone(self.add())
+        self.assertIsNotNone(self.add())
+        self.assertIsNone(self.add())
+        self.assertEqual(len(self.pl.queue), 5)
+
+    def test_shuffle_rests_while_turns_are_taken(self):
+        with self.assertRaisesRegex(UpnpError, "takes? turns|take turns"):
+            self.pl.set_shuffle(True)
+        self.assertFalse(self.pl.shuffle)
+
+    def test_a_guest_skips_only_the_song_that_plays_and_not_after_a_pause(self):
+        current = self.pl.queue[0].entry
+        self.assertFalse(self.pl.guest_skips(current + 999))
+        self.pl._silenced = time.time()
+        self.assertFalse(self.pl.guest_skips(current))
+        self.assertEqual(self.pl.index, 0)
+        self.pl._silenced = 0.0
+        self.assertTrue(self.pl.guest_skips(current))
+        self.assertEqual(self.pl.index, 1)
+
+    def test_nothing_to_skip_to_or_nothing_playing(self):
+        self.pl.play_tracks([1], 0)
+        self.poll("PLAYING", 100)
+        self.assertFalse(self.pl.guest_skips(self.pl.queue[0].entry))
+        self.pl.transport = "PAUSED_PLAYBACK"
+        self.assertFalse(self.pl.guest_skips(self.pl.queue[0].entry))
+
+    def test_a_song_added_just_after_the_end_starts_unless_the_device_refuses(self):
+        self.pl.play_tracks([1], 0)
+        self.pl.ended, self.pl._ran_out, self.pl._silenced = True, time.monotonic(), 0.0
+        self.pl.transport = self.dev.transport = "STOPPED"
+        real = self.refuse("SetAVTransportURI")
+        self.assertIsNotNone(self.add())
+        self.assertIn("refused", self.pl.error)
+        self.assertTrue(self.pl.user_stopped)
+        self.assertEqual(self.pl.index, 0)
+        self.dev.call = real
+        self.pl.ended, self.pl._ran_out = True, time.monotonic()
+        self.pl._silenced = time.time()
+        self.dev.calls.clear()
+        self.assertIsNotNone(self.add())
+        self.assertNotIn("SetAVTransportURI", self.dev.calls, "somebody pressed Stop")
+
+    def test_the_turns_go_to_those_who_are_there(self):
+        self.add()
+        self.pl.takes_turns_with({2})
+        self.assertFalse(self.pl._takes_part(1))
+        self.assertTrue(self.pl._takes_part(2))
+        self.assertEqual([e.track for e in self.pl.queue], [1, 2, 3])
+        self.pl.leaves(9)
+        self.pl.end_turns()
+        self.pl.takes_turns_with({3})
+        self.pl.end_turns()
+        self.assertIsNone(self.pl.turns)
+        self.assertFalse(self.pl.guest_skips(self.pl.queue[0].entry))
+
+
+for cls in (QueueRulesTest, TurnsRulesTest):
+    for name in [n for n in vars(PlayerLogicTest) if n.startswith("test_")]:
+        setattr(cls, name, None)
+
+
+class IdleAndSilentTest(PlayerLogicTest):
+    """A device that plays nothing goes to sleep, and a track it stays silent on is passed over, only when nobody else had a say."""
+
+    def idle(self, minutes=5):
+        """One look at an idle device with a standby, then one that many minutes later. Whether it was sent to sleep."""
+        clock = [1000.0]
+        self.pl.connected = True
+        with mock.patch.object(streammagic, "known", return_value=True), mock.patch.object(renderers, "idle_sleep", return_value=minutes), \
+                mock.patch.object(player.time, "time", lambda: clock[0]), mock.patch.object(self.pl, "go_to_sleep") as slept:  # fmt: skip
+            self.pl._quiet_since = None
+            self.pl._sleep_if_idle()
+            clock[0] += 299
+            self.pl._sleep_if_idle()
+            early = slept.called
+            clock[0] += 2
+            self.pl._sleep_if_idle()
+        self.assertFalse(early, "not before its minutes")
+        return slept.called
+
+    def test_it_sleeps_after_its_idle_minutes_and_not_while_it_plays(self):
+        self.poll("PLAYING", 100)
+        self.assertFalse(self.idle())
+        self.poll("PAUSED_PLAYBACK", 100)
+        self.assertTrue(self.idle())
+        self.assertFalse(self.idle(minutes=0), "never")
+        self.pl.standby = True
+        self.assertFalse(self.idle())
+
+    def test_a_device_that_refuses_to_sleep_is_said(self):
+        self.poll("PAUSED_PLAYBACK", 100)
+        self.pl.connected = True
+        with mock.patch.object(streammagic, "known", return_value=True), mock.patch.object(renderers, "idle_sleep", return_value=1), \
+                mock.patch.object(self.pl, "go_to_sleep", side_effect=UpnpError("no")):  # fmt: skip
+            self.pl._quiet_since = time.time() - 61
+            self.pl._sleep_if_idle()
+        self.assertEqual(self.pl.error, "sleep when idle: no")
+
+    def test_a_silent_track_is_not_passed_over_after_a_stop_or_in_standby(self):
+        for name in ("user_stopped", "external", "standby"):
+            self.pl.play_tracks([1, 2, 3], 0)
+            self.pl.transport = "STOPPED"
+            setattr(self.pl, name, True)
+            with self.pl.lock:
+                self.pl._not_played(0.0)
+                self.pl._not_played(1000.0)
+            self.assertEqual(self.pl.index, 0, name)
+            setattr(self.pl, name, False)
+
+    def test_a_track_so_short_that_it_played_between_two_looks_is_not_called_unplayable(self):
+        real = player._track
+        for index, then in ((0, 1), (2, 2)):
+            self.pl.play_tracks([1, 2, 3], index)
+            self.pl.transport, self.pl.error = "STOPPED", None
+            with mock.patch.object(player, "_track", lambda *a: real(*a) | {"duration": 1}), self.pl.lock:
+                self.pl._not_played(10.0)
+                self.pl._not_played(11.0)
+            self.assertEqual(self.pl.index, then)
+            self.assertEqual(self.pl._unplayable, [])
+
+
+for name in [n for n in vars(PlayerLogicTest) if n.startswith("test_")]:
+    setattr(IdleAndSilentTest, name, None)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -170,5 +170,50 @@ class UserDataTest(unittest.TestCase):
         self.assertEqual(self.api("/api/stats")["totals"]["plays"], 4)
 
 
+class KeptTest(unittest.TestCase):
+    """What is said of likes, tags, plays and old names, without music."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        database.connect(Path(tmp.name) / "library.db", Path(tmp.name) / "user.db")
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (1, 'k', 'Album', 'Artist', 'A')")
+        c.execute("INSERT INTO tracks (id, path, folder, mtime, size, title, album_id, duration) VALUES (1, 'A/1.flac', 'A', 0, 0, 'One', 1, 200)")
+        c.commit()
+
+    def count(self, table):
+        return database.query(f"SELECT COUNT(*) AS n FROM u.{table} /* every profile */")[0]["n"]
+
+    def test_a_like_of_what_is_not_there_or_of_no_such_kind_is_refused(self):
+        with self.assertRaises(KeyError):
+            userdata.set_like("track", 9, True)
+        with self.assertRaisesRegex(ValueError, "album, track or episode"):
+            userdata.set_like("artist", 1, True)
+        self.assertEqual(self.count("likes"), 0)
+
+    def test_a_play_of_a_track_that_left_is_not_counted(self):
+        userdata.record_play(9)
+        self.assertEqual(self.count("plays"), 0)
+        userdata.record_play(1, "den")
+        self.assertEqual(self.count("plays"), 1)
+
+    def test_a_tag_said_late_does_not_undo_what_was_said_after_it(self):
+        with database.lock():
+            c = database.conn()
+            self.assertTrue(userdata.tag_at(c, "main", "k", "Jazz", True, 100.0))
+            self.assertTrue(userdata.tag_at(c, "main", "k", "Jazz", False, 200.0))
+            self.assertFalse(userdata.tag_at(c, "main", "k", "Jazz", True, 150.0))
+            c.commit()
+        self.assertEqual(database.query("SELECT tag FROM u.album_tags"), [])
+
+    def test_a_name_moved_to_itself_is_not_an_old_one(self):
+        with database.lock():
+            c = database.conn()
+            userdata._new_names(c, "track", [("a", "a"), ("b", "c")])
+            c.commit()
+        self.assertEqual([(r["old"], r["new"]) for r in database.query("SELECT old, new FROM u.old_names")], [("b", "c")])
+
+
 if __name__ == "__main__":
     unittest.main()

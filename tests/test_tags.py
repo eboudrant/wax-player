@@ -9,6 +9,7 @@ import time
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from server import config, database, media, tags
 from server.scanner import album_folder, album_group, strip_disc
@@ -190,6 +191,68 @@ class AlbumFolderTest(unittest.TestCase):
             album_group("Compilations/Ninja Tune XX - Xxclusives 1 ZENCD160E", "Xxclusives"),
             ("Compilations/Ninja Tune XX - Xxclusives 1 ZENCD160E", "Xxclusives", 0, False),
         )
+
+
+class CueFaultsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def test_a_file_that_says_nothing_has_empty_fields(self):
+        for data in ({}, {"format": None, "streams": None}, {"streams": [{"codec_type": "video"}]}):
+            got = tags.parse_probe(data)
+            self.assertEqual((got["codec"], got["has_art"], got["title"], got["bits"]), ("", False, "", 0), data)
+
+    def test_a_picture_is_a_cover_only_when_it_is_attached(self):
+        def art(*streams):
+            return tags.parse_probe({"streams": list(streams)})["has_art"]
+
+        self.assertFalse(art({"codec_type": "video", "disposition": None}, {"codec_type": "video", "disposition": {"attached_pic": 0}}))
+        self.assertFalse(art({"codec_type": "audio", "disposition": {"attached_pic": 1}}))
+        self.assertTrue(art({"codec_type": "audio"}, {"codec_type": "video", "disposition": {"attached_pic": 1}}))
+
+    def test_the_other_names_of_a_tag(self):
+        for name, field, want in (
+            ("album_artist", "album_artist", "7"), ("albumartist", "album_artist", "7"), ("album artist", "album_artist", "7"),
+            ("disc", "disc_no", 7), ("discnumber", "disc_no", 7), ("tpa", "disc_no", 7),
+        ):  # fmt: skip
+            self.assertEqual(tags.parse_probe({"format": {"tags": {name: "7"}}})[field], want, name)
+
+    def test_a_folder_called_like_a_sheet_is_none_and_a_track_line_before_any_file_says_nothing(self):
+        (self.folder / "dir.cue").mkdir()
+        (self.folder / "a.cue").write_text('TRACK 01 AUDIO\nTITLE "A"\nFILE "01.wav" WAVE\n')
+        self.assertEqual(tags.read_cue(self.folder), ({"album": "A"}, {}))
+
+    def test_the_sheet_fills_only_what_is_missing_and_no_name_that_is_none(self):
+        empty = {"title": "", "artist": "", "album": "", "album_artist": "", "track_no": 0, "year": 0}
+        path = self.folder / "Bo - Tides" / "07.flac"
+        dots = ({"album_artist": "...."}, {"07.flac": {"title": "???", "artist": ". ."}})
+        got = tags.fill_fallbacks(path, empty, dots)
+        self.assertEqual((got["title"], got["artist"], got["album_artist"]), ("07", "", ""))
+        has = {**empty, "title": "T", "artist": "R", "album_artist": "AA", "track_no": 3}
+        cue = ({"album_artist": "X"}, {"07.flac": {"title": "Y", "artist": "Z"}})
+        got = tags.fill_fallbacks(path, has, cue)
+        self.assertEqual((got["title"], got["artist"], got["album_artist"], got["track_no"]), ("T", "R", "AA", 3))
+        got = tags.fill_fallbacks(self.folder / "x" / "09 - Bo - Reef.flac", has, ({}, {}))
+        self.assertEqual((got["title"], got["artist"], got["track_no"]), ("T", "R", 3), "nor does the file's name")
+        self.assertEqual(tags.fill_fallbacks(self.folder / "x" / "09 Reef.flac", has, ({}, {}))["track_no"], 3)
+
+    def test_a_duration_that_is_no_number_is_none(self):
+        self.assertEqual(tags.parse_probe({"format": {"duration": "N/A"}})["duration"], 0.0)
+
+    def test_a_sheet_that_cannot_be_read_is_named(self):
+        (self.folder / "a.cue").write_text('TITLE "A"')
+        unread = []
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError):
+            self.assertEqual(tags.read_cue(self.folder, unread), ({}, {}))
+            self.assertEqual(unread, ["a.cue"])
+            self.assertEqual(tags.read_cue(self.folder), ({}, {}))
+
+    def test_a_sheet_in_an_old_encoding_is_read(self):
+        (self.folder / "a.cue").write_bytes('TITLE "Caf\u00e9"\nFILE "01.wav" WAVE\n  TITLE "D\u00e9j\u00e0"\n'.encode("latin-1"))
+        album, files = tags.read_cue(self.folder)
+        self.assertEqual((album, files), ({"album": "Caf\u00e9"}, {"01.wav": {"title": "D\u00e9j\u00e0"}}))
 
 
 if __name__ == "__main__":

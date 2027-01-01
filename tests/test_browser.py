@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from server import browser, config, database, player, renderers
+from server.upnp.device import Device
 
 CLIENT = "client-0123456789"
 
@@ -221,6 +222,201 @@ class BrowserTest(unittest.TestCase):
         self.assertTrue(self.page.sync()["uri"].startswith("/media/3.aiff?e="), "never converted")
         self.pl._poll()
         self.assertEqual(self.pl.state()["track"]["title"], "Song 3")
+
+
+class DeviceAloneTest(unittest.TestCase):
+    """BrowserDevice without a player: what a report and a command do to it. The time is ours."""
+
+    def setUp(self):
+        self.now = 10_000.0
+        self.said = []
+        for p in (
+            mock.patch.object(browser.time, "time", lambda: self.now),
+            mock.patch("builtins.print", self.said.append),
+            mock.patch.object(renderers, "_devices", {}),
+            mock.patch.object(renderers, "_seen_at", {}),
+            mock.patch.dict(browser.streammagic._known, {}),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.dev = browser.register("alone-0123456789", "Firefox")
+
+    def sync(self, tab="tab-1", claim=False, **report):
+        report.setdefault("cmd", self.dev.cmd)
+        report.setdefault("uri", self.dev.uri)
+        return self.dev.sync(tab, report, claim=claim)
+
+    def call(self, action, service=browser.AVT, **args):
+        return self.dev.call(service, action, **args)
+
+    def playing(self):
+        self.sync(state="STOPPED")
+        self.call("SetAVTransportURI", CurrentURI="/media/1.flac")
+        self.call("Play")
+        self.sync(state="PLAYING", position=10)
+
+    def test_a_silence_is_written_down_once_and_why(self):
+        self.sync()
+        self.now += browser.STALE
+        for _ in range(3):
+            with self.assertRaisesRegex(player.UpnpError, "is Wax Player still open in that browser"):
+                self.call("Play")
+        self.sync()
+        self.dev.bye("tab-1")
+        with self.assertRaises(player.UpnpError):
+            self.call("Play")
+        self.assertEqual(
+            self.said,
+            [f"  Firefox: no sync for {browser.STALE:.0f} s (it was no_media_present): taken as closed",
+             "  Firefox: its page closed (it was no_media_present): taken as closed"],
+        )  # fmt: skip
+
+    def test_the_commands_and_what_they_leave(self):
+        self.playing()
+        cmd = self.dev.cmd
+        self.call("SetNextAVTransportURI", NextURI="/media/2.flac")
+        self.assertEqual((self.dev.cmd, self.dev.next_uri), (cmd, "/media/2.flac"), "no command for the page")
+        self.call("Play")
+        self.assertEqual(self.dev.transport, "PLAYING", "it already plays")
+        self.assertEqual(self.call("GetTransportInfo"), {"CurrentTransportState": "PLAYING"})
+        self.assertEqual(self.call("GetPositionInfo")["RelTime"], "0:00:10")
+        self.call("Stop")
+        self.assertEqual((self.dev.want, self.dev.transport, self.dev.position), ("STOPPED", "STOPPED", 0.0))
+        self.assertEqual(self.call("GetVolume", browser.RC), {"CurrentVolume": ""})
+        self.call("SetVolume", browser.RC, DesiredVolume=130)
+        self.assertEqual(self.call("GetVolume", browser.RC), {"CurrentVolume": "100"})
+        self.call("SetVolume", browser.RC, DesiredVolume=-1)
+        self.assertEqual(self.dev.volume, 0)
+        cmd = self.dev.cmd
+        with self.assertRaisesRegex(player.UpnpError, "Next is not supported in that browser"):
+            self.call("Next")
+        self.assertEqual(self.dev.cmd, cmd)
+
+    def test_told_to_be_quiet(self):
+        self.playing()
+        cmd = self.dev.cmd
+        self.dev.be_quiet()
+        self.assertEqual(self.sync()["want"], "PAUSED_PLAYBACK")
+        self.assertEqual(self.dev.cmd, cmd + 1)
+
+    def test_what_a_report_may_say(self):
+        self.playing()
+        for report, kept in (
+            ({"position": -5, "duration": "x", "state": "DANCING"}, (0.0, 0.0, "PLAYING")),
+            ({"position": float("inf"), "duration": float("nan"), "state": ""}, (0.0, 0.0, "PLAYING")),
+            ({"position": 10**999, "duration": None}, (0.0, 0.0, "PLAYING")),
+            ({"position": "7", "duration": 20, "state": "PAUSED_PLAYBACK", "error": "x" * 300}, (7.0, 20.0, "PAUSED_PLAYBACK")),
+        ):
+            with self.subTest(report=report):
+                self.sync(**report)
+                self.assertEqual((self.dev.position, self.dev.duration, self.dev.transport), kept)
+        self.assertEqual(len(self.dev.error), 200)
+        self.sync(uri="/media/9.flac", position=99)
+        self.assertEqual(self.dev.position, 7.0, "about a track it was told to leave")
+
+    def test_the_volume_of_the_page_counts_until_one_is_set(self):
+        self.playing()
+        self.sync(volume=140)
+        self.assertEqual(self.dev.volume, 100)
+        self.sync(volume=3)
+        self.assertEqual(self.dev.volume, 100)
+
+    def test_opened_again_after_a_while_it_is_paused(self):
+        for report, kept in (
+            ({"state": "STOPPED", "uri": ""}, 10.0),  # reloaded: it has nothing, and its place stays
+            ({"state": "PAUSED_PLAYBACK", "position": 12}, 12.0),
+        ):
+            with self.subTest(report=report):
+                self.playing()
+                cmd = self.dev.cmd
+                self.now += browser.STALE
+                d = self.sync(**report)
+                self.assertEqual((d["want"], d["cmd"], d["position"]), ("PAUSED_PLAYBACK", cmd + 1, kept))
+
+    def test_one_that_played_on_goes_on(self):
+        for name, report, away, goes_on in (
+            ("sounds", {"state": "PLAYING"}, 5000, True),
+            ("sounds, nothing named", {"state": "PLAYING", "uri": ""}, 200, False),
+            ("loading, not long away", {"state": "TRANSITIONING"}, browser.AWAY_SHORT, True),
+            ("loading, long away", {"state": "TRANSITIONING"}, browser.AWAY_SHORT + 1, False),
+            ("its track ended", {"state": "ENDED"}, 200, True),
+            ("ended before a command", {"state": "ENDED", "cmd": 0}, 200, False),
+            ("another track", {"state": "TRANSITIONING", "uri": "/media/9.flac"}, 200, False),
+            ("paused", {"state": "PAUSED_PLAYBACK"}, 200, False),
+        ):
+            with self.subTest(name):
+                self.playing()
+                self.now += away
+                self.assertEqual(self.sync(**report)["want"] != "PAUSED_PLAYBACK", goes_on)
+
+    def test_a_page_that_said_goodbye_does_not_start_by_itself(self):
+        self.playing()
+        self.dev.bye("tab-1")
+        self.now += browser.STALE
+        self.assertEqual(self.sync(state="TRANSITIONING")["want"], "PAUSED_PLAYBACK")
+        self.assertFalse(self.dev.closed, "it reported again")
+
+    def test_chosen_again_after_a_while_it_is_not_taken_for_busy(self):
+        self.playing()
+        self.now += browser.STALE
+        d = self.sync(claim=True, state="STOPPED")
+        self.assertEqual((d["want"], self.dev.transport), ("PLAYING", "PAUSED_PLAYBACK"))
+
+    def test_a_page_is_taken_by_its_word_only_when_nothing_was_told(self):
+        report = {"cmd": 4, "load": 2, "seek": 0, "position": 30, "duration": 100, "state": "PLAYING", "volume": 120}
+        self.assertTrue(self.dev.untouched)
+        self.assertTrue(self.dev.take_word("tab-9", report, "/media/3.flac", True))
+        self.assertEqual((self.dev.tab, self.dev.uri, self.dev.cmd, self.dev.load), ("tab-9", "/media/3.flac", 4, 2))
+        self.assertEqual((self.dev.want, self.dev.transport, self.dev.position, self.dev.volume), ("PLAYING", "PLAYING", 30.0, 100))
+        self.assertFalse(self.dev.take_word("tab-8", report, "/media/4.flac", True))
+        self.assertEqual(self.dev.uri, "/media/3.flac")
+
+    def test_anything_told_counts(self):
+        for name, value in (("cmd", 1), ("load", 1), ("uri", "/media/1.flac"), ("next_uri", "/media/2.flac")):
+            with self.subTest(name):
+                dev = browser.BrowserDevice("told-0123456789", "x")
+                setattr(dev, name, value)
+                self.assertFalse(dev.untouched)
+                self.assertFalse(dev.take_word("t", {"cmd": 4, "load": 1, "seek": 0, "state": "PLAYING"}, "/media/3.flac", True))
+                self.assertEqual(dev.tab, "")
+
+    def test_one_that_does_not_play_is_told_to_be_quiet(self):
+        for state, cmd in (("PAUSED_PLAYBACK", 4), ("TRANSITIONING", 5)):
+            with self.subTest(state=state):
+                dev = browser.BrowserDevice("word-0123456789", "x")
+                self.assertTrue(dev.take_word("t", {"cmd": 4, "load": 1, "seek": 0, "state": state}, "/media/1.flac", False))
+                self.assertEqual((dev.want, dev.transport, dev.cmd, dev.volume), ("PAUSED_PLAYBACK", "PAUSED_PLAYBACK", cmd, None))
+
+    def test_the_numbers_a_page_holds(self):
+        held = {"cmd": 1, "load": 1, "seek": 0}
+        self.assertEqual(browser.counters(held), (1, 1, 0))
+        for bad in ({"cmd": 0}, {"load": 0}, {"seek": -1}, {"cmd": True}, {"load": 1.0}, {"seek": "0"}, {"cmd": browser.COUNT_MOST + 1}):
+            self.assertIsNone(browser.counters({**held, **bad}), bad)
+        self.assertIsNone(browser.counters({"cmd": 1, "load": 1}))
+
+    def test_names_and_outside_devices(self):
+        self.assertEqual(browser._clean_name("  a \n\t b " + "\ud800" + "x" * 80), ("a b " + "x" * 80)[:60])
+        self.assertEqual(browser._clean_name(None), "Web browser")
+        udn = browser.udn_of("alone-0123456789", "somebody")
+        self.assertTrue(browser.is_outside(udn))
+        self.assertFalse(browser.is_outside(self.dev.udn))
+        self.assertFalse(browser.is_outside(None))
+        self.assertEqual(self.dev.to_json()["udn"], self.dev.udn)
+        self.assertTrue(browser.is_browser(self.dev))
+        self.assertFalse(browser.is_browser(None))
+
+    def test_browsers_long_gone_leave_the_list(self):
+        other = Device("http://x/d.xml", "uuid:amp", "Amp", "", "", "", {})
+        renderers._devices["uuid:amp"] = other
+        browser.forget("uuid:amp")
+        self.assertIn("uuid:amp", renderers._devices, "only a browser is forgotten so")
+        self.now += browser.FORGET + 1
+        new = browser.register("newer-0123456789", "Safari")
+        self.assertEqual(set(renderers._devices), {"uuid:amp", new.udn})
+        browser.forget(new.udn)
+        self.assertEqual(set(renderers._devices), {"uuid:amp"})
+        with self.assertRaisesRegex(ValueError, "bad browser id"):
+            browser.register(None, "x")
 
 
 if __name__ == "__main__":

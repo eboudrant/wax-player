@@ -11,11 +11,14 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from server import config, covers, database, libraries, metadata, news, renderers, scanner
+from fake_services import Services, leads_to, reply
+
+from server import config, covers, database, discogs, libraries, metadata, news, renderers, scanner
 from server.handler import Handler
 
 FFMPEG = shutil.which("ffmpeg")
@@ -404,6 +407,305 @@ class CoversTest(unittest.TestCase):
                 self.assertEqual(covers.auto_pick(album), "deezer")
         with down, mock.patch.object(covers, "_deezer", return_value=[]), self.assertRaises(OSError):
             covers.auto_pick(album)  # tried again, not noted as an album without a cover
+
+
+JPEG, PNG = b"\xff\xd8\xff\xe0 picture", b"\x89PNG\r\n\x1a\n picture"
+
+
+class DownloadTest(unittest.TestCase):
+    URL = "https://i.discogs.com/a.jpg"
+
+    def fetch(self, *answers):
+        with Services(*answers) as self.shop:
+            return covers.fetch_image(self.URL)
+
+    def test_a_picture_is_what_its_bytes_say(self):
+        self.assertEqual(self.fetch(reply(200, PNG, Content_Type="image/jpeg")), ("image/png", PNG))
+        self.assertEqual(self.shop.asked, [self.URL])
+        self.assertEqual(covers.picture_type(b"GIF89a..."), ("image/gif", "gif"))
+        self.assertEqual(covers.picture_type(b"GIF87a..."), ("image/gif", "gif"))
+        self.assertEqual(covers.picture_type(b"RIFF\0\0\0\0WEBPVP8 "), ("image/webp", "webp_pipe"))
+        self.assertEqual(covers.picture_type(b"<svg/>"), ("", ""))
+        self.assertFalse(covers.allowed_image_url("https://[archive.org/a"))
+        self.assertFalse(covers.allowed_image_url("https:///a.jpg"))
+
+    def test_what_is_refused(self):
+        for said in (reply(200, JPEG, Content_Type="text/html"), reply(200, JPEG), reply(200, b"<svg/>", Content_Type="image/svg+xml")):
+            with self.subTest(said=said), self.assertRaisesRegex(covers.CoverError, "not an image"):
+                self.fetch(said)
+        picture = reply(200, JPEG, Content_Type="image/jpeg")
+        with mock.patch.object(covers, "MAX_IMAGE_BYTES", len(JPEG)):
+            self.assertEqual(self.fetch(picture), ("image/jpeg", JPEG))
+        with mock.patch.object(covers, "MAX_IMAGE_BYTES", len(JPEG) - 1), self.assertRaisesRegex(covers.CoverError, "too big"):
+            self.fetch(picture)
+        with self.assertRaisesRegex(covers.CoverError, "download failed: timed out"):
+            self.fetch(TimeoutError("timed out"))
+
+    def test_it_may_lead_to_another_shop_only(self):
+        picture = reply(200, JPEG, Content_Type="image/jpeg")
+        self.assertEqual(self.fetch(leads_to("https://ia1.us.archive.org/b.jpg"), picture), ("image/jpeg", JPEG))
+        self.assertEqual(self.shop.asked, [self.URL, "https://ia1.us.archive.org/b.jpg"])
+        for where in ("https://example.invalid/a.jpg", "http://i.discogs.com/a.jpg"):
+            with self.subTest(where=where):
+                with self.assertRaisesRegex(covers.CoverError, "download failed: the answer leads to another place"):
+                    self.fetch(leads_to(where), picture)
+                self.assertEqual(self.shop.asked, [self.URL], "nobody is asked there")
+
+
+class SearchTest(unittest.TestCase):
+    ALBUM = {"id": 1, "key": "k", "title": "Orbits (Remastered)", "artist": "Ada", "folder": "Ada - Orbits"}
+
+    def ask(self, fn, answers, query="", info=None, group=None):
+        asked, groups = [], []
+
+        def http_json(url):
+            asked.append(urllib.parse.parse_qs(urllib.parse.urlparse(url).query))
+            return answers.pop(0)
+
+        with (
+            mock.patch.object(metadata, "http_json", http_json),
+            mock.patch.object(metadata, "get_info", return_value=info),
+            mock.patch.object(metadata, "find_release_group", lambda *a: groups.append(a) or group),
+        ):
+            return fn(self.ALBUM, query), asked, groups
+
+    def test_the_releases_of_a_matched_album(self):
+        front = {"front": True}
+        releases = [
+            {"id": "r0"},
+            {"id": "r1", "title": "Orbits", "date": "1999-02-01", "country": "DE", "media": [{"format": "CD"}, {"format": None}], "cover-art-archive": front},
+            {"id": "r2", "cover-art-archive": {"front": False}},
+            {"id": "r3", "cover-art-archive": front},
+        ]
+        out, asked, groups = self.ask(covers._musicbrainz, [{"releases": releases}], info={"mbid": "g1"})
+        self.assertEqual([c["label"] for c in out], ["Orbits", ""])
+        self.assertEqual((out[0]["detail"], out[1]["detail"]), ("1999 · DE · CD", ""))
+        self.assertEqual(out[0]["url"], "https://coverartarchive.org/release/r1/front-1200")
+        self.assertEqual(out[0]["thumb"], "https://coverartarchive.org/release/r1/front-250")
+        self.assertEqual((asked[0]["release-group"], groups), (["g1"], []))
+        with mock.patch.object(covers, "MAX_PER_SOURCE", 1):
+            out, _, _ = self.ask(covers._musicbrainz, [{"releases": releases}], info={"mbid": "g1"})
+        self.assertEqual(len(out), 1)
+
+    def test_which_album_musicbrainz_is_asked_for(self):
+        for query, title, artist, folder in (
+            ("", "Orbits (Remastered)", "Ada", "Ada - Orbits"),
+            ("Bo - Moons", "Moons", "Bo", ""),
+            ("Moons", "Moons", "Ada", ""),
+        ):
+            with self.subTest(query=query):
+                out, asked, groups = self.ask(covers._musicbrainz, [{}], query, info={}, group={"id": "g2"})
+                self.assertEqual((groups, out, asked[0]["release-group"]), ([(title, artist, folder)], [], ["g2"]))
+        out, asked, _ = self.ask(covers._musicbrainz, [], info=None, group=None)
+        self.assertEqual((out, asked), ([], []), "nothing found, nothing asked")
+
+    def test_apple(self):
+        results = [
+            {"artworkUrl100": "https://is1.mzstatic.com/a/100x100bb.jpg", "collectionName": "Orbits", "artistName": "Ada", "releaseDate": "1999-01-01"},
+            {"artworkUrl100": "https://is1.mzstatic.com/b.jpg"},
+            {},
+            {"artworkUrl100": "https://is1.mzstatic.com/c/100x100bb.jpg", "releaseDate": None},
+        ]
+        out, asked, _ = self.ask(covers._apple, [{"results": results}])
+        self.assertEqual((asked[0]["term"], [c["label"] for c in out]), (["Ada Orbits (Remastered)"], ["Orbits", ""]))
+        self.assertEqual((out[0]["thumb"], out[0]["url"]), ("https://is1.mzstatic.com/a/300x300bb.jpg", "https://is1.mzstatic.com/a/1200x1200bb.jpg"))
+        self.assertEqual((out[0]["detail"], out[0]["artist"], out[1]["detail"]), ("Ada · 1999", "Ada", ""))
+        self.assertEqual(self.ask(covers._apple, [{}], "moons")[1][0]["term"], ["moons"])
+
+    def test_deezer_asks_again_in_plain_words(self):
+        found = {
+            "data": [
+                {"title": "Orbits", "artist": {"name": "Ada"}, "cover_xl": "xl", "cover_medium": "m"},
+                {"title": "no picture"},
+                {"cover_xl": "xl2", "artist": None},
+            ]
+        }
+        out, asked, _ = self.ask(covers._deezer, [{}, found])
+        self.assertEqual([a["q"][0] for a in asked], ['artist:"Ada" album:"Orbits"', "Ada Orbits"])
+        self.assertEqual([(c["thumb"], c["url"], c["artist"]) for c in out], [("m", "xl", "Ada"), ("xl2", "xl2", "")])
+        for query, answer in (("moons", {}), ("", {"data": [{"cover_xl": "x"}]})):
+            self.assertEqual(len(self.ask(covers._deezer, [answer], query)[1]), 1, "asked once")
+
+    def test_which_sources_are_asked(self):
+        with mock.patch.object(covers, "_album", return_value=self.ALBUM), mock.patch.object(covers, "_apple", return_value=["a"]) as apple:
+            with mock.patch.object(config, "METADATA_ONLINE", False):
+                self.assertEqual(covers.candidates(1, "apple"), [])
+            apple.assert_not_called()
+            with mock.patch.object(config, "METADATA_ONLINE", True):
+                self.assertEqual(covers.candidates(1, "apple", "  two   words " + "x" * 300), ["a"])
+                self.assertEqual(apple.call_args.args[1], ("two words " + "x" * 300)[:200])
+                with self.assertRaisesRegex(covers.CoverError, "unknown source: nope"):
+                    covers.candidates(1, "nope")
+                with mock.patch.object(discogs, "enabled", return_value=False), mock.patch.object(discogs, "covers") as asked:
+                    self.assertEqual(covers.candidates(1, "discogs"), [])
+                asked.assert_not_called()
+                with mock.patch.object(discogs, "enabled", return_value=True), mock.patch.object(discogs, "covers", return_value=["d"]):
+                    self.assertEqual(covers.candidates(1, "discogs"), ["d"])
+
+
+class ChooseTest(unittest.TestCase):
+    def setUp(self):
+        self.applied = []
+        for target, name, value in (
+            (covers, "_album", lambda _: {"id": 1, "key": "k"}),
+            (covers, "_apply", lambda *a: self.applied.append(a) or "d1"),
+            (covers, "thumbnails_of", lambda data, fmt: "d1" if fmt else ""),
+        ):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def refused(self, words, fn, *args, **more):
+        with self.assertRaisesRegex(covers.CoverError, words):
+            fn(1, *args, **more)
+        self.assertEqual(self.applied, [])
+
+    def test_a_picture_of_ones_own(self):
+        self.refused("JPEG, PNG or WebP", covers.upload, "image/gif", b"GIF89a")
+        self.refused("JPEG, PNG or WebP", covers.upload, "image/png", JPEG)
+        with mock.patch.object(covers, "MAX_IMAGE_BYTES", 3):
+            self.refused("too big", covers.upload, "image/jpeg", JPEG)
+        with mock.patch.object(covers, "thumbnails_of", return_value=""):
+            self.refused("could not be read", covers.upload, "image/jpeg", JPEG)
+        self.assertEqual(covers.upload(1, " IMAGE/JPEG; q=1", JPEG), "d1")
+        self.assertEqual(self.applied[0][2], "upload")
+
+    def test_nothing_or_what_cannot_be_read(self):
+        self.refused("nothing to choose", covers.choose)
+        with mock.patch.object(covers, "fetch_image", return_value=("image/jpeg", b"no picture")):
+            self.refused("could not read", covers.choose, url="https://i.discogs.com/a.jpg")
+
+    def test_where_a_cover_came_from_is_kept(self):
+        with mock.patch.object(covers, "fetch_image", return_value=("image/jpeg", JPEG)) as fetched:
+            covers.choose(1, url="https://i.discogs.com/a.jpg", source="elsewhere")
+            self.assertEqual(self.applied[-1][2:4], ("online", "https://i.discogs.com/a.jpg"))
+            with (
+                mock.patch.object(discogs, "cover_page", return_value="release/5"),
+                mock.patch.object(discogs, "image_of", return_value="https://i.discogs.com/full.jpg"),
+            ):
+                covers.choose(1, url="discogs:release/5", source="discogs", auto=True)
+            self.assertEqual(fetched.call_args.args, ("https://i.discogs.com/full.jpg",))
+            self.assertEqual(self.applied[-1][2:], ("discogs", "discogs:release/5", True))
+
+    def test_discogs_that_does_not_answer(self):
+        with (
+            mock.patch.object(discogs, "cover_page", return_value=""),
+            mock.patch.object(discogs, "image_of", side_effect=discogs.DiscogsError("Discogs is busy")),
+        ):
+            self.refused("Discogs is busy", covers.choose, url="discogs:release/5", source="discogs")
+
+
+class FilesTest(unittest.TestCase):
+    """What an album's own files offer, without a library or ffmpeg."""
+
+    def offer(self, folder, discs=(), tracks=(), digests=None, real_track=True):
+        def query(sql, _):
+            return list(tracks) if "FROM tracks" in sql else list(discs)
+
+        def real(path, _):
+            return folder if path == "Album" else (Path(path) if real_track else None)
+
+        with (
+            mock.patch.object(libraries, "roots", return_value=[]),
+            mock.patch.object(libraries, "real", real),
+            mock.patch.object(database, "query", query),
+            mock.patch.object(covers.art, "make_thumbnails", lambda p: (digests or {}).get(p.name, "")),
+        ):
+            return covers._from_files({"id": 1, "key": "k", "folder": "Album"})
+
+    def test_a_folder_that_cannot_be_listed_still_offers_the_embedded_picture(self):
+        folder = mock.Mock()
+        folder.iterdir.side_effect = PermissionError("denied")
+        got = self.offer(folder, tracks=[{"path": "Album/01.flac"}], digests={"01.flac": "e1"})
+        self.assertEqual([(c["label"], c["digest"]) for c in got], [("Embedded in the tracks", "e1")])
+
+    def test_the_discs_of_a_set_come_first_and_nothing_twice(self):
+        discs = [{"name": "Disc one", "title": "T1", "art_hash": "d1"}, {"name": "", "title": "T2", "art_hash": "d1"}]
+        discs += [{"name": "", "title": "T3", "art_hash": ""}, {"name": "", "title": "T4", "art_hash": "d4"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.jpg", "b.png", "broken.jpg", ".hidden.jpg", "notes.txt"):
+                (Path(tmp) / name).write_bytes(b"x")
+            digests = {"a.jpg": "d1", "b.png": "f1", ".hidden.jpg": "h", "notes.txt": "n", "01.flac": "f1"}
+            got = self.offer(Path(tmp), discs, [{"path": "Album/01.flac"}], digests)
+        self.assertEqual([(c["label"], c["digest"]) for c in got], [("Disc one", "d1"), ("T4", "d4"), ("b.png", "f1")])
+
+    def test_an_album_whose_places_are_not_there(self):
+        self.assertEqual(self.offer(None, tracks=[{"path": "Album/01.flac"}], digests={"01.flac": "e"}, real_track=False), [])
+
+
+class AutomaticTest(unittest.TestCase):
+    ALBUM = {"id": 1, "key": "k", "title": "Orbits", "artist": "Ada"}
+
+    def pick(self, candidates, choose):
+        with mock.patch.object(covers, "auto_candidates", return_value=iter(candidates)), mock.patch.object(covers, "choose", side_effect=choose):
+            return covers.auto_pick(self.ALBUM)
+
+    def test_the_next_place_after_one_whose_picture_is_broken(self):
+        self.assertEqual(self.pick([("apple", "a"), ("deezer", "b")], [covers.CoverError("404"), "d1"]), "deezer")
+        self.assertEqual(self.pick([("apple", "a")], [covers.CoverError("404")]), "")
+        self.assertEqual(self.pick([("apple", "a"), ("deezer", "b")], [""]), "", "the owner chose meanwhile")
+
+    def test_the_automatic_pick_does_not_replace_what_the_owner_chose_meanwhile(self):
+        with mock.patch.object(covers, "_store", return_value=False) as kept, mock.patch.object(database, "conn") as conn:
+            self.assertEqual(covers._apply(self.ALBUM, "d1", "apple", "u", True), "")
+        kept.assert_called_once_with("k", "d1", "apple", "u", True)
+        conn.assert_not_called()
+
+    def test_only_a_cover_picked_from_the_old_release_goes(self):
+        for chosen in (None, {"auto": 0, "source": "musicbrainz"}, {"auto": 1, "source": "apple"}):
+            with (
+                self.subTest(chosen=chosen),
+                mock.patch.object(covers, "_album", return_value=self.ALBUM),
+                mock.patch.object(covers, "chosen", return_value=chosen),
+                mock.patch.object(covers, "forget_auto") as forgotten,
+            ):
+                covers.forget_auto_musicbrainz(1)
+                forgotten.assert_not_called()
+        with (
+            mock.patch.object(covers, "_album", return_value=self.ALBUM),
+            mock.patch.object(covers, "chosen", return_value={"auto": 1, "source": "musicbrainz"}),
+            mock.patch.object(covers, "forget_auto") as forgotten,
+            mock.patch.object(database, "conn") as conn,
+            mock.patch.object(scanner, "refresh_album_art") as looked,
+            mock.patch.object(scanner, "albums_changed") as told,
+        ):
+            covers.forget_auto_musicbrainz(1)
+        forgotten.assert_called_once_with("k")
+        self.assertIn("art_src = ''", conn.return_value.execute.call_args.args[0])
+        looked.assert_called_once_with(1)
+        told.assert_called_once()
+
+    def test_no_pass_while_offline(self):
+        with mock.patch.object(config, "METADATA_ONLINE", False), mock.patch.object(covers, "albums_without_cover") as todo:
+            self.assertEqual(covers.run_auto_pass(), 0)
+        todo.assert_not_called()
+
+    def test_an_album_whose_search_failed_is_not_noted_as_without_cover(self):
+        with (
+            mock.patch.object(config, "METADATA_ONLINE", True),
+            mock.patch.object(covers, "albums_without_cover", return_value=[self.ALBUM]),
+            mock.patch.object(covers, "_owner_chose", return_value=False),
+            mock.patch.object(covers, "auto_pick", side_effect=OSError("down")),
+            mock.patch.object(covers, "_store") as kept,
+            mock.patch.object(covers.time, "sleep"),
+            mock.patch.object(covers, "_auto_state", {"running": False, "done": 0, "total": 0, "found": 0}),
+            mock.patch("builtins.print") as said,
+        ):
+            self.assertEqual(covers.run_auto_pass(), 1)
+            self.assertEqual(covers.auto_state(), {"running": False, "done": 1, "total": 1, "found": 0})
+        kept.assert_not_called()
+        said.assert_called_once_with("  cover for 'Orbits': down")
+
+    def test_asking_to_look_again_counts_once(self):
+        with (
+            mock.patch.object(config, "METADATA_ONLINE", True),
+            mock.patch.object(covers, "albums_without_cover", return_value=[]) as todo,
+            mock.patch.object(covers, "_auto_state", {"running": False, "done": 0, "total": 0, "found": 0}),
+        ):
+            covers.request_retry()
+            covers.run_auto_pass()
+            covers.run_auto_pass()
+        self.assertEqual([c.args for c in todo.call_args_list], [(True,), (False,)])
 
 
 if __name__ == "__main__":

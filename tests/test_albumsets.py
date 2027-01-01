@@ -26,6 +26,7 @@ from server import (
     listenstats,
     loudness,
     moved,
+    profiles,
     renderers,
     scanner,
     userdata,
@@ -703,6 +704,310 @@ class SuggestionTest(SetsCase):
         self.assertEqual(albumsets.propose_name("CD 1 - Parallel", "Parallel"), "Parallel")
         self.assertEqual(albumsets.propose_name("Sundown - Bonus Disc", "Sundown"), "Bonus Disc")
         self.assertEqual(albumsets.propose_name("Sundowners", "Sundown"), "Sundowners")
+
+
+class DecisionsTest(SetsCase):
+    """What the other tests leave to one side."""
+
+    def unit(self, key, songs=(), **more):
+        u = {"key": key, "id": 1, "title": key, "artist": "A", "year": 0, "genre": "", "folder": key, "track_count": 1, "duration": 0, "art_hash": ""}
+        return {**u, "set_key": "", "songs": set(songs), "disc_dirs": {}, "discs": set(), **more}
+
+    def sid(self):
+        return database.query("SELECT id FROM u.album_sets")[0]["id"]
+
+    def test_numbers_that_are_no_disc_numbers(self):
+        self.assertEqual(albumsets._mark("Paper part ii"), (2, "paper"))
+        self.assertIsNone(albumsets._mark("Paper part iiii"))
+        self.assertIsNone(albumsets._mark("Paper part 0"))
+
+    def test_only_songs_with_a_name_say_that_two_albums_are_copies(self):
+        self.assertFalse(albumsets._copies([self.unit("a"), self.unit("b", ["x"])]))
+        add_album("Plain", "Plain", "P", 2000, ["Track 01", "Dawn"])
+        database.conn().execute("UPDATE tracks SET home_key = 'no such album' WHERE title = 'Dawn' AND folder = 'Plain'")
+        scanner_key = database.query("SELECT key FROM albums LIMIT 1")[0]["key"]
+        database.conn().execute("INSERT INTO albums (key, title, artist, folder) VALUES ('Plain', 'Plain', 'P', 'Plain')")
+        database.conn().execute("UPDATE tracks SET album_id = (SELECT id FROM albums WHERE key = 'Plain') WHERE folder = 'Plain'")
+        database.conn().commit()
+        units = albumsets._units()
+        self.assertEqual(units["Plain"]["songs"], set())
+        self.assertIn(scanner_key, units)
+
+    def test_more_discs_than_a_set_can_have_are_no_suggestion(self):
+        def places(n):
+            units = {str(i): self.unit(str(i), folder=f"Big/Part {i}") for i in range(1, n + 1)}
+            return list(albumsets._clusters(units))
+
+        with mock.patch.object(albumsets, "MAX_DISCS", 3):
+            self.assertEqual((places(3), places(4)), (["Big"], []))
+
+    def test_the_names_that_are_made_up(self):
+        self.assertEqual(albumsets._folder_name("x/[Live]", ""), "[Live]")
+        self.assertEqual(albumsets._folder_name("x/Kite - Paper [FLAC]", ""), "Kite - Paper")
+        self.assertEqual(albumsets.propose_name("ORBITSX", "ORBITS"), "ORBITSX")
+        self.assertEqual(albumsets.propose_name("ORBITS", "ORBITS"), "ORBITS")
+        self.assertEqual(albumsets.propose_name("CD 1 - ", ""), "CD 1 - ")
+
+    def test_the_artist_and_year_of_a_proposal(self):
+        def proposal(place, *pairs):
+            units = [self.unit(f"k{i}", artist=a, year=y, title=f"T{i}") for i, (a, y) in enumerate(pairs)]
+            got = albumsets._proposal(place, units)
+            return got["artist"], got["year"]
+
+        self.assertEqual(proposal("x/Bo and friends", ("Al", 0), ("Bo", 0)), ("Bo", 0))
+        self.assertEqual(proposal("x/Mixed", ("Al", 0), ("Bo", 1999)), ("Al", 1999))
+        self.assertEqual(proposal("x/Mixed", ("", 0), ("Bo", 0)), ("", 0))
+
+    def test_nothing_is_suggested_for_a_folder_still_arriving_or_split_over_two_sets(self):
+        def places():
+            return {s["place"] for s in albumsets.suggestions()}
+
+        self.assertIn(BOX, places())
+        with mock.patch.object(scanner, "arriving_album_ids", return_value={self.id("ORBITS: Low Tide")}):
+            self.assertNotIn(BOX, places())
+        for a, b in (("ORBITS: First Light", "Harbour, Volume 1"), ("ORBITS: Low Tide", "Paper Part 1")):
+            self.group((a, b))
+        self.assertNotIn(BOX, places())
+
+    def test_a_suggestion_for_a_set_that_is_not_shown_is_left_out(self):
+        with mock.patch.object(albumsets, "_open_clusters", return_value=[(BOX, [(1, albumsets._found()[0][self.key("ORBITS: Remixes")])], "set:gone")]):
+            self.assertEqual(albumsets.suggestions(), [])
+
+    def key(self, title):
+        return database.query("SELECT key FROM albums WHERE title = ?", (title,))[0]["key"]
+
+    def test_which_albums_go_with_one_of_a_series(self):
+        def vol(key, n, **more):
+            return self.unit(key, title=f"Harbour Vol {n}", folder=f"f/{key}", **more)
+
+        one = vol("one", 1, songs=["a"])
+        others = [
+            one,
+            vol("same number", 1),
+            vol("in a set", 2, set_key="set:x"),
+            vol("a copy of it", 2, songs=["a"]),
+            vol("two", 2, songs=["b"]),
+            vol("two again", 2, songs=["b"]),
+            vol("three", 3, songs=["c"]),
+        ]
+        got = albumsets._series({u["key"]: u for u in others}, one)
+        self.assertEqual([u["key"] for u in got], ["two", "three"])
+
+    def test_a_set_with_no_album_has_no_genre_to_show(self):
+        self.assertEqual(albumsets._shown_genre("set:none"), "")
+        self.assertIsNone(albumsets._album_id("none"))
+
+    def test_what_the_step_starts_from_with_a_set(self):
+        made = self.group(("ORBITS: First Light", "ORBITS: Low Tide"), cover=str(self.id("ORBITS: Low Tide")))
+        third = self.id("ORBITS: Remixes")
+        step = albumsets.draft([made])
+        self.assertEqual(([d["title"] for d in step["more"]], step["cover"]), (["ORBITS: Remixes"], albumsets._ref(self.sid_cover())))
+        step = albumsets.draft([made, third])
+        self.assertEqual((len(step["discs"]), step["more"]), (3, []), "added, so not offered once more")
+        alone = albumsets.draft([third])
+        self.assertEqual([d["title"] for d in alone["discs"]], ["ORBITS: Remixes"], "its likely set is taken: not filled in")
+        other = self.group(("Harbour, Volume 1", "Paper Part 1"))
+        self.assertEqual([d["title"] for d in albumsets.draft([other])["discs"]], ["Harbour, Volume 1", "Paper Part 1"])
+        self.assertEqual(albumsets.draft([made])["title"], "Orbits")
+        database.conn().execute("DELETE FROM u.album_sets")
+        database.conn().commit()
+        with self.assertRaisesRegex(KeyError, "set not found"):
+            albumsets.draft([made])
+
+    def sid_cover(self):
+        return database.query("SELECT cover FROM u.album_sets")[0]["cover"]
+
+    def test_the_step_of_an_album_that_was_regrouped_meanwhile(self):
+        with mock.patch.object(albumsets, "_found", return_value=({}, {})), self.assertRaisesRegex(KeyError, "album not found"):
+            albumsets.draft([self.id("Paper Part 1")], alone=True)
+
+    def test_an_album_taken_out_takes_its_tracks_only_if_all_that_stay_are_there(self):
+        here = self.key("Paper Part 1")
+
+        def order(before, keys):
+            return albumsets._new_order(database.conn(), {}, before, keys, {"gone/1.flac": 1})
+
+        paper = [f"Singles/Kite - Paper/Part 1/0{n}.flac" for n in (1, 2)]
+        self.assertEqual(order([here, "taken out"], [here]), paper)
+        self.assertEqual(order([here, "away"], [here, "away"]), ["gone/1.flac", *paper])
+        other = self.key("Harbour, Volume 1")
+        self.assertEqual(order([other, here, "taken out"], [here]), paper, "one that is taken out but still there says nothing")
+
+    def test_what_a_save_refuses(self):
+        one, two = self.id("ORBITS: First Light"), self.id("ORBITS: Low Tide")
+
+        def refused(discs, status=None, **fields):
+            with self.assertRaises(albumsets.SetError) as e:
+                albumsets.save({"title": "X", "discs": discs, **fields})
+            if status:
+                self.assertEqual(e.exception.status, status)
+            return str(e.exception)
+
+        self.assertIn("no longer", refused([{"id": str(one)}, {"id": two}], 409))
+        with mock.patch.object(scanner, "arriving_album_ids", return_value={two}):
+            self.assertIn("still being copied", refused([{"id": one}, {"id": two}], 409))
+        with mock.patch.object(albumsets, "MAX_DISCS", 2):
+            self.assertIn("2 to 2 discs", refused([{"id": one}, {"id": two}, {"id": self.id("Paper Part 1")}]))
+        self.assertIn("four digits", refused([{"id": one}, {"id": two}], year=10000))
+
+    def test_genres_for_a_set_whose_albums_are_all_away(self):
+        self.group(("ORBITS: First Light", "ORBITS: Low Tide"))
+        refs = [d["ref"] for d in albumsets.draft([database.query("SELECT id FROM albums WHERE title = 'Orbits'")[0]["id"]])["discs"]]
+        database.conn().execute("DELETE FROM tracks WHERE folder LIKE ?", (f"{BOX}/%",))
+        database.conn().commit()
+        scanner.rebuild_albums()
+        self.assertIsNone(albumsets.save({"title": "Orbits", "discs": [{"ref": r} for r in refs], "genre": "Drone"}, self.sid()))
+
+    def test_the_genres_of_a_new_set_are_kept_only_when_they_are_not_those_of_its_albums(self):
+        keys = [self.key("Paper Part 1"), "regrouped meanwhile"]
+        units = {keys[0]: self.unit(keys[0], genre="Dub")}
+        with mock.patch.object(albumsets, "_found", return_value=(units, {})):
+            self.assertIsNone(albumsets._new_genre({"genre": "Dub"}, "", keys))
+            self.assertEqual(albumsets._new_genre({"genre": "Ska"}, "", keys), "Ska")
+
+    def test_who_a_set_was_liked_by(self):
+        self.assertEqual(albumsets._liked_by({"liked": True}), {profiles.MAIN})
+        self.assertEqual(albumsets._liked_by({"liked": False}), set())
+        self.assertEqual(albumsets._liked_by({"liked": ["a", 3]}), {"a"})
+
+    def test_a_tag_that_a_disc_has_already_is_not_given_to_it_again(self):
+        made = self.group(("ORBITS: First Light", "ORBITS: Low Tide"))
+        userdata.set_album_tags(made, ["Calm"])
+        database.conn().execute("INSERT INTO u.album_tags (album_key, tag, created) SELECT disc_key, 'calm', 1 FROM u.album_set_discs WHERE position = 1")
+        database.conn().commit()
+        albumsets.ungroup(self.sid())
+        self.assertEqual(self.albums()["ORBITS: First Light"]["tags"], ["calm"])
+        self.assertEqual(self.albums()["ORBITS: Low Tide"]["tags"], ["Calm"])
+
+
+SET = albumsets.set_key("s")
+
+
+class ToldLateTest(SetsCase):
+    """A like or a tag made on a device that was away, and told after a set was made or taken apart."""
+
+    def make(self, inherited=None, ungrouped=0):
+        c = database.conn()
+        c.execute(
+            "INSERT INTO u.album_sets (id, title, artist, year, cover, inherited, created, ungrouped) VALUES ('s', 'S', 'A', 0, '', ?, 500, ?)",
+            (json.dumps(inherited or {}), ungrouped),
+        )
+        for n, d in enumerate(("d1", "d2"), 1):
+            c.execute("INSERT INTO u.album_set_discs (set_id, disc_key, position, name, title) VALUES ('s', ?, ?, '', '')", (d, n))
+        return c.execute("SELECT * FROM u.album_sets WHERE id = 's'").fetchone()
+
+    def like(self, key, who="p", at=10.0):
+        database.conn().execute("INSERT INTO u.likes (profile, kind, key, created) VALUES (?, 'album', ?, ?)", (who, key, at))
+
+    def tag(self, key, tag="Calm", at=10.0):
+        database.conn().execute("INSERT INTO u.album_tags (album_key, tag, created, added_by) VALUES (?, ?, ?, '')", (key, tag, at))
+
+    def changed(self, what, key, at, who="p", tag=""):
+        database.conn().execute("INSERT INTO u.last_changes (what, profile, key, tag, at) VALUES (?, ?, ?, ?, ?)", (what, who, key, tag, at))
+
+    def keys(self, table="likes", column="key"):
+        return sorted(r[0] for r in database.conn().execute(f"SELECT {column} FROM u.{table}"))
+
+    # the set is still one
+
+    def disc(self, s, on, tag=""):
+        return albumsets.disc_changed(database.conn(), s, "p", on, tag)
+
+    def inherited(self):
+        return json.loads(database.conn().execute("SELECT inherited FROM u.album_sets").fetchone()[0])
+
+    def test_a_like_of_a_disc_shows_on_the_set(self):
+        self.assertTrue(self.disc(self.make(), True))
+        self.assertEqual((self.keys(), self.inherited()["liked"]), ([SET], ["p"]))
+
+    def test_a_tag_of_a_disc_shows_on_the_set(self):
+        self.assertTrue(self.disc(self.make(), True, "Calm"))
+        self.assertEqual((self.keys("album_tags", "album_key"), self.inherited()["tags"]), ([SET], ["Calm"]))
+
+    def test_what_was_done_to_the_set_itself_since_stays(self):
+        s = self.make()
+        self.changed("album", SET, 900.0)
+        self.changed("tag", SET, 900.0, who="", tag="calm")
+        self.assertFalse(self.disc(s, True))
+        self.assertFalse(self.disc(s, True, "Calm"))
+        self.assertEqual((self.keys(), self.keys("album_tags", "album_key")), ([], []))
+
+    def test_what_the_set_shows_already_is_not_added_again(self):
+        s = self.make()
+        self.like(SET)
+        self.tag(SET, "calm")
+        self.assertFalse(self.disc(s, True))
+        self.assertFalse(self.disc(s, True, "Calm"))
+
+    def test_taken_away_from_the_last_disc_that_had_it_it_leaves_the_set(self):
+        s = self.make({"liked": ["p"], "tags": ["Calm"]})
+        self.like(SET)
+        self.tag(SET)
+        self.tag(SET, "Other")
+        self.tag("d2", "Other")
+        self.assertTrue(self.disc(s, False))
+        s = database.conn().execute("SELECT * FROM u.album_sets").fetchone()  # as it is now
+        self.assertTrue(self.disc(s, False, "calm"))
+        self.assertEqual((self.keys(), self.keys("album_tags", "tag")), ([], ["Other", "Other"]))
+        self.assertEqual(self.inherited(), {"tags": [], "liked": []})
+
+    def test_it_stays_while_another_disc_has_it(self):
+        s = self.make({"liked": ["p"], "tags": ["Calm"]})
+        for key in (SET, "d2"):
+            self.like(key)
+            self.tag(key, "Other")
+            self.tag(key)
+        self.assertFalse(self.disc(s, False))
+        self.assertFalse(self.disc(s, False, "Calm"))
+        self.assertEqual(self.inherited(), {"tags": ["Calm"], "liked": ["p"]})
+
+    def test_what_the_owner_gave_the_set_is_not_taken_by_a_disc(self):
+        s = self.make()
+        self.like(SET)
+        self.tag(SET)
+        self.assertFalse(self.disc(s, False))
+        self.assertFalse(self.disc(s, False, "Calm"))
+        self.assertEqual((self.keys(), self.keys("album_tags", "album_key")), ([SET], [SET]))
+
+    def test_other_tags_are_none_of_its_business(self):
+        s = self.make({"tags": ["Calm"]})
+        for key in (SET, "d1"):
+            self.tag(key, "Aaa")
+        self.tag(SET)
+        self.assertTrue(self.disc(s, False, "Calm"))
+        self.assertEqual(self.keys("album_tags", "tag"), ["Aaa", "Aaa"])
+
+    # the set was taken apart since
+
+    def apart(self, s, on, tag=""):
+        return albumsets.apart_changed(database.conn(), s, "p", on, tag)
+
+    def test_what_the_set_had_from_a_disc_stayed_there(self):
+        s = self.make({"liked": ["p"], "tags": ["Calm"]}, ungrouped=1000)
+        self.assertEqual((self.apart(s, True), self.apart(s, True, "calm")), ([], []))
+
+    def test_a_like_or_a_tag_told_late_goes_to_every_disc(self):
+        s = self.make(ungrouped=1000)
+        self.assertEqual((self.apart(s, True), self.apart(s, True, "Calm")), (["d1", "d2"], ["d1", "d2"]))
+
+    def test_taken_away_only_what_the_discs_were_given_then(self):
+        s = self.make(ungrouped=1000)
+        self.like("d1", at=1000)
+        self.like("d2", at=10)
+        self.like("d2", who="q", at=1000)
+        self.tag("d1", at=1000)
+        self.tag("d2", at=10)
+        self.tag("d2", "Other", at=1000)
+        self.assertEqual((self.apart(s, False), self.apart(s, False, "Calm")), (["d1"], ["d1"]))
+        self.assertEqual((self.keys(), sorted(self.keys("album_tags", "tag"))), (["d2", "d2"], ["Calm", "Other"]))
+
+    def test_what_was_done_to_a_disc_since_stays_but_not_what_was_written_here_just_before(self):
+        s = self.make(ungrouped=1000)
+        self.changed("album", "d1", 1000.0005 + 50)
+        self.changed("album", "d2", 1000.5)
+        self.assertEqual(self.apart(s, True), ["d2"])
+        self.changed("tag", "d1", 1050.0, who="", tag="calm")
+        self.assertEqual(self.apart(s, True, "Calm"), ["d2"])
 
 
 class ApiTest(SetsCase):

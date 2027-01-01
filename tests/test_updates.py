@@ -2,8 +2,10 @@
 bad tags; what is asked of the launcher (LAN only, confirmed, only the latest, newer, or the version before) and what it answers."""
 
 import concurrent.futures
+import contextlib
 import http.client
 import http.server
+import io
 import json
 import os
 import shutil
@@ -16,6 +18,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from unittest import mock
+
+from fake_services import Services, reply
 
 from server import autoupdate, backup, config, fetching, launch, renderers, updates, versions
 from server.handler import Handler
@@ -594,6 +598,137 @@ class UpdatesTest(unittest.TestCase):
         asked = len(self.d["asked"])
         updates.check()
         self.assertGreater(len(self.d["asked"]), asked)
+
+
+class UpdatesDecisionsTest(unittest.TestCase):
+    """What is read of files and answers, one rule at a time."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+        for target, name, value in ((config, "DATA_DIR", self.data), (config, "METADATA_ONLINE", True), (updates, "_asked", None)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_cache_that_is_no_object_is_none(self):
+        updates._cache_file().write_text("[1]")
+        self.assertEqual(updates._cache(), {})
+
+    def test_an_answer_of_github_that_is_empty_or_no_object_is_nothing(self):
+        for raw in (b"", b"[1]"):
+            with Services(reply(200, raw)):
+                self.assertEqual(updates._ask(""), (200, {}, ""), raw)
+
+    def test_a_release_without_a_text_has_empty_notes(self):
+        with (
+            mock.patch.object(updates, "enabled", return_value=True),
+            mock.patch.object(updates, "_ask", return_value=(200, {"tag_name": "v1.0.0", "body": None}, "")),
+            mock.patch.object(updates.launch, "present", return_value=False),
+        ):
+            self.assertEqual(updates.check(force=True)["notes"], "")
+
+    def test_a_clock_set_back_does_not_keep_a_check_away(self):
+        for last, asked in ((time.time() + 3600, 1), (time.time(), 0)):
+            with (
+                mock.patch.object(updates, "enabled", return_value=True),
+                mock.patch.object(updates, "_last_force", last),
+                mock.patch.object(updates, "check", return_value={}) as check,
+            ):
+                updates.check_now()
+            self.assertEqual(check.call_count, asked)
+
+    def test_only_a_number_is_a_time(self):
+        self.assertEqual([updates._num(v) for v in (1, 2.5, True, "3", None)], [1.0, 2.5, 0.0, 0.0, 0.0])
+
+    def test_what_was_asked_of_the_launcher_ends_with_its_answer_or_after_a_while(self):
+        now = time.time()
+        for at, result, waits in ((now, {"at": now - 10}, True), (now, {"at": now}, False), (now - updates.ASKED_SECONDS - 1, {}, False), (now, None, True)):
+            with mock.patch.object(updates, "_asked", {"to": "1.0.0", "at": at}):
+                self.assertEqual(updates._step({"result": result}) is not None, waits, (at - now, result))
+
+    def test_the_old_task_is_a_small_file_of_its_own_that_was_seen_lately(self):
+        folder = self.data / "update-nas"
+        folder.mkdir()
+        f = folder / "agent.json"
+        self.assertFalse(updates._old_task())
+        f.write_text(json.dumps({"seen": time.time()}))
+        self.assertTrue(updates._old_task())
+        f.write_text(json.dumps({"seen": time.time(), "x": "y" * 5000}))
+        self.assertFalse(updates._old_task(), "too large")
+        f.unlink()
+        real = self.data / "elsewhere.json"
+        real.write_text(json.dumps({"seen": time.time()}))
+        f.symlink_to(real)
+        self.assertFalse(updates._old_task(), "a link")
+
+
+class UpdatesEdgesTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for p in (
+            mock.patch.object(renderers, "SETTINGS_FILE", Path(tmp.name) / "settings.json"),
+            mock.patch.object(config, "DATA_DIR", Path(tmp.name)),
+            mock.patch.object(config, "METADATA_ONLINE", True),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_switching_the_check_on_looks_at_once(self):
+        with mock.patch.object(updates, "locked", return_value=False), mock.patch.object(threading, "Thread") as thread:
+            updates.set_switch(False)
+            thread.assert_not_called()
+            updates.set_switch(True)
+        self.assertIs(thread.call_args.kwargs["target"], updates.check)
+        thread.return_value.start.assert_called_once_with()
+
+    def test_a_release_that_says_nothing_of_itself(self):
+        gone = urllib.error.HTTPError("u", 404, "no", {}, None)
+        with mock.patch.object(updates, "_download", side_effect=gone):
+            self.assertEqual(updates.about("1.2.3"), {"runtime": 0, "base": "", "signed": False, "urgent": False, "manual_since": ""})
+        for fails in (urllib.error.HTTPError("u", 500, "no", {}, None), OSError("cut")):
+            with mock.patch.object(updates, "_download", side_effect=fails):
+                self.assertIsNone(updates.about("1.2.3"), fails)
+        for raw in (b'{"runtime": 0}', b'{"runtime": true}', b"nonsense", b"{}"):
+            with mock.patch.object(updates, "_download", return_value=raw):
+                self.assertIsNone(updates.about("1.2.3"), raw)
+
+    def test_a_date_that_is_none_is_no_date(self):
+        for bad in (None, 5, "yesterday"):
+            self.assertEqual(updates._published(bad), 0.0, bad)
+        self.assertEqual(updates._published("1970-01-01T00:01:00Z"), 60.0)
+
+    def test_nothing_is_asked_while_the_check_is_off(self):
+        updates._save_cache({"latest": "9.9.9"})
+        renderers.save_settings(update_check=False)
+        with mock.patch.object(updates, "_ask") as ask:
+            self.assertEqual(updates.check(force=True)["latest"], "9.9.9")
+        ask.assert_not_called()
+
+    def test_the_thread_waits_looks_each_hour_and_outlives_a_bad_day(self):
+        class Stop(BaseException):
+            pass
+
+        with mock.patch.object(threading, "Thread") as thread:
+            updates.start_background()
+        loop, slept, out = thread.call_args.kwargs["target"], [], io.StringIO()
+
+        def sleep(s):
+            slept.append(s)
+            if len(slept) > 2:
+                raise Stop
+
+        with (
+            mock.patch.object(updates.time, "sleep", sleep),
+            mock.patch.object(updates, "check", side_effect=OSError("disk full")) as check,
+            contextlib.redirect_stdout(out),
+            self.assertRaises(Stop),
+        ):
+            loop()
+        self.assertEqual((slept, check.call_count), ([updates.FIRST_DELAY, 3600, 3600], 2))
+        self.assertIn("new versions: disk full", out.getvalue())
 
 
 if __name__ == "__main__":

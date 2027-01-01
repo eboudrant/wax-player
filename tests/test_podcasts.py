@@ -503,5 +503,276 @@ class Podcasts(unittest.TestCase):
         self.assertFalse(podcasts.due_step())
 
 
+class Edges(Podcasts):
+    """What happens when something is gone or fails in the middle."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(podcasts, "is_on", return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def broken(self):
+        """A database that fails at the first write, to see that it is taken back."""
+        conn = mock.Mock()
+        conn.execute.side_effect = sqlite3.OperationalError("locked")
+        return conn
+
+    def test_a_feed_that_only_says_it_is_one_is_no_podcast(self):
+        self.web[FEED] = b'<?xml version="1.0"?><rss><channel>'
+        self.refused(404, podcasts.look, FEED)
+
+    def test_of_pages_feeds_the_empty_one_is_taken_when_there_is_no_other(self):
+        self.web = {"https://radio.example/show": PAGE.format("/feed").encode(), "https://radio.example/feed": feed("")}
+        self.refused(404, podcasts.look, "radio.example/show")
+        self.assertEqual(podcasts._find("radio.example/show")[0], "https://radio.example/feed")
+        self.web["https://radio.example/show"] = b"<html></html>"
+        self.refused(404, podcasts.look, "radio.example/show")
+
+    def test_a_feed_that_is_none_when_it_is_added_is_not_added(self):
+        self.web[FEED] = feed(item(1))
+        word = podcasts.look(FEED)["found"]
+        self.web[FEED] = b"<html></html>"
+        self.refused(404, podcasts.add, word)
+        self.assertEqual(podcasts.listing()["podcasts"], [])
+
+    def test_one_that_went_away_while_it_was_added_is_asked_for_again(self):
+        self.follow(item(1))
+        word = podcasts.look(FEED)["found"]
+        real, n = podcasts._room, []
+
+        def gone(address):
+            n.append(1)
+            if len(n) == 2:
+                database.conn().execute("DELETE FROM u.podcasts")
+            real(address)
+
+        with mock.patch.object(podcasts, "_room", gone):
+            self.refused(410, podcasts.add, word)
+
+    def test_a_podcast_that_is_not_there_is_not_read(self):
+        self.asked.clear()
+        podcasts.refresh(999)
+        self.assertEqual(self.asked, [])
+
+    def test_an_answer_that_is_neither_new_nor_the_same_counts_as_a_failure(self):
+        pid = self.follow(item(1))["id"]
+        with mock.patch.object(podcasts, "_read", return_value=(mock.Mock(status=203, headers={}), b"")):
+            podcasts.refresh(pid)
+        row = database.query("SELECT * FROM u.podcasts WHERE id = ?", (pid,))[0]
+        self.assertEqual(row["failures"], 1)
+        self.assertEqual(len(self.titles(pid)), 1)
+
+    def test_a_title_of_a_podcast_that_is_gone_stays_as_it_is(self):
+        podcasts._begins.pop(999, None)
+        self.assertEqual(podcasts._short(999, "Some title"), "Some title")
+
+    def test_a_write_that_fails_is_taken_back(self):
+        for call, args in (
+            (podcasts.keep_place, (podcasts.NUMBERS + 1, "main", 10.0, 100.0, 0.0)),
+            (podcasts.heard_now, (podcasts.NUMBERS + 1, "main")),
+        ):
+            conn = self.broken()
+            with mock.patch.object(database, "conn", return_value=conn), self.assertRaises(sqlite3.OperationalError):
+                call(*args)
+            conn.rollback.assert_called_once_with()
+            conn.commit.assert_not_called()
+
+    def test_tidying_that_fails_is_named_without_its_words(self):
+        with mock.patch.object(podcasts, "tidy", side_effect=sqlite3.OperationalError("secret")), self.assertLogs("wax-player", "WARNING") as logs:
+            podcasts._tidy_now()
+        self.assertIn("OperationalError", logs.output[0])
+        self.assertNotIn("secret", logs.output[0])
+
+    def test_when_a_place_was_kept_last(self):
+        self.follow(item(1))
+        number = podcasts.NUMBERS + database.query("SELECT id FROM u.podcast_episodes")[0]["id"]
+        self.assertEqual(podcasts.heard_at(number, "main"), 0.0)
+        before = time.time()
+        self.assertTrue(podcasts.keep_place(number, "main", 30.0, 600.0, 0.0))
+        self.assertGreaterEqual(podcasts.heard_at(number, "main"), before - 1)
+
+    def test_settings_say_why_they_cannot_be_turned_on(self):
+        for online in (True, False):
+            with mock.patch.object(config, "METADATA_ONLINE", online):
+                self.assertEqual(bool(podcasts.public()["off"]), not online)
+
+    def test_a_refusal_for_being_busy_is_told_as_one(self):
+        outward_busy = next(k for k in outward.WHY if k == "busy")
+        self.web[FEED] = outward_busy
+        self.refused(503, podcasts.look, FEED)
+        self.web[FEED] = feed(item(1))
+        word = podcasts.look(FEED)["found"]
+        self.web[FEED] = outward_busy
+        self.refused(503, podcasts.add, word)
+        self.web[FEED] = "nothing"
+        self.refused(502, podcasts.add, word)
+
+    def test_of_two_empty_feeds_of_a_page_the_first_is_named(self):
+        self.web = {
+            "https://radio.example/": (PAGE.format("/a") + PAGE.format("/b")).replace("</head><body></body></html><html><head>", "").encode(),
+            "https://radio.example/a": feed(""),
+            "https://radio.example/b": feed(""),
+        }
+        self.assertEqual(podcasts._find("radio.example/")[0], "https://radio.example/a")
+
+    def test_words_that_ran_out_go_and_only_ones_own_oldest_make_room(self):
+        self.web[FEED] = feed(item(1))
+        podcasts._found.update(old=(profiles.MAIN, FEED, 1.0), theirs=(self.sam, FEED, time.time() + 60))
+        for _ in range(podcasts.WORDS + 2):
+            podcasts.look(FEED)
+        self.assertNotIn("old", podcasts._found)
+        self.assertIn("theirs", podcasts._found)
+        self.assertEqual(len(podcasts._found), podcasts.WORDS + 1)
+
+    def test_the_newest_of_a_podcast_without_episodes_is_none(self):
+        self.assertEqual(podcasts._newest(database.conn(), 999), 0)
+
+    def test_a_feed_that_says_nothing_of_change_is_asked_without_a_condition(self):
+        pid = self.follow(item(1))["id"]
+        self.asked.clear()
+        podcasts.refresh(pid)
+        self.assertEqual(self.asked[0][1], {"If-None-Match": None, "If-Modified-Since": None})
+        database.conn().execute("UPDATE u.podcasts SET etag = 't', modified = 'then'")
+        database.conn().commit()
+        self.asked.clear()
+        podcasts.refresh(pid)
+        self.assertEqual(self.asked[0][1], {"If-None-Match": "t", "If-Modified-Since": "then"})
+
+    def test_offline_or_switched_off_nothing_is_fetched_behind(self):
+        class Stop(BaseException):
+            pass
+
+        with mock.patch.object(podcasts.threading, "Thread") as thread:
+            podcasts.start_background()
+        loop = thread.call_args.kwargs["target"]
+        for online, ready, steps, again in ((False, True, (True, True), False), (True, False, (True, True), False),
+                                            (True, True, (False, False), False), (True, True, (True, False), True),
+                                            (True, True, (False, True), True)):  # fmt: skip
+            wake = mock.Mock(wait=mock.Mock(side_effect=[None, Stop]))
+            with (
+                mock.patch.object(config, "METADATA_ONLINE", online),
+                mock.patch.object(podcasts, "ready", return_value=ready),
+                mock.patch.object(podcasts, "due_step", return_value=steps[0]) as due,
+                mock.patch.object(podcasts, "picture_step", return_value=steps[1]),
+                mock.patch.object(podcasts, "_wake", wake),
+                self.assertRaises(Stop),
+            ):
+                loop()
+            self.assertEqual((due.called, wake.set.called), (online and ready, again), (online, ready, steps))
+
+    def test_no_picture_is_fetched_when_the_first_step_switched_them_off(self):
+        with mock.patch.object(podcasts.threading, "Thread") as thread:
+            podcasts.start_background()
+        with (
+            mock.patch.object(config, "METADATA_ONLINE", True),
+            mock.patch.object(podcasts, "ready", side_effect=[True, False]),
+            mock.patch.object(podcasts, "due_step", return_value=False),
+            mock.patch.object(podcasts, "picture_step") as picture,
+            mock.patch.object(podcasts, "_wake", mock.Mock(wait=mock.Mock(side_effect=[None, SystemExit]))),
+            self.assertRaises(SystemExit),
+        ):
+            thread.call_args.kwargs["target"]()
+        picture.assert_not_called()
+
+    def test_what_was_seen_of_a_file_stays_when_only_less_is_known(self):
+        self.follow(item(1))
+        n = self.number_of_the_first()
+        sound = podcasts.episodeformat.Sound
+
+        def kept():
+            return tuple(database.query("SELECT size, codec, sample_rate, length FROM u.podcast_episodes")[0].values())
+
+        podcasts.saw_file(n + 999, 10, sound("mp3", 44100, 16, 0))
+        podcasts.saw_file(n, 10, sound("", 0, 0, 0))
+        podcasts.saw_file(n, 10, sound("mp3", 44100, 16, 0), 5.0)
+        self.assertEqual(kept(), (10, "mp3", 44100, 5.0), "nothing was known before")
+        podcasts.saw_file(n, 10, sound("aac", 22050, 16, 0))
+        self.assertEqual(kept(), (10, "mp3", 44100, 5.0), "the first bytes know less")
+        podcasts.saw_file(n, 10, sound("aac", 22050, 16, 0), whole=True)
+        self.assertEqual(kept(), (10, "aac", 22050, 5.0))
+        podcasts.saw_file(n, 11, sound("mp3", 44100, 16, 0))
+        self.assertEqual(kept(), (11, "mp3", 44100, 0.0), "another file")
+
+    def test_a_length_is_learnt_only_when_none_was_said(self):
+        self.follow(item(1, length="") + item(2, length="100"))
+        first, second = (podcasts.NUMBERS + r["id"] for r in database.query("SELECT id FROM u.podcast_episodes ORDER BY duration"))
+        for asked, length, want in ((first, 0.5, 0), (first, podcasts.LONGEST, 0), (first, 90.9, 90), (second, 7.0, 100)):
+            podcasts.keep_place(asked, "main", 1.0, length, 0.0)
+            self.assertEqual(database.query("SELECT duration FROM u.podcast_episodes WHERE id = ?", (asked - podcasts.NUMBERS,))[0]["duration"], want)
+
+    def test_listening_to_an_episode_that_is_gone_is_nothing(self):
+        podcasts.heard_now(podcasts.NUMBERS + 999, "main")
+        self.assertEqual(database.query("SELECT * FROM u.podcast_heard"), [])
+
+    def test_only_a_number_brings_a_podcast_back(self):
+        pid = self.follow(item(1))["id"]
+        database.conn().execute("UPDATE u.podcast_follows SET ended = ?", (time.time(),))
+        for bad in (str(pid), float(pid), True, 0, 2**62):
+            with self.assertRaises(podcasts.NotHere, msg=bad):
+                podcasts.restore(bad)
+        self.assertEqual(podcasts.restore(pid)["id"], pid)
+
+    def number_of_the_first(self):
+        return podcasts.NUMBERS + database.query("SELECT MIN(id) AS n FROM u.podcast_episodes")[0]["n"]
+
+    def test_the_numbers_of_a_queue_are_numbers_and_no_others(self):
+        self.follow(item(1))
+        n = self.number_of_the_first()
+        self.assertEqual(podcasts.to_queue([1, "2"], 1), ([1, 2], 1, None), "no episode: as it was asked")
+        for bad in ([float("inf")], [-1], [2**63], [n, 1.5], [n, True], [str(n)]):
+            with self.assertRaises(ValueError, msg=bad):
+                podcasts.to_queue(bad)
+
+    def test_episodes_that_are_gone_are_left_out_of_a_queue_and_the_place_stays(self):
+        self.follow(item(1) + item(2))
+        a = self.number_of_the_first()
+        gone = a + 500
+        self.assertEqual(podcasts.to_queue([gone, 5, a], 1), ([5, a], 0, 1))
+        self.assertEqual(podcasts.to_queue([5, gone, a], 1), ([5, a], 1, 1), "the one that is gone: the next")
+        self.assertEqual(podcasts.to_queue([a, gone], 1), ([a], 0, 1), "none after it: the last")
+        with self.assertRaises(podcasts.NotHere):
+            podcasts.to_queue([gone])
+        with mock.patch.object(podcasts, "ready", return_value=False), self.assertRaises(podcasts.NotHere):
+            podcasts.to_queue([a])
+
+    def test_a_picture_is_fetched_only_when_one_is_due(self):
+        self.web[FEED] = feed(item(1), '<title>The Tidewater Hour</title><itunes:image href="https://files.example/p.jpg"/>')
+        self.follow()
+        database.conn().execute("UPDATE u.podcasts SET picture = 'https://files.example/p.jpg'")
+        database.conn().commit()
+        with mock.patch.object(podcasts.podcastpictures, "fetch") as fetch, mock.patch.object(podcasts.podcastpictures, "due", return_value=False):
+            self.assertFalse(podcasts.picture_step())
+            fetch.assert_not_called()
+        with mock.patch.object(podcasts.podcastpictures, "fetch") as fetch, mock.patch.object(podcasts.podcastpictures, "due", return_value=True):
+            self.assertTrue(podcasts.picture_step())
+        fetch.assert_called_once_with("https://files.example/p.jpg")
+
+    def test_what_was_seen_of_a_file_is_taken_back_when_it_cannot_be_kept(self):
+        conn = self.broken()
+        with mock.patch.object(database, "conn", return_value=conn), self.assertRaises(sqlite3.OperationalError):
+            podcasts.saw_file(podcasts.NUMBERS + 1, 10, podcasts.episodeformat.Sound("mp3", 44100, 16, 0))
+        conn.rollback.assert_called_once_with()
+
+    def test_an_address_that_is_gone_is_not_here(self):
+        self.follow(item(1))
+        with self.assertRaises(podcasts.NotHere):
+            podcasts.address(podcasts.NUMBERS + 999, mine=False)
+
+
+class ReadTest(unittest.TestCase):
+    def test_a_feed_is_read_to_its_end_with_what_is_known_of_it(self):
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = answer
+        answer.read.side_effect = [b"ab", b"cd", b""]
+        with mock.patch.object(outward, "open", return_value=answer) as opened:
+            self.assertEqual(podcasts._read("https://files.example/f", {"If-None-Match": "t"}), (answer, b"abcd"))
+        opened.assert_called_once_with("https://files.example/f", outward.FEED, {"If-None-Match": "t"})
+
+
+for name in [n for n in vars(Podcasts) if n.startswith("test_")]:
+    setattr(Edges, name, None)
+
+
 if __name__ == "__main__":
     unittest.main()

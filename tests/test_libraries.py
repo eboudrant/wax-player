@@ -10,6 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from server import config, database, libraries, renderers, scanner, userdata
 from server.handler import Handler
@@ -134,6 +135,115 @@ class LibrariesTest(unittest.TestCase):
         self.assertNotIn("art", [f for f in r["folders"] if f.startswith(".")])
         with self.assertRaises(urllib.error.HTTPError):
             self.api("/api/fs?path=/no/such/folder")
+
+
+class FoldersTest(unittest.TestCase):
+    """The folders' rules without music: nothing to scan, no ffmpeg."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.music = self.root / "music"
+        self.music.mkdir()
+        for p in (
+            mock.patch.object(config, "MUSIC_DIR", self.music),
+            mock.patch.object(config, "MUSIC_DIR_DISPLAY", "/volume1/music"),
+            mock.patch.object(renderers, "SETTINGS_FILE", self.root / "settings.json"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        database.connect(self.root / "library.db", self.root / "user.db")
+        self.addCleanup(self.close)
+
+    def close(self):
+        database.conn().close()
+        database._conn = None
+
+    def folder(self, *parts):
+        d = self.root.joinpath(*parts)
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def track(self, path):
+        with database.lock():
+            database.conn().execute("INSERT INTO tracks (path, folder, mtime, size, title) VALUES (?, '', 0, 1, 'T')", (path,))
+            database.conn().commit()
+
+    def test_a_name_that_is_not_text_is_not_readable(self):
+        self.assertTrue(libraries.readable("Caf\u00e9"))
+        self.assertFalse(libraries.readable("Caf\udce9"))
+
+    def test_one_folder_is_shown_as_it_is_unless_it_is_the_servers(self):
+        self.assertEqual(libraries.single(self.music)[0].display, "/volume1/music")
+        self.assertEqual(libraries.single(self.root)[0].display, str(self.root))
+
+    def test_a_path_of_no_known_folder_leads_nowhere(self):
+        self.assertIsNone(libraries.split("@gone/a.flac"))
+        self.assertIsNone(libraries.real("@gone/a.flac"))
+        self.assertIsNone(libraries.resolve("@gone/a.flac"))
+        self.assertEqual(libraries.display("@gone/A"), "@gone/A")
+        self.assertIsNone(libraries.split("a.flac", [libraries.Root("x", self.music, "x")]))
+
+    def test_a_file_is_given_only_from_inside_its_folder(self):
+        (self.music / "a.flac").write_bytes(b"1")
+        (self.root / "secret").write_bytes(b"1")
+        self.assertEqual(libraries.resolve("a.flac"), self.music / "a.flac")
+        self.assertIsNone(libraries.resolve("../secret"))
+        self.assertIsNone(libraries.resolve("a\0b"))
+        self.assertIsNone(libraries.resolve("."))
+        self.assertEqual(libraries.real("."), self.music)
+
+    def test_a_path_outside_every_folder_has_no_virtual_one(self):
+        libs = libraries.roots()
+        self.assertIsNone(libraries.virtual_of(self.root / "secret", libs))
+        self.assertEqual(libraries.virtual_of(self.music, libs), "")
+        self.assertEqual(libraries.display(""), "/volume1/music")
+
+    def test_two_folders_of_one_name_get_two_names(self):
+        libraries._save([libraries.Root("", self.music, "m")])
+        names = [libraries.add(str(self.folder(d, "Vinyl"))).name for d in ("a", "b", "c")]
+        self.assertEqual(names, ["vinyl", "vinyl-2", "vinyl-3"])
+        self.assertEqual(libraries.add(str(self.folder("d", "\u266b"))).name, "music")
+
+    def test_what_cannot_be_added(self):
+        libraries.add(str(self.folder("other")))
+        for bad in ("", "   ", str(self.root / "nope")):
+            with self.assertRaisesRegex(libraries.FolderError, "not a folder"):
+                libraries.add(bad)
+        with self.assertRaisesRegex(libraries.FolderError, "already"):
+            libraries.add(str(self.root / "other"))
+        for inside in (self.folder("other", "sub"), self.root):
+            with self.assertRaisesRegex(libraries.FolderError, "overlaps"):
+                libraries.add(str(inside))
+        with self.assertRaisesRegex(libraries.FolderError, "unknown folder"):
+            libraries.remove("nope")
+
+    def test_the_first_folder_takes_the_place_of_a_default_that_is_not_there(self):
+        self.music.rmdir()
+        root = libraries.add(str(self.folder("mine")))
+        self.assertEqual((root.name, [r.path for r in libraries.roots()]), ("", [self.root / "mine"]))
+
+    def test_a_missing_default_with_tracks_stays_the_main_folder(self):
+        self.track("a.flac")
+        self.music.rmdir()
+        self.assertEqual(libraries.add(str(self.folder("mine"))).name, "mine")
+        self.assertEqual([r.path for r in libraries.roots()], [self.music, self.root / "mine"])
+
+    def test_the_tracks_of_a_folder_are_counted_by_its_exact_name(self):
+        libraries._save([libraries.Root("", self.music, "m"), libraries.Root("a_b", self.folder("x"), "x")])
+        self.track("@a_b/1.flac")
+        self.track("@axb/2.flac")
+        self.track("3.flac")
+        self.assertEqual([(f["name"], f["tracks"]) for f in libraries.status()], [("", 1), ("a_b", 1)])
+
+    def test_browsing_a_folder_that_cannot_be_listed_is_said(self):
+        for name in (".hidden", "@eaDir", "B", "a"):
+            self.folder("music", name)
+        got = libraries.browse(str(self.music))
+        self.assertEqual((got["folders"], got["parent"]), (["a", "B"], str(self.root)))
+        with mock.patch.object(Path, "iterdir", side_effect=PermissionError("not allowed")), self.assertRaisesRegex(libraries.FolderError, "not allowed"):
+            libraries.browse(str(self.music))
 
 
 if __name__ == "__main__":

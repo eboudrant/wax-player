@@ -1,16 +1,20 @@
 """The waveform of a new episode before its first play (server/episodeahead.py): a pretend publisher, the real ffmpeg, an invented podcast."""
 
+import os
 import shutil
+import sqlite3
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_episodewave
 import test_podcastrelay
 from test_podcastfeed import feed, item
 
-from server import backup, config, database, episodeahead, episodewave, loudness, outward, player, podcastrelay, podcasts, scanner
+from server import backup, config, database, episodeahead, episodelevels, episodewave, loudness, outward, player, podcastrelay, podcasts, scanner
 
 DAYS = 86_400.0
 IDLE, OTHERS_WORK = episodeahead._idle, episodeahead._others_work
@@ -72,6 +76,22 @@ class Ahead(test_podcastrelay.Publisher):
 
     def fetched(self):
         return len([r for r in self.ranges() if r is None])
+
+    def test_one_that_somebody_was_quicker_with_costs_nothing(self):
+        with mock.patch.object(episodewave, "ahead", return_value=None):
+            self.assertTrue(episodeahead.step())
+        self.assertEqual((self.rows(), self.rows("size")), (["cut"], [0]))
+
+    def test_an_episode_that_is_gone_meanwhile_counts_as_one_that_failed(self):
+        with mock.patch.object(podcastrelay, "file", side_effect=podcasts.NotHere):
+            self.assertTrue(episodeahead.step())
+        self.assertEqual((self.rows(), self.rows("size")), (["failed"], [0]))
+
+    def test_a_play_of_what_was_never_begun_writes_nothing(self):
+        with mock.patch.object(episodeahead, "_write") as write:
+            episodeahead.played(podcasts.NUMBERS + 999)
+            episodeahead.played(self.newest)
+        write.assert_not_called()
 
     # ── which ──
 
@@ -520,6 +540,229 @@ class Ahead(test_podcastrelay.Publisher):
             self.assertEqual(days, [("third", podcasts.day(now - 9 * DAYS)), ("second", podcasts.day(now - 5 * DAYS))])
             podcasts.heard_now(self.newest, "main")  # the second start does not fill it again
             self.sql("DELETE FROM u.podcast_heard /* every profile */ WHERE profile = 'main'")
+
+
+class LevelsTest(unittest.TestCase):
+    """The levels as they are kept (server/episodelevels.py)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = mock.patch.object(config, "DATA_DIR", Path(tmp.name))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_kept_none_to_be_had_and_not_looked_at_yet(self):
+        self.assertIsNone(episodelevels.known("k", 1))
+        episodelevels.keep("k", 1, b"abcd" * 3)
+        self.assertTrue(episodelevels.known("k", 1))
+        self.assertEqual(episodelevels.get("k", 1, 2.5)["frames"], 3)
+        episodelevels.keep("k", 2, b"")
+        self.assertIs(episodelevels.known("k", 2), False)
+        self.assertIsNone(episodelevels.get("k", 2, 1.0))
+        self.assertIsNone(episodelevels.known("k", 1), "those of the other file went")
+
+    def test_what_is_damaged_is_not_given_out(self):
+        episodelevels.keep("k", 1, b"abc")
+        self.assertIsNone(episodelevels.get("k", 1, 1.0), "not whole frames")
+        episodelevels._path("k", 1).write_bytes(b"no zlib")
+        self.assertIsNone(episodelevels.get("k", 1, 1.0))
+        episodelevels.keep("k", 1, b"abcd" * 4)
+        with mock.patch.object(episodelevels, "MOST", 8):
+            self.assertIsNone(episodelevels.get("k", 1, 1.0))
+        self.assertIsNone(episodelevels.get("gone", 1, 1.0))
+
+    def test_a_write_that_fails_leaves_no_half_file(self):
+        with mock.patch.object(episodelevels.os, "replace", side_effect=OSError("full")), self.assertRaises(OSError):
+            episodelevels.keep("k", 1, b"abcd")
+        self.assertEqual(list(episodelevels.folder().iterdir()), [])
+
+    def test_those_not_asked_for_the_longest_go_first(self):
+        for i, key in enumerate(("old", "mid", "new")):
+            episodelevels.keep(key, 1, b"abcd")
+            os.utime(episodelevels._path(key, 1), (100 + i, 100 + i))
+        episodelevels.prune(episodelevels.LEAST * 3)
+        self.assertEqual(len(episodelevels._files()), 3)
+        episodelevels.prune(episodelevels.LEAST * 2 + 100)
+        self.assertEqual([f.name for f in episodelevels._files()], ["new-1"])
+
+    def test_those_of_episodes_that_are_gone_and_the_half_written_go(self):
+        self.assertEqual(episodelevels._files(), [])
+        episodelevels.clean()
+        (episodelevels.folder() / ".half").write_bytes(b"1")
+        episodelevels.keep("here", 1, b"abcd")
+        episodelevels.keep("gone", 1, b"abcd")
+        episodelevels.clean()
+        episodelevels.tidy({"here"})
+        self.assertEqual([f.name for f in episodelevels.folder().iterdir()], ["here-1"])
+
+
+class Stop(BaseException):
+    pass
+
+
+class AheadRulesTest(unittest.TestCase):
+    """What needs no publisher: the limits, the machine, and the thread."""
+
+    def row(self, was, age, episode="e", podcast="p"):
+        return {"was": was, "begun": 1_000_000 - age, "episode": episode, "podcast": podcast}
+
+    def may(self, rows):
+        return episodeahead._may(rows, "e", "p", 1_000_000)
+
+    def test_how_often_one_episode_and_one_podcast_are_tried(self):
+        old = 2 * DAYS
+        self.assertTrue(self.may([]))
+        self.assertFalse(self.may([self.row("failed", old)] * episodeahead.TRIES))
+        self.assertTrue(self.may([self.row("later", old)] * episodeahead.TRIES), "those that had to wait are not counted")
+        self.assertFalse(self.may([self.row("cut", 10)]))
+        self.assertTrue(self.may([self.row("cut", episodeahead.LATER + 1)]))
+        failed = [self.row("failed", old, episode=str(i)) for i in range(episodeahead.IN_A_ROW)]
+        self.assertFalse(self.may(failed))
+        self.assertTrue(self.may([self.row("played", old, episode="x"), *failed[1:]]))
+        unfit = [self.row("unfit", old, episode=str(i)) for i in range(episodeahead.UNFIT)]
+        self.assertFalse(self.may(unfit))
+        self.assertTrue(self.may([self.row("ready", old, episode="x"), *unfit[1:]]))
+
+    def test_a_machine_that_cannot_say_its_load_is_idle(self):
+        with mock.patch.object(episodeahead.os, "getloadavg", side_effect=OSError, create=True):
+            self.assertTrue(IDLE())
+        with mock.patch.object(episodeahead.os, "cpu_count", return_value=4), mock.patch.object(episodeahead.os, "getloadavg", create=True) as load:
+            load.return_value = (0, 1.9, 0)
+            self.assertTrue(IDLE())
+            load.return_value = (0, 2.0, 0)
+            self.assertFalse(IDLE())
+
+    def test_a_write_that_fails_is_taken_back(self):
+        conn = mock.Mock()
+        conn.execute.side_effect = sqlite3.OperationalError("locked")
+        with mock.patch.object(database, "conn", return_value=conn), self.assertRaises(sqlite3.OperationalError):
+            episodeahead._write("UPDATE x", ())
+        conn.rollback.assert_called_once_with()
+        conn.commit.assert_not_called()
+
+    def test_a_stop_goes_on_when_the_note_cannot_be_written(self):
+        with (
+            mock.patch.object(episodeahead, "_open", 7),
+            mock.patch.object(episodewave, "give_way") as give_way,
+            mock.patch.object(episodeahead, "_write", side_effect=sqlite3.Error) as write,
+        ):
+            episodeahead.stop()
+        give_way.assert_called_once_with()
+        write.assert_called_once()
+        self.assertTrue(database._lock.acquire(timeout=1), "the database is let go")
+        database._lock.release()
+
+    def test_a_machine_that_cannot_count_its_processors_has_one(self):
+        with mock.patch.object(episodeahead.os, "cpu_count", return_value=None), mock.patch.object(episodeahead.os, "getloadavg", create=True) as load:
+            load.return_value = (0, 0.4, 0)
+            self.assertTrue(IDLE())
+            load.return_value = (0, 0.6, 0)
+            self.assertFalse(IDLE())
+
+    def test_waveforms_ahead_need_the_encoder_the_switch_and_the_podcasts(self):
+        for can, waveform, ready in ((True, True, True), (False, True, True), (True, False, True), (True, True, False)):
+            with (
+                mock.patch.object(episodewave, "can", can),
+                mock.patch.object(config, "WAVEFORM", waveform),
+                mock.patch.object(podcasts, "ready", return_value=ready),
+            ):
+                self.assertEqual(episodeahead._on(), can and waveform and ready, (can, waveform, ready))
+
+    def begun(self, file, job=None):
+        """What is written down of one that is begun, for this file."""
+        with (
+            mock.patch.object(episodeahead, "_write", return_value=5) as write,
+            mock.patch.object(podcasts, "address", return_value="u"),
+            mock.patch.object(podcastrelay, "file", return_value=file),
+            mock.patch.object(episodewave, "ahead", return_value=job),
+            mock.patch.object(episodewave, "give_way"),
+            mock.patch.object(episodeahead, "_mind"),
+        ):
+            episodeahead._begin(1, "e", "p", 100)
+        return write.call_args.args[1][:2]
+
+    def test_a_file_of_another_kind_or_too_large_is_not_fetched(self):
+        kind = next(iter(episodewave.AHEAD_KINDS))
+        self.assertEqual(self.begun(mock.Mock(kind="audio/other", size=10)), ("failed", 0))
+        with mock.patch.object(outward, "SOUND", mock.Mock(most=9)):
+            self.assertEqual(self.begun(mock.Mock(kind=kind, size=10)), ("failed", 0))
+        self.assertEqual(self.begun(mock.Mock(kind=kind, size=101)), ("later", 0))
+        self.assertEqual(self.begun(mock.Mock(kind=kind, size=10), mock.Mock(was="", got=7)), ("failed", 7))
+        self.assertEqual(self.begun(mock.Mock(kind=kind, size=10), mock.Mock(was="ready", got=10)), ("ready", 10))
+
+    def minded(self, used, heard=True, takes=True, on=True, follows=True, ahead=True):
+        job = mock.Mock(ahead=ahead)
+        job.over.wait.side_effect = [False, True]
+        with (
+            mock.patch.object(episodeahead, "_in_use", return_value=used),
+            mock.patch.object(episodeahead, "_on", return_value=on),
+            mock.patch.object(podcasts, "anybody_follows", return_value=follows),
+            mock.patch.object(player, "heard_openly", return_value=heard),
+            mock.patch.object(episodewave, "take_over", return_value=takes),
+            mock.patch.object(episodewave, "give_way") as give_way,
+        ):
+            episodeahead._mind(job, 1)
+        return give_way.called
+
+    def test_what_ends_one_that_is_under_way(self):
+        self.assertFalse(self.minded(used=False))
+        self.assertTrue(self.minded(used=False, on=False))
+        self.assertTrue(self.minded(used=False, follows=False))
+        self.assertFalse(self.minded(used=True), "the play of this episode takes it over")
+        self.assertTrue(self.minded(used=True, heard=False))
+        self.assertTrue(self.minded(used=True, takes=False))
+        self.assertFalse(self.minded(used=True, heard=False, ahead=False), "it is the play's by now")
+
+    def test_what_was_made_ready_is_marked_only_when_it_is_not_of_what_plays(self):
+        for fits, writes in ((True, 1), (False, 2)):
+            with (
+                mock.patch.object(database, "query", side_effect=[[{"feed": "f", "key": "k"}], [1]]),
+                mock.patch.object(episodewave, "fits", return_value=fits),
+                mock.patch.object(episodeahead, "_write") as write,
+            ):
+                episodeahead.played(podcasts.NUMBERS + 1)
+            self.assertEqual(write.call_count, writes, fits)
+
+    def thread(self):
+        with mock.patch.object(config, "METADATA_ONLINE", True), mock.patch.object(threading, "Thread") as thread:
+            episodeahead.start_background()
+        return thread.call_args.kwargs["target"]
+
+    def run_loop(self, clock, used, step):
+        rounds = iter(clock)
+
+        def sleep(_):
+            try:
+                self.now = next(rounds)
+            except StopIteration:
+                raise Stop from None
+
+        self.now = 0.0
+        with mock.patch.object(episodeahead, "_played_at", 0.0), mock.patch.object(episodeahead.time, "monotonic", lambda: self.now):
+            loop = self.thread()
+            with mock.patch.object(episodeahead.time, "sleep", sleep), mock.patch.object(episodeahead, "_in_use", used), self.assertRaises(Stop):
+                with mock.patch.object(episodeahead, "step", step):
+                    loop()
+
+    def test_the_thread_looks_now_and_then_only_while_nothing_plays(self):
+        step = mock.Mock()
+        uses = iter([False, True, False, False])
+        self.run_loop([10, 100, 101, 102], lambda: next(uses), step)
+        self.assertEqual(step.call_count, 1)
+
+    def test_a_fault_is_named_without_its_words(self):
+        step = mock.Mock(side_effect=ValueError("https://secret.invalid/feed"))
+        with self.assertLogs("wax-player", "WARNING") as logs:
+            self.run_loop([100, 200], lambda: False, step)
+        self.assertEqual(step.call_count, 2)
+        self.assertNotIn("secret", "".join(logs.output))
+        self.assertIn("ValueError", logs.output[0])
+
+    def test_no_thread_on_a_server_that_does_not_go_online(self):
+        with mock.patch.object(config, "METADATA_ONLINE", False), mock.patch.object(threading, "Thread") as thread:
+            episodeahead.start_background()
+        thread.assert_not_called()
 
 
 if __name__ == "__main__":

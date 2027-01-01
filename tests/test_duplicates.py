@@ -3,8 +3,47 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from server import database, duplicates, scanner
+
+
+class WhyTwiceTest(unittest.TestCase):
+    """Why two albums of one folder share a title, on their tags alone."""
+
+    def kind(self, a: list, b: list):
+        """Each track: (folder, album tag, disc number, title)."""
+        rows = [
+            {"album_id": i, "path": f"{folder}/{n}", "folder": folder, "title": title, "album": album, "album_artist": "A", "artist": "A",
+             "year": 2000, "disc_no": disc, "track_no": n}
+            for i, tracks in ((1, a), (2, b))
+            for n, (folder, album, disc, title) in enumerate(tracks, 1)
+        ]  # fmt: skip
+        with mock.patch.object(database, "query", return_value=rows):
+            return duplicates.explain([{"id": 1, "folder": "f"}, {"id": 2, "folder": "f"}])
+
+    def test_the_same_songs_are_copies_and_songs_without_a_title_are_not_compared(self):
+        self.assertEqual(self.kind([("f", "T", 0, "One")], [("f", "T", 0, "one"), ("f", "T", 0, "two")])["kind"], "copies")
+        self.assertEqual(self.kind([("f", "T", 0, "")], [("f", "T", 0, "")])["kind"], "split")
+        self.assertEqual(self.kind([], [("f", "T", 0, "One")])["kind"], "discs", "an album that has no track any more shares none")
+
+    def test_discs_are_told_by_folders_or_by_tags_that_every_track_has(self):
+        def of(a, b):
+            return self.kind([(*t, "x") for t in a], [(*t, "y") for t in b])["kind"]
+
+        self.assertEqual(of([("f/1", "T", 0)], [("f/2", "T", 0)]), "discs")
+        self.assertEqual(of([("f", "T (Disc 1)", 0)], [("f", "T (Disc 2)", 0)]), "discs")
+        self.assertEqual(of([("f", "T (Disc 1)", 0)], [("f", "T (Disc 1)", 0)]), "split")
+        self.assertEqual(of([("f", "T (Disc 1)", 0)], [("f", "T", 0)]), "split", "one says no disc")
+        self.assertEqual(of([("f", "T", 1)], [("f", "T", 2)]), "discs")
+        self.assertEqual(of([("f", "T", 1)], [("f", "T", 1)]), "split")
+        self.assertEqual(of([("f", "T", 1)], [("f", "T", 0)]), "split")
+
+    def test_only_a_tag_that_each_album_agrees_on_and_that_differs_is_named(self):
+        got = self.kind([("f", "T", 0, "x"), ("f", "U", 0, "y")], [("f", "V", 0, "z")])
+        self.assertEqual(got["differences"], [], "one varies inside itself")
+        got = self.kind([("f", "T", 0, "x")], [("f", "V", 0, "z")])
+        self.assertEqual([d["field"] for d in got["differences"]], ["album"])
 
 
 class KeysTest(unittest.TestCase):

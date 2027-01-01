@@ -3,6 +3,7 @@
 import http.server
 import json
 import math
+import os
 import shutil
 import subprocess
 import tempfile
@@ -180,6 +181,83 @@ class SoonTest(unittest.TestCase):
         with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("can't start new thread")):
             waveform.soon(f, 60)
         self.assertEqual((waveform._soon_now, waveform._soon), (None, {}))
+
+
+class CacheTest(unittest.TestCase):
+    """What is kept, and what goes when there is too much of it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for what in (mock.patch.object(config, "DATA_DIR", self.root),):
+            what.start()
+            self.addCleanup(what.stop)
+
+    def test_a_file_that_is_not_there_has_no_outline_and_nothing_is_made(self):
+        make = mock.Mock()
+        self.assertIsNone(waveform.file_key(self.root / "gone.flac", "1"))
+        self.assertIsNone(waveform.cached(waveform.cache_dir(), None, make))
+        with mock.patch.object(waveform, "compute") as compute:
+            self.assertIsNone(waveform.get(self.root / "gone.flac", 60))
+        make.assert_not_called()
+        compute.assert_not_called()
+
+    def test_a_cache_that_is_damaged_is_made_again_and_nothing_is_kept_of_none(self):
+        folder, after = self.root / "c", mock.Mock()
+        self.assertIsNone(waveform.cached(folder, "k", lambda: None, after))
+        self.assertFalse(folder.exists())
+        after.assert_not_called()
+        self.assertEqual(waveform.cached(folder, "k", lambda: {"n": 1}, after), {"n": 1})
+        (folder / "k.json").write_text("half {")
+        self.assertEqual(waveform.cached(folder, "k", lambda: {"n": 2}, after), {"n": 2})
+        self.assertEqual((json.loads((folder / "k.json").read_text()), after.call_count, [p.name for p in folder.iterdir()]), ({"n": 2}, 2, ["k.json"]))
+
+    def test_the_next_track_is_made_ahead_only_when_outlines_are_on(self):
+        with mock.patch.object(waveform.threading, "Thread") as thread:
+            with mock.patch.object(config, "WAVEFORM", True):
+                waveform.prefetch(None, 60)
+                thread.assert_not_called()
+                waveform.prefetch(Path("a"), 60, True)
+            thread.assert_called_once_with(target=waveform.get, args=(Path("a"), 60, True), name="waveform", daemon=True)
+            thread.return_value.start.assert_called_once_with()
+            with mock.patch.object(config, "WAVEFORM", False):
+                waveform.prefetch(Path("a"), 60)
+            self.assertEqual(thread.call_count, 1)
+
+    def test_the_least_recently_used_go_down_to_four_fifths(self):
+        for n in range(10):
+            f = self.root / f"{n}.json"
+            f.write_bytes(bytes(200_000))
+            os.utime(f, (n, n))
+        self.assertEqual(waveform.prune_folder(self.root, 2), 0)
+        self.assertEqual(waveform.prune_folder(self.root, 1), 6)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["6.json", "7.json", "8.json", "9.json"])
+        real = Path.unlink
+
+        def unlink(p, **kw):
+            if p.name == "6.json":
+                raise OSError("busy")
+            real(p, **kw)
+
+        with mock.patch.object(Path, "unlink", unlink):
+            self.assertEqual(waveform.prune_folder(self.root, 0), 3, "one that cannot go does not stop the others")
+        self.assertEqual([p.name for p in self.root.iterdir()], ["6.json"])
+        with mock.patch.object(Path, "glob", side_effect=OSError("share gone")):
+            self.assertEqual(waveform.prune_folder(self.root, 0), 0)
+
+    def test_many_that_have_none_are_forgotten_rather_than_kept_for_ever(self):
+        self.addCleanup(waveform._cannot.clear)
+        waveform._cannot.update(str(n) for n in range(1000))
+        f = self.root / "a.flac"
+        f.write_bytes(b"x")
+        with mock.patch.object(config, "WAVEFORM", True), mock.patch.object(waveform, "get", return_value=None):
+            waveform.soon(f, 60)
+            for _ in range(500):
+                if waveform._soon_now is None:
+                    break
+                time.sleep(0.01)
+        self.assertEqual(waveform._cannot, {waveform._key(f)})
 
 
 class LevelsTest(unittest.TestCase):

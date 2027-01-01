@@ -41,6 +41,8 @@ class UpnpTest(unittest.TestCase):
     def test_xml_with_a_dtd_is_refused(self):
         with self.assertRaises(UpnpError):
             device.parse_xml(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>')
+        with self.assertRaisesRegex(UpnpError, "DTD"):
+            device.parse_xml(b'<?xml version="1.0"?><!ENTITY a "aaaa"><x>&a;</x>')
         self.assertEqual(device.parse_xml(b"<x><y>1</y></x>").find("y").text, "1")
 
     def test_a_bad_answer_is_said_as_one(self):
@@ -202,6 +204,81 @@ class UpnpTest(unittest.TestCase):
             self.assertTrue(renderers.matches(dev("Other Brand")))
         finally:
             config.RENDERER_FILTER = saved
+
+
+class Answers(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+
+def device_with(control="http://10.0.0.9/c", scpd=""):
+    return Device("http://10.0.0.9/desc.xml", "uuid:x", "Amp", "Maker", "One", "", {AVT: Service(AVT, control, "", scpd)})
+
+
+class DescriptionTest(unittest.TestCase):
+    DESCRIPTION = (
+        '<root xmlns="urn:schemas-upnp-org:device-1-0">{base}<device><deviceType>urn:t</deviceType><UDN> uuid:9 </UDN>'
+        "<friendlyName>Amp</friendlyName><manufacturer>Maker</manufacturer><modelName>One</modelName><modelNumber>S1</modelNumber>"
+        "<roomName>Kitchen</roomName><serviceList><service><serviceType>" + AVT + "</serviceType><controlURL>ctl</controlURL>"
+        "<eventSubURL>ev</eventSubURL><SCPDURL>scpd.xml</SCPDURL></service><service><serviceType>" + AVT + "</serviceType>"
+        "<controlURL>second</controlURL></service></serviceList></device></root>"
+    )
+
+    def load(self, base=""):
+        answer = self.DESCRIPTION.format(base=base).encode()
+        with mock.patch.object(device, "http_get", lambda *a, **k: answer):
+            return device.load("http://10.0.0.9:80/up/desc.xml")
+
+    def test_what_a_description_says(self):
+        dev = self.load()
+        self.assertEqual((dev.udn, dev.name, dev.manufacturer, dev.model, dev.model_number), ("uuid:9", "Amp", "Maker", "One", "S1"))
+        self.assertEqual((dev.room, dev.device_type, dev.host), ("Kitchen", "urn:t", "10.0.0.9"))
+        svc = dev.services[AVT]
+        self.assertEqual((svc.control_url, svc.event_url), ("http://10.0.0.9:80/up/ctl", "http://10.0.0.9:80/up/ev"), "the first one counts")
+        self.assertEqual(svc.scpd_url, "http://10.0.0.9:80/up/scpd.xml")
+        self.assertEqual(dev.to_json(), {"udn": "uuid:9", "name": "Amp", "manufacturer": "Maker", "model": "One", "host": "10.0.0.9"})
+
+    def test_a_base_of_its_own(self):
+        self.assertEqual(self.load("<URLBase> http://10.0.0.9:81/b/ </URLBase>").services[AVT].control_url, "http://10.0.0.9:81/b/ctl")
+        self.assertEqual(self.load("<URLBase/>").services[AVT].control_url, "http://10.0.0.9:80/up/ctl")
+
+    def test_a_description_without_a_device(self):
+        with mock.patch.object(device, "http_get", lambda *a, **k: b"<root/>"):
+            with self.assertRaisesRegex(UpnpError, "no device"):
+                device.load("http://10.0.0.9/desc.xml")
+
+    def test_only_http_is_fetched(self):
+        with mock.patch.object(device, "_open") as fetch:
+            with self.assertRaisesRegex(UpnpError, "unsupported URL"):
+                device.http_get("file:///etc/hosts")
+            with self.assertRaisesRegex(UpnpError, "unsupported control URL"):
+                device_with("file:///etc/hosts").call(AVT, "Stop")
+            with self.assertRaisesRegex(UpnpError, "Amp has no RenderingControl service"):
+                device_with().call(device.RC, "GetVolume")
+        fetch.assert_not_called()
+
+    def test_a_call_and_its_answer(self):
+        answer = b'<s><b><u:GetXResponse xmlns:u="urn:x"><A>1</A><B/></u:GetXResponse><Other><C>3</C></Other></b></s>'
+        with mock.patch.object(device, "_open", return_value=Answers(answer)) as fetch:
+            self.assertEqual(device_with().call(AVT, "GetX", Name="a<&", InstanceID=0), {"A": "1", "B": ""})
+        sent, wait = fetch.call_args.args
+        self.assertEqual((sent.full_url, sent.get_method(), wait), ("http://10.0.0.9/c", "POST", device.TIMEOUT))
+        self.assertIn(b"<Name>a&lt;&amp;</Name><InstanceID>0</InstanceID>", sent.data)
+        self.assertEqual(sent.get_header("Soapaction"), f'"{AVT}#GetX"')
+
+    def test_the_actions_a_service_names(self):
+        scpd = b"<scpd><actionList><action><name> Play </name></action><action><name/></action></actionList></scpd>"
+        dev = device_with(scpd="http://10.0.0.9/s.xml")
+        with mock.patch.object(device, "http_get", lambda *a, **k: scpd):
+            self.assertEqual(device.action_names(dev, AVT), {"Play"})
+            self.assertEqual(device.action_names(dev, device.RC), set(), "no such service")
+            self.assertEqual(device.action_names(device_with(), AVT), set(), "no description")
+        for error in (UpnpError("no"), TimeoutError()):
+            with self.subTest(type(error).__name__), mock.patch.object(device, "http_get", side_effect=error):
+                self.assertEqual(device.action_names(dev, AVT), set())
 
 
 if __name__ == "__main__":

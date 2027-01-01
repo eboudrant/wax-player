@@ -9,6 +9,7 @@ import re
 import secrets
 import socket
 import sqlite3
+import tempfile
 import threading
 import time
 import unittest
@@ -73,6 +74,178 @@ class TextTest(unittest.TestCase):
             ("x" * 99, "x" * 40),
         ):
             self.assertEqual(invitation.device_name(said), shown)
+
+
+class WhoIsWhoTest(unittest.TestCase):
+    """The same rules, on the file of devices alone: no port, no browser."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        invitation.forget()
+        self.addCleanup(invitation.forget)
+        self.now = time.time()
+        for obj, name, value in (
+            (config, "DATA_DIR", Path(tmp.name)),
+            (signin, "is_on", lambda d=None: True),
+            (signin, "still", lambda address, mark: {"profile": "p"}),
+            (signin, "is_on_list", lambda address, mark: True),
+            (profiles, "exists", lambda p: True),
+            (profiles, "public", lambda: [{"id": "p", "name": "Pat", "color": "#000"}]),
+            (database, "server_id", lambda: "server"),
+        ):
+            patch = mock.patch.object(obj, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def device(self, i="a", **more):
+        return {"id": i, "name": "Phone", "profile": "p", "made": 1, "used": self.now, "address": "kim@example.com", "mark": "m", **more}
+
+    def waiting(self, i="w", invitation_="f" * 64, **more):
+        return {"id": i, "name": "Player", "profile": "p", "made": 1, "ends": self.now + 100, "invitation": invitation_, "opened": " ", **more}
+
+    def why(self, what, *args):
+        with self.assertRaises(invitation.Refused) as e:
+            what(*args)
+        return e.exception.why
+
+    def test_the_text_says_home_only_with_both_halves(self):
+        for home, server in (("192.168.1.2:80", ""), ("", "abc")):
+            self.assertTrue(invitation.text("n", "s", home, server).endswith("/s/-/-"))
+
+    def test_one_device_anew_or_gone_leaves_the_others(self):
+        invitation._save({"a": self.device(), "b": self.device("b")}, signed={"a": self.device(), "b": self.device("b")})
+        invitation._note("a", self.device(name="New"))
+        self.assertEqual([d["name"] for d in invitation._devices().values()], ["New", "Phone"])
+        invitation._note("a", None)
+        self.assertEqual((list(invitation._devices()), list(invitation._signed())), (["b"], ["b"]))
+
+    def test_one_that_is_removed_or_over_leaves_room_to_wait(self):
+        waiting = {"a": self.waiting(), "b": self.waiting(ends=1)}
+        invitation._ended.add("a")
+        with mock.patch.object(invitation, "MOST_WAITING", 1), mock.patch.object(invitation, "_still_for", return_value=True):
+            self.assertFalse(invitation._many_wait(waiting))
+            invitation._ended.clear()
+            self.assertTrue(invitation._many_wait(waiting))
+
+    def test_why_there_can_be_no_invitation(self):
+        for locked, words in ((True, "Open to the outside"), (False, signin.PIN_FIRST)):
+            with mock.patch.object(signin, "is_on", return_value=False), mock.patch.object(admins, "locked", return_value=locked):
+                with self.assertRaisesRegex(signin.SetupError, re.escape(words)):
+                    invitation.invite("p", {})
+
+    def test_what_became_of_an_old_invitation_is_told_by_its_own_hash(self):
+        invitation._over.extend([("one", "used"), ("two", "old")])
+        self.assertEqual([invitation._find(h, {})[0] for h in ("one", "two", "three")], ["used", "old", "unknown"])
+
+    def test_an_invitation_taken_at_home_says_why_before_who_asks(self):
+        a, b = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        w = self.waiting(invitation_=signin._hash(a), ends=1)
+        invitation._save(waiting={signin._hash(b): w})
+        self.assertEqual(self.why(invitation.redeem, a, secrets.token_urlsafe(32), "x"), "old")
+
+    def test_a_key_that_is_in_is_answered_again_only_for_an_invitation_that_is_spent(self):
+        secret, key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        k = signin._hash(key)
+        invitation._save({k: self.device()})
+        with mock.patch.object(invitation, "_find", return_value=("", {}, "")):
+            self.assertEqual(self.why(invitation.redeem, secret, key, "x"), "unclear", "one that is still good wants a new key")
+        invitation._over.append((signin._hash(secret), "used"))
+        self.assertEqual(invitation.redeem(secret, key, "x")["device"], "a", "the same again")
+        invitation._save({k: self.device(used=1)})
+        self.assertEqual(self.why(invitation.redeem, secret, key, "x"), "used", "too long not used")
+        invitation._save({k: self.device()})
+        invitation._ended.add(k)
+        self.assertEqual(self.why(invitation.redeem, secret, key, "x"), "used", "removed")
+
+    def test_a_person_lets_in_only_a_key_that_is_nowhere(self):
+        for where in ("devices", "waiting", "ended"):
+            invitation.forget()
+            key = secrets.token_urlsafe(32)
+            k = signin._hash(key)
+            invitation._save({}, {}, {})
+            if where == "ended":
+                invitation._ended.add(k)
+            else:
+                invitation._save(**{where: {k: self.device() if where == "devices" else self.waiting()}})
+            self.assertEqual(self.why(invitation.let_in, "kim@example.com", "m", "Phone", key, "c"), "unclear", where)
+
+    def test_only_this_persons_live_devices_count_against_how_many(self):
+        signed = {
+            "a": self.device(),
+            "other": self.device(address="lee@example.com"),
+            "before": self.device(mark="old"),
+            "out": self.device(),
+            "idle": self.device(used=1),
+        }
+        invitation._save(signed=signed)
+        invitation._ended.add("out")
+        for most, many in ((1, True), (2, False)):
+            with mock.patch.object(invitation, "MOST_SIGNED", most):
+                self.assertEqual(invitation.has_many("kim@example.com", "m"), many, most)
+
+    def test_a_key_that_is_here_takes_no_invitation_at_home(self):
+        given, k = "a" * 64, "b" * 64
+        with mock.patch.object(invitation, "_find", return_value=("", {}, "")), mock.patch.object(invitation, "_take") as take:
+            for where in ("devices", "waiting", "signed", "ended"):
+                invitation.forget()
+                invitation._save({}, {}, {})
+                if where == "ended":
+                    invitation._ended.add(k)
+                else:
+                    invitation._save(**{where: {k: self.waiting() if where == "waiting" else self.device()}})
+                self.assertEqual(self.why(invitation.reserve, given, k, "x"), "unclear", where)
+        take.assert_not_called()
+
+    def test_the_same_code_again_is_answered_only_for_the_same_hashes_and_in_time(self):
+        given, k = "a" * 64, "b" * 64
+        with mock.patch.object(invitation, "_still_for", return_value=True):
+            for w, ended in (
+                (self.waiting(invitation_="c" * 64), False),
+                (self.waiting(invitation_=given), True),
+                (self.waiting(invitation_=given, ends=1), False),
+            ):
+                invitation.forget()
+                invitation._save(waiting={k: w})
+                if ended:
+                    invitation._ended.add(k)
+                self.assertEqual(self.why(invitation.take_typed, "0" * invitation.DIGITS, given, k, "x"), "unclear", (w, ended))
+
+    def test_signing_out_writes_when_any_list_had_the_key(self):
+        for where in ("devices", "waiting", "signed"):
+            invitation.forget()
+            invitation._save({}, {}, {})
+            invitation._save(**{where: {"k": self.waiting() if where == "waiting" else self.device()}})
+            invitation.leave("k")
+            self.assertNotIn('"k"', (config.DATA_DIR / invitation.FILE).read_text(), where)
+        with mock.patch.object(signin, "_save") as save:
+            invitation.leave("nobody")
+        save.assert_not_called()
+
+    def test_a_person_who_is_taken_off_the_list_takes_only_their_own(self):
+        invitation._save(signed={"a": self.device(), "b": self.device("b", address="lee@example.com")})
+        invitation.leave_person("nobody@example.com")
+        self.assertEqual(list(invitation._signed()), ["a", "b"])
+        invitation.leave_person(" KIM@example.com ")
+        self.assertEqual(list(invitation._signed()), ["b"])
+
+    def test_the_mark_of_new_goes_only_when_seen_and_a_persons_profile_only_with_them(self):
+        invitation._save({"a": self.device("a", new=True)}, signed={"s": self.device("s", new=True)})
+        invitation.change("a", name="Desk")
+        self.assertTrue(invitation._devices()["a"]["new"])
+        invitation.change("a", profile="p")
+        invitation.change("s", name="Car")
+        self.assertEqual(invitation._signed()["s"]["name"], "Car")
+        with self.assertRaisesRegex(signin.SetupError, "person"):
+            invitation.change("s", profile="p")
+        invitation.change("a", seen=True)
+        self.assertNotIn("new", invitation._devices()["a"])
+        self.assertTrue(invitation._signed()["s"]["new"])
+
+    def test_a_removed_device_of_a_person_is_not_shown(self):
+        invitation._save(signed={"a": self.device(), "b": self.device("b")})
+        invitation._ended.add("a")
+        self.assertEqual([d["id"] for d in invitation.public()["devices"]], ["b"])
 
 
 class DeviceTest(test_outside.OutsideTest):
@@ -508,6 +681,208 @@ class DeviceTest(test_outside.OutsideTest):
             self.ask(self.home, "POST", "/api/outside/invite", json.dumps({"profile": self.sam}), Content_Type="application/json")[1].get_all("Cache-Control"),
         )
 
+    def why(self, what, *args) -> str:
+        with self.assertRaises(invitation.Refused) as e:
+            what(*args)
+        return e.exception.why
+
+    def in_with_a_person(self, key=None, code="c") -> str:
+        """A device that Kim let in, as server/letin.py does it: its key's hash."""
+        invitation.let_in(test_outside.KIM, "m", "Phone", key or self.key, code)
+        return signin._hash(key or self.key)
+
+    def test_a_key_that_is_here_comes_in_no_second_time(self):
+        k = self.in_with_a_person()
+        self.assertEqual(self.why(invitation.let_in, test_outside.KIM, "m", "Phone", self.key, "c"), "unclear")
+        self.assertEqual(self.join(self.invite())[1]["why"], "unclear", "nor by an invitation")
+        self.assertEqual(list(invitation._signed()), [k])
+        self.assertEqual(invitation._devices(), {})
+        other = secrets.token_urlsafe(32)
+        self.assertEqual(self.why(invitation.let_in, test_outside.KIM, "another mark", "Phone", other, "c"), "unknown")
+        with mock.patch.object(invitation, "MOST_SIGNED", 1):
+            self.assertEqual(self.why(invitation.let_in, test_outside.KIM, "m", "Phone", other, "c"), "full")
+        self.assertEqual(len(invitation._signed()), 1)
+
+    def test_the_same_again_is_answered_only_to_who_came_with_that_code(self):
+        k = self.in_with_a_person()
+        self.assertEqual(invitation.came_with("c", k)["device"], invitation._signed()[k]["id"])
+        self.assertIsNone(invitation.came_with("another", k))
+        self.assertIsNone(invitation.came_with("c", "0" * 64))
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400):
+            self.assertIsNone(invitation.came_with("c", k))
+        with mock.patch.object(signin, "still", return_value=None):
+            self.assertIsNone(invitation.came_with("c", k))
+        with mock.patch.object(invitation, "_signed", side_effect=OSError):
+            self.assertEqual(self.why(invitation.came_with, "c", k), "trouble")
+        invitation._ended.add(k)
+        self.assertIsNone(invitation.came_with("c", k))
+
+    def test_nothing_is_redeemed_while_the_port_is_not_on(self):
+        secret = self.invite()
+        with mock.patch.object(signin, "is_on", return_value=False):
+            self.assertEqual(self.why(invitation.redeem, secret, self.key, "A"), "trouble")
+        self.assertEqual(invitation._devices(), {})
+        self.assertEqual(self.join(secret)[0], 200)
+
+    def test_an_old_answer_is_not_given_again_to_a_key_that_ran_out(self):
+        secret = self.invite()
+        self.join(secret)
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 91 * 86400):
+            self.assertEqual(self.why(invitation.redeem, secret, self.key, "A"), "used")
+
+    def test_only_whole_entries_of_the_file_count(self):
+        good = {"id": "a", "name": "A", "profile": self.sam, "used": 1}
+        bad = {"x": "no object", "y": {**good, "used": "1"}, "z": {**good, "name": None}}
+        signin._save(invitation.FILE, {"devices": {"k": good, **bad}})
+        self.assertEqual(invitation._devices(), {"k": good})
+        signin._save(invitation.FILE, {"devices": []})
+        with self.assertRaises(signin.Unreadable):
+            invitation._devices()
+
+    def test_a_key_that_is_removed_while_it_is_late_is_signed_out(self):
+        k = signin._hash(self.key)
+        now = time.time()
+        old = {"id": "a", "name": "A", "profile": self.sam, "used": now - 100 * 86400}
+        self.assertTrue(invitation._late(k, old), "not in the file any more")
+        invitation._save({k: old})
+        with mock.patch.object(invitation, "_note", side_effect=OSError):
+            self.assertFalse(invitation._late(k, old), "not sure: it keeps its key")
+        self.assertFalse(invitation._late(k, old))
+        late = invitation._devices()[k]["late"]
+        self.assertAlmostEqual(late, now, delta=5)
+        self.assertFalse(invitation._late(k, {**old, "late": late}), "not for a week")
+        self.assertFalse(invitation._late(k, {**old, "late": late + 10 * 86400}), "a clock that was ahead: the week begins anew")
+        self.assertIn(k, invitation._devices())
+        self.assertFalse(invitation._late(k, {**old, "used": now + 100 * 86400}), "used in the future: the clock is behind")
+        self.assertTrue(invitation._late(k, {**old, "late": late - invitation.LATE - 1}))
+        self.assertEqual(invitation._devices(), {})
+
+    def test_the_last_use_is_written_now_and_then(self):
+        self.join(self.invite())
+        k = signin._hash(self.key)
+        invitation._noted.clear()
+        later = time.time() + signin.USED_EVERY + 60
+        with mock.patch.object(invitation.time, "time", return_value=later):
+            with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+                invitation.used(k)  # no error for who asked
+            with mock.patch.object(invitation, "_note", side_effect=AssertionError("again at once")):
+                invitation.used(k)
+            invitation._noted.clear()
+            invitation.used(k)
+            self.assertEqual(invitation._devices()[k]["used"], int(later))
+        with mock.patch.object(invitation, "_note", side_effect=AssertionError("written")):
+            invitation.used("0" * 64)
+            invitation._noted.clear()
+            with mock.patch.object(invitation.time, "time", return_value=later + 1):
+                invitation.used(k)
+            invitation._ended.add(k)
+            with mock.patch.object(invitation.time, "time", return_value=later + 2 * signin.USED_EVERY):
+                invitation.used(k)
+
+    def test_a_sign_out_that_cannot_be_written_down_is_said(self):
+        self.join(self.invite())
+        with mock.patch.object(signin, "_save", side_effect=OSError("full")):
+            status = self.dev_get("/auth/out", method="POST", body="{}", Content_Type="application/json")[0]
+        self.assertEqual(status, 500)
+        self.assertEqual(self.dev_get("/api/albums")[0], 401, "out all the same")
+
+    def test_a_device_that_signs_out_while_nothing_can_be_told_hears_so(self):
+        with mock.patch.object(invitation, "give_up", side_effect=invitation.Refused("trouble")):
+            status, headers, said = self.dev_get("/auth/out", method="POST", body="{}", Content_Type="application/json")
+        self.assertEqual((status, headers["X-Wax-Why"]), (503, "trouble"))
+        with mock.patch.object(invitation, "give_up", side_effect=OSError("full")):
+            status = self.dev_get("/auth/out", method="POST", body="{}", Content_Type="application/json")[0]
+        self.assertEqual(status, 500)
+
+    def test_an_error_of_ours_tells_a_device_trouble_and_leads_it_nowhere(self):
+        self.join(self.invite())
+        with mock.patch.object(invitation, "name_of", side_effect=RuntimeError):
+            status, headers, _ = self.dev_get("/auth/me")
+        self.assertEqual((status, headers["X-Wax-Why"]), (503, "trouble"))
+
+    def test_a_device_that_is_removed_meanwhile_is_not_written_back(self):
+        self.join(self.invite())
+        k = signin._hash(self.key)
+        there = invitation._devices()
+        later = time.time() + signin.USED_EVERY + 60
+        invitation._noted.clear()
+        with mock.patch.object(invitation.time, "time", return_value=later), mock.patch.object(invitation, "_devices", side_effect=[there, {}]):
+            with mock.patch.object(invitation, "_note", side_effect=AssertionError("written back")):
+                invitation.used(k)
+
+    def test_a_removed_key_cannot_be_let_in_again(self):
+        invitation._ended.add(signin._hash(self.key))
+        self.assertEqual(self.why(invitation.let_in, test_outside.KIM, "m", "Phone", self.key, "c"), "unclear")
+        self.assertEqual(invitation._signed(), {})
+
+    def test_a_name_that_cannot_be_read_is_none(self):
+        self.join(self.invite())
+        k = signin._hash(self.key)
+        self.assertEqual(invitation.name_of({"session": k}), "Kitchen tablet")
+        self.assertEqual(invitation.name_of({"session": "0" * 64}), "")
+        with mock.patch.object(invitation, "_devices", side_effect=OSError):
+            self.assertEqual(invitation.name_of({"session": k}), "")
+
+    def test_only_a_key_that_took_something_can_give_it_up(self):
+        self.join(self.invite())
+        with mock.patch.object(invitation, "leave", side_effect=AssertionError("left")):
+            for key in ("short", None, secrets.token_urlsafe(32), self.key):
+                self.assertFalse(invitation.give_up(key), key)
+            with mock.patch.object(invitation, "_waiting", side_effect=OSError):
+                self.assertEqual(self.why(invitation.give_up, secrets.token_urlsafe(32)), "trouble")
+
+    def test_removing_what_is_not_there_writes_nothing(self):
+        self.join(self.invite())
+        with mock.patch.object(invitation, "_save", side_effect=AssertionError("written")):
+            invitation.remove("no such id")
+            invitation.leave_person(None)
+            invitation.leave_person("nobody@example.com")
+        self.assertEqual(len(invitation._devices()), 1)
+
+    def test_a_change_must_name_a_profile_and_a_device_there_are(self):
+        one = self.join(self.invite())[1]["device"]
+        for which, profile, said in ((one, "nobody", "choose a profile"), (one, 5, "choose a profile"), ("no such id", self.sam, "not in the list")):
+            with self.assertRaisesRegex(signin.SetupError, said):
+                invitation.change(which, profile=profile)
+        invitation.change(one, profile="main")
+        self.assertEqual([d["profile"] for d in invitation.public()["devices"]], ["main"])
+        with self.assertRaisesRegex(signin.SetupError, "choose a profile"):
+            invitation.invite(5, {})
+
+    def test_the_list_hides_what_a_person_who_left_let_in_and_all_it_cannot_read(self):
+        self.in_with_a_person()
+        self.assertEqual([d.get("person") for d in invitation.public()["devices"]], [test_outside.KIM])
+        with mock.patch.object(signin, "still", return_value=None):
+            self.assertEqual(invitation.public()["devices"], [])
+        with mock.patch.object(invitation, "_devices", side_effect=OSError):
+            self.assertEqual(invitation.public()["devices"], [])
+
+    def test_nothing_is_idle_while_the_clock_is_behind(self):
+        old, new = {"used": time.time() - invitation.IDLE - 60}, {"used": time.time() + 3600}
+        lines = [dict(old)]
+        invitation.mark_idle(lines)
+        self.assertTrue(lines[0]["idle"])
+        lines = [dict(old), new]
+        invitation.mark_idle(lines)
+        self.assertEqual([x["idle"] for x in lines], [False, False])
+        for which in (None, "a", [1]):
+            with self.assertRaises(signin.SetupError):
+                invitation.remove_idle(which)
+
+    def test_only_what_was_ticked_goes_and_what_cannot_be_written_is_said(self):
+        self.join(self.invite())
+        one = invitation.public()["devices"][0]["id"]
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + invitation.IDLE + 60):
+            with mock.patch.object(signin, "remove_browser") as out:
+                invitation.remove_idle([])
+            out.assert_not_called()
+            self.assertEqual(len(invitation._devices()), 1)
+            ticked = [one, signin.public()["browsers"][0]["id"]]
+            with mock.patch.object(signin, "remove_browser") as out, mock.patch.object(invitation, "leave", side_effect=OSError("full")):
+                with self.assertRaises(OSError):
+                    invitation.remove_idle(ticked)
+            out.assert_called_once_with(ticked[1])
+
 
 class AtHomeTest(DeviceTest):
     """A device takes its invitation at home, and comes in with it outside, later."""
@@ -860,6 +1235,47 @@ class AtHomeTest(DeviceTest):
         secret = self.invite()
         with mock.patch.object(invitation, "MOST_DEVICES", 0):
             self.assertEqual(self.reserve(secret, secrets.token_urlsafe(32))[1]["why"], "later")
+
+    def test_only_two_hashes_that_differ_are_taken(self):
+        self.invite()
+        a, b = "a" * 64, "b" * 64
+        for given, k in ((a, a), (a, "b" * 63), ("A" * 64, b), (None, b), (a, 5)):
+            with self.assertRaises(invitation.Refused) as e:
+                invitation.reserve(given, k, "Hall")
+            self.assertEqual(e.exception.why, "unclear")
+        self.assertEqual(invitation._waiting(), {})
+
+    def test_a_key_that_is_here_takes_no_other_invitation(self):
+        self.join(self.invite())
+        self.assertEqual(self.reserve(self.invite())[1]["why"], "unclear")
+        self.assertEqual(invitation._waiting(), {})
+
+    def test_a_removed_key_takes_no_invitation_and_a_late_one_is_not_answered_again(self):
+        gone = secrets.token_urlsafe(32)
+        invitation._ended.add(signin._hash(gone))
+        self.assertEqual(self.reserve(self.invite(), gone)[1]["why"], "unclear")
+        secret = self.invite()
+        self.assertEqual(self.reserve(secret)[0], 200)
+        with mock.patch.object(invitation.time, "time", return_value=time.time() + 31 * 86400):
+            self.assertEqual(self.reserve(secret)[1]["why"], "old")
+
+    def test_what_took_it_at_home_goes_from_the_file_when_it_can_never_come_in(self):
+        changes = (
+            mock.patch.object(signin, "is_on", return_value=False),
+            mock.patch.object(signin, "opened", return_value="another"),
+            mock.patch.object(profiles, "exists", return_value=False),
+        )
+        for change in changes:
+            self.assertEqual(self.reserve(self.invite(), secrets.token_urlsafe(32))[0], 200)
+            invitation.tidy()
+            self.assertEqual(len(invitation._waiting()), 1, "it can still come")
+            with change:
+                invitation.tidy()
+            self.assertEqual(invitation._waiting(), {})
+        f = config.DATA_DIR / "google-signin.json"
+        f.unlink()
+        with mock.patch.object(invitation, "_waiting", side_effect=AssertionError("looked")):
+            invitation.tidy()
 
 
 def proof(key, random, at, server) -> str:

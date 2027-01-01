@@ -2,6 +2,7 @@
 
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -30,6 +31,46 @@ Words.
 ### Getting ready
 More.
 """
+
+
+class DecisionsTest(unittest.TestCase):
+    def test_a_browser_is_no_device_of_the_house(self):
+        def devices(*udns):
+            found = [mock.Mock(udn=u) for u in udns]
+            with mock.patch.object(releasenotes.renderers, "all_devices", return_value=found):
+                return releasenotes.USED["devices"](), releasenotes.USED["streamer"]()
+
+        self.assertEqual(devices("browser:1"), (False, False))
+        self.assertEqual(devices("browser:1", "uuid:a"), (False, True))
+        self.assertEqual(devices("uuid:a", "uuid:b"), (True, True))
+
+    def test_a_version_from_a_checkout_is_told_everything_newer_than_its_notes(self):
+        ours = releasenotes.parse("<!-- wax-player 2.0.0 2026-01-01 -->\n### Ours\n")
+        text = "".join(f"<!-- wax-player {v} 2026-01-01 -->\n### A\n" for v in ("2.0.0", "1.0.0"))
+        for version, told in (("dev", ["1.0.0"]), ("0.5.0", ["1.0.0"]), ("1.0.0", [])):
+            with mock.patch.object(config, "VERSION", version), mock.patch.object(releasenotes, "with_the_code", return_value=ours):
+                self.assertEqual([r["version"] for r in releasenotes.public(text)["releases"] if not r["installed"]], told, version)
+
+    def test_what_keeps_notes_from_going_out(self):
+        def problems(body, version="1.0.0"):
+            return releasenotes.problems(version, f"<!-- wax-player 1.0.0 2026-01-01 -->\n{body}")
+
+        self.assertEqual(problems("### A title\nWords."), [])
+        self.assertIn("the first line", problems("### A\nb", "1.0.1")[0])
+        self.assertIn("the first line", problems("no entry")[0])
+        self.assertIn("too long", " ".join(problems("### " + "t" * releasenotes.MAX_TITLE + "\nWords.")))
+        self.assertIn("too long", " ".join(problems("### T\n" + "x" * releasenotes.MAX_TEXT)))
+
+    def test_the_page_on_github_needs_the_notes_of_that_version(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(releasenotes, "FOLDER", Path(d)):
+            with self.assertRaises(FileNotFoundError):
+                releasenotes.for_github("1.0.0")
+            (Path(d) / "1.0.0.md").write_text("<!-- wax-player 1.0.0 2026-01-01 -->\n### A\n")
+            with self.assertRaises(FileNotFoundError):
+                releasenotes.for_github("1.1.0")
+            self.assertNotIn("<details>", releasenotes.for_github("1.0.0"), "nothing before it")
+            (Path(d) / "2.0.0.md").write_text("<!-- wax-player 2.0.0 2026-01-02 -->\n### Later\n")
+            self.assertNotIn("Later", releasenotes.for_github("1.0.0"), "nor what came after")
 
 
 class NotesTest(unittest.TestCase):

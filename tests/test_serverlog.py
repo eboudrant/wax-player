@@ -221,5 +221,31 @@ class AnswerTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/log/other")[0], 404)
 
 
+class EdgesTest(unittest.TestCase):
+    def test_an_error_says_what_it_came_from_unless_that_was_put_aside(self):
+        def failing(aside):
+            try:
+                try:
+                    raise KeyError("inner")
+                except KeyError:
+                    if aside:
+                        raise ValueError("outer") from None
+                    raise ValueError("outer")  # noqa: B904
+            except ValueError as e:
+                return serverlog.what(e)
+
+        self.assertRegex(failing(False), r"^ValueError at test_serverlog.py:\d+ failing, after KeyError at test_serverlog.py:\d+$")
+        self.assertNotIn("KeyError", failing(True))
+
+    def test_nothing_is_written_once_it_has_stopped_and_a_folder_that_is_gone_says_nothing(self):
+        self.addCleanup(serverlog.stop)
+        serverlog.stop()
+        with serverlog._lock:
+            serverlog._write("too late")
+        self.assertEqual(serverlog.everything(), b"")
+        with mock.patch.object(serverlog, "_folder", Path("/nonexistent/log")):
+            self.assertEqual((serverlog._days(), serverlog.last()["lines"]), ([], []))
+
+
 if __name__ == "__main__":
     unittest.main()

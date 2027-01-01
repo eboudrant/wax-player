@@ -13,7 +13,8 @@ from unittest import mock
 
 from test_player_logic import ScriptedRenderer
 
-from server import config, database, levelling, loudness, media, player, renderers, scanner, streammagic
+from server import capabilities, config, database, levelling, loudness, media, player, renderers, scanner, streammagic
+from server.upnp.device import UpnpError
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -331,6 +332,163 @@ class LevellerTest(unittest.TestCase):
         c.commit()
         self.assertIsNone(loudness.measure_album("A3\x1fa"), "the file is not there")
         self.assertIsNone(loudness.stored("A3\x1fa"), "measured when the folder is back")
+
+    # ── what is left alone ──
+
+    def test_only_a_volume_and_a_gain_that_can_be(self):
+        self.assertFalse(levelling._plausible_db(None))
+        self.assertFalse(levelling._plausible_db(-121))
+        self.assertFalse(levelling._plausible_db(31))
+        self.assertFalse(levelling._plausible_gain(levelling.MIN_GAIN - 2))
+        self.assertFalse(levelling._plausible_gain(loudness.MAX_BOOST + 2))
+
+    def test_on_for_any_device(self):
+        self.assertTrue(levelling.any_enabled())
+        levelling.set_enabled(self.dev.udn, False)
+        self.assertFalse(levelling.any_enabled())
+
+    def test_without_a_device_there_is_nothing_to_level(self):
+        pl = mock.Mock(device=None)
+        lev = levelling.Leveller(pl)
+        self.assertFalse(lev.on())
+        lev.base, lev.gain = -40.0, -4.0
+        with mock.patch.object(lev, "_apply") as apply:
+            lev.turned_off()
+        apply.assert_not_called()
+        self.assertEqual(lev.gain, 0.0)
+
+    def test_a_listener_volume_that_cannot_be_is_read_anew(self):
+        self.lev.base = 900.0
+        self.lev.observe(30, -40.0, None, 0)
+        self.assertEqual((self.lev.base, self.lev.gain), (-40.0, 0.0))
+
+    def test_a_saved_gain_that_is_no_number_is_ignored(self):
+        renderers.save_settings(levelling_applied={self.dev.udn: {"album_key": A1, "gain": "loud"}})
+        again = levelling.Leveller(self.pl)
+        again.observe(30, -40.0, None, 0)
+        self.assertEqual((again.base, again.gain, again.album_key), (-40.0, 0.0, None))
+
+    def test_a_reading_before_the_album_begins_levels_nothing(self):
+        self.lev.observe(30, -40.0, A1, -1.0)
+        self.assertEqual((self.dev.step, self.lev.album_key), (30, None))
+
+    def test_only_the_same_entry_in_another_album_keeps_its_level(self):
+        for before, entry, album in (((5, A1), None, "set"), ((5, A1), 5, None), ((5, None), 5, "set"), ((5, "other"), 5, "set")):
+            with self.subTest(before=before, entry=entry, album=album):
+                self.lev.seen, self.lev.album_key, self.lev.carried = before, A1, False
+                self.lev._regrouped(entry, album)
+                self.assertEqual((self.lev.album_key, self.lev.carried), (A1, False))
+
+    def test_regrouped_while_levelling_is_off_nothing_is_kept(self):
+        levelling.set_enabled(self.dev.udn, False)
+        self.lev.seen, self.lev.album_key = (5, A1), A1
+        self.lev._regrouped(5, "set")
+        self.assertEqual(self.lev.album_key, "set")
+        self.assertEqual(levelling._saved(self.dev.udn), {})
+
+    def test_the_volume_is_not_known_yet(self):
+        self.lev.base = None
+        self.lev.album_starts(A1)
+        self.assertEqual((self.lev.status, self.dev.step), ("no_volume", 30))
+
+    def test_an_album_not_measured_yet_gets_the_listeners_volume(self):
+        self.pl.play_tracks([1], 0)
+        with mock.patch.object(loudness, "album_gain", return_value=(None, "measuring")):
+            self.lev.album_starts(A2)
+        self.assertEqual((self.dev.step, self.lev.gain, self.lev.status), (30, 0.0, "measuring"))
+
+    def test_an_episode_gets_the_listeners_volume_back(self):
+        self.pl.play_tracks([1], 0)
+        self.lev.nothing_to_level()
+        self.assertEqual((self.dev.step, self.lev.gain, self.lev.album_key), (30, 0.0, None))
+        self.dev.calls.clear()
+        self.lev.nothing_to_level()
+        self.assertEqual(self.dev.calls, [], "no gain on it: nothing is sent")
+        self.lev.gain = -4.0
+        levelling.set_enabled(self.dev.udn, False)
+        self.lev.nothing_to_level()
+        self.assertEqual(self.dev.calls, [], "off: the volume is not ours")
+
+    def test_nothing_is_sent_when_the_volume_to_set_is_not_known(self):
+        for why, patches in (
+            ("a volume that cannot be", []),
+            ("no step seen", [mock.patch.object(renderers, "step_for_db", return_value=None)]),
+            ("no volume control", [mock.patch.object(self.dev, "has", return_value=False)]),
+        ):
+            with self.subTest(why):
+                self.lev.base, self.lev.status = (900.0 if not patches else -40.0), "ready"
+                self.dev.calls.clear()
+                for p in patches:
+                    p.start()
+                try:
+                    with mock.patch.object(capabilities, "levelling_off", return_value=""):
+                        self.lev._apply(-4.0, A1)
+                finally:
+                    for p in patches:
+                        p.stop()
+                self.assertEqual((self.lev.status, self.dev.calls, self.lev.gain), ("no_volume", [], 0.0))
+
+    def test_a_streammagic_device_is_set_its_own_way(self):
+        with mock.patch.object(streammagic, "supported", return_value=True), mock.patch.object(streammagic, "set_volume") as sent:
+            self.lev._apply(-4.0, A1)
+        sent.assert_called_once_with(self.dev, 26)
+        self.assertNotIn("SetVolume", self.dev.calls)
+
+    def test_a_device_that_refuses_keeps_the_gain_it_had(self):
+        with mock.patch.object(self.dev, "call", side_effect=UpnpError("refused")):
+            self.lev._apply(-4.0, A1)
+        self.assertEqual((self.pl.error, self.lev.gain, levelling._saved(self.dev.udn)), ("refused", 0.0, {}))
+
+    def test_without_the_dB_of_the_step_the_gain_wanted_is_kept(self):
+        with mock.patch.object(renderers, "step_for_db", return_value=26), mock.patch.object(renderers, "db_at_step", return_value=None):
+            self.lev._apply(-4.5, A1)
+        self.assertEqual((self.dev.step, self.lev.gain), (26, -4.5))
+        self.assertEqual(levelling._saved(self.dev.udn), {"album_key": A1, "gain": -4.5})
+
+    def test_nothing_is_timed_while_levelling_is_off(self):
+        levelling.set_enabled(self.dev.udn, False)
+        self.lev.schedule(7, A2, time.time() + 20)
+        self.assertEqual((self.lev._timer, self.lev.timer_for), (None, None))
+
+    def test_a_timer_for_another_entry_does_nothing(self):
+        entry = self.playing_before_album_2()
+        self.held(entry, time.time() + 20)
+        self.lev._at_boundary(entry + 5, A2)
+        self.assertEqual((self.dev.step, self.lev.timer_for), (26, entry))
+
+    def test_turned_off_without_a_gain_sends_nothing(self):
+        self.dev.calls.clear()
+        self.lev.turned_off()
+        self.assertEqual((self.dev.calls, self.lev.status), ([], "off"))
+
+    def test_a_gain_saved_before_levelling_was_turned_off_is_not_taken_for_one(self):
+        renderers.save_settings(levelling_applied={self.dev.udn: {"album_key": A1, "gain": -4.0}})
+        levelling.set_enabled(self.dev.udn, False)
+        again = levelling.Leveller(self.pl)
+        again.observe(30, -40.0, A1, 60.0)
+        self.assertEqual((again.base, again.gain, again.album_key, self.dev.step), (-40.0, 0.0, None, 30))
+
+    def test_a_restart_before_the_album_is_known_keeps_the_gain(self):
+        renderers.save_settings(levelling_applied={self.dev.udn: {"album_key": A1, "gain": -4.0}})
+        again = levelling.Leveller(self.pl)
+        again.observe(26, -44.0, None, 0)
+        self.assertEqual((again.base, again.gain, again.album_key), (-40.0, -4.0, None))
+
+    def test_right_after_a_change_a_jump_too_large_to_be_a_gain_is_not_taken(self):
+        self.pl.play_tracks([1], 0)
+        self.lev.observe(26, 0.0, A1, 1.0)  # 40 dB above the listener's volume
+        self.assertEqual((self.lev.base, self.lev.gain), (-40.0, -4.0))
+
+    def test_a_reading_whose_difference_cannot_be_a_gain_keeps_the_gain_wanted(self):
+        with mock.patch.object(renderers, "step_for_db", return_value=26), mock.patch.object(renderers, "db_at_step", return_value=10.0):
+            self.lev._apply(-4.0, A1)
+        self.assertEqual(self.lev.gain, -4.0)
+
+    def test_turned_off_before_the_volume_is_known_sends_nothing(self):
+        self.lev.base, self.lev.gain = None, -4.0
+        self.dev.calls.clear()
+        self.lev.turned_off()
+        self.assertEqual((self.dev.calls, self.lev.gain), ([], 0.0))
 
 
 if __name__ == "__main__":

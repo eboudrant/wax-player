@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from email.errors import MissingHeaderBodySeparatorDefect
 from email.message import Message
 from pathlib import Path
 from unittest import mock
@@ -83,6 +84,64 @@ class NamesTest(unittest.TestCase):
         for h in (headers(), headers(Forwarded="for=10.0.0.1;proto=https"), *(headers(X_Forwarded_For=a) for a in at_home)):
             with self.subTest(h=h.items()):
                 self.assertFalse(access.from_outside(h))
+
+
+class OwnPortTest(unittest.TestCase):
+    """Home's port once the port for outside has a name of its own."""
+
+    def setUp(self):
+        for p in (
+            mock.patch.object(access, "own_door", True),
+            mock.patch.object(access, "own_name", "wax.example.com"),
+            mock.patch.object(config, "ALLOWED_HOSTS", "nas.example.net"),
+            mock.patch.object(config, "PUBLIC_HOST", ""),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_only_names_of_home_are_known_however_the_page_came(self):
+        for host in ("nas", "nas.local:8780", "192.168.1.5:8780", "[::1]:8780", "fd00::5", "nas.example.net"):
+            with self.subTest(host=host):
+                self.assertTrue(access.known_host(headers(Host=host, Sec_Fetch_Site="same-origin")))
+        for h in (
+            headers(Host="wax.example.com", Sec_Fetch_Site="same-origin"),
+            headers(Host="8.8.8.8:8780"),
+            headers(Host="192.168.1.5", X_Forwarded_Host="evil.example"),
+            headers(Host="192.168.1.5", Forwarded="for=10.0.0.1;host=evil.example"),
+        ):
+            with self.subTest(h=h.items()):
+                self.assertFalse(access.known_host(h))
+        with mock.patch.object(config, "ALLOWED_HOSTS", "8.8.8.8"):
+            self.assertTrue(access.known_host(headers(Host="8.8.8.8:8780")), "a port that was opened once, named by the owner")
+
+    def test_whom_the_port_for_outside_is_for(self):
+        for h, want in (
+            (headers(Host="192.168.1.5"), False),
+            (headers(Host="192.168.1.5", X_Forwarded_For="8.8.8.8"), True),
+            (headers(Host="wax.example.com"), True),
+            (headers(Host="192.168.1.5", Origin="https://wax.example.com"), True),
+            (headers(Host="192.168.1.5", Referer="https://WAX.example.com/x"), True),
+            (headers(Host="192.168.1.5", Referer="http://[half"), False),
+            (headers(Host="192.168.1.5", X_Forwarded_Host=" , "), False),
+        ):
+            with self.subTest(h=h.items()):
+                self.assertEqual(access.elsewhere(h), want)
+        with mock.patch.object(access, "own_door", False):
+            self.assertFalse(access.elsewhere(headers(Host="wax.example.com")))
+
+    def test_headers_that_ended_early_count_as_outside(self):
+        cut = headers(Host="192.168.1.5")
+        cut.set_payload("X-Forwarded-For: 8.8.8.8\r\n")
+        self.assertTrue(access.elsewhere(cut))
+        broken = headers(Host="192.168.1.5")
+        broken.defects.append(MissingHeaderBodySeparatorDefect())
+        self.assertTrue(access.elsewhere(broken))
+
+    def test_the_name_that_this_page_would_lose(self):
+        self.assertEqual(access.left_out(headers(Host="192.168.1.5"), "wax.example.com"), "")
+        self.assertEqual(access.left_out(headers(Host="192.168.1.5", Origin="https://wax.example.com"), "wax.example.com"), "wax.example.com")
+        self.assertEqual(access.left_out(headers(Host="other.example.org"), "wax.example.com"), "other.example.org")
+        self.assertFalse(access.opened_by(headers(), ""), "no name set: nobody came by it")
 
 
 class HandlerTest(unittest.TestCase):

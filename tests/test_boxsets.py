@@ -1,5 +1,7 @@
 """Box sets: folders of albums recognised as one release (MusicBrainz is replaced by fake releases)."""
 
+import contextlib
+import io
 import json
 import shutil
 import subprocess
@@ -212,6 +214,148 @@ class CompilationTest(unittest.TestCase):
         self.assertEqual(boxsets._unit_artist(self._unit({"A": 2, "B": 1, "C": 1, "D": 1}, 0)), "")  # no tag, many artists
         self.assertEqual(boxsets._unit_artist(self._unit({"Massive Attack": 3, "Tricky": 1}, 0)), "Massive Attack")
         self.assertEqual(boxsets._unit_artist(self._unit({"A": 2, "B": 1, "C": 1}, 4)), "A")  # tagged: trust the tag
+
+
+class LookUpTest(unittest.TestCase):
+    """The folders that may be a box, and what MusicBrainz is asked about one (its answers are made up)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        database.connect(Path(tmp.name) / "library.db", Path(tmp.name) / "user.db")
+        self.addCleanup(self.close)
+        for p in (mock.patch.object(config, "METADATA_ONLINE", True), mock.patch.object(boxsets, "_retry", boxsets.threading.Event())):
+            p.start()
+            self.addCleanup(p.stop)
+        self.out = io.StringIO()
+        quiet = contextlib.redirect_stdout(self.out)
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
+
+    def close(self):
+        database.conn().close()
+        database._conn = None
+
+    def album(self, folder, artist="Fern", titles=("One", "Two"), album_id=None):
+        self.n = getattr(self, "n", 0) + 1
+        with database.lock():
+            for i, t in enumerate(titles, 1):
+                database.conn().execute(
+                    "INSERT INTO tracks (path, folder, home_key, mtime, size, title, album, artist, album_artist, disc_no, track_no, album_id)"
+                    " VALUES (?, ?, ?, 0, 1, ?, ?, ?, ?, 0, ?, ?)",
+                    (f"{folder}/{i:02}.flac", folder, folder, t, folder, artist, artist, i, album_id or self.n),
+                )
+            database.conn().commit()
+
+    def rows(self):
+        return {r["parent"]: (r["status"], r["title"]) for r in database.query("SELECT parent, status, title FROM u.box_sets")}
+
+    def stored(self, parent, status, age_days, signature="s"):
+        boxsets._store(parent, signature, status)
+        with database.lock():
+            database.conn().execute("UPDATE u.box_sets SET fetched_at = fetched_at - ? WHERE parent = ?", (age_days * 86400, parent))
+            database.conn().commit()
+
+    def test_which_folders_are_candidates(self):
+        self.album("Box/a")
+        self.album("Box/b", titles=("Three",))
+        self.album("Alone/a")
+        self.album("Two artists/a")
+        self.album("Two artists/b", artist="Other")
+        self.album("top")
+        self.album("One album/a", album_id=77)
+        self.album("One album/b", album_id=77)
+        got = boxsets.candidates()
+        self.assertEqual(sorted(got), ["Box", "One album"])
+        self.assertEqual((got["Box"]["artist"], got["Box"]["merged"], got["Box"]["grouped"]), ("Fern", False, False))
+        self.assertTrue(got["One album"]["merged"])
+        with mock.patch.object(boxsets, "MAX_ALBUMS", 1):
+            self.assertEqual(boxsets.candidates(), {})
+
+    def test_when_a_folder_is_looked_up_again(self):
+        cand = {"signature": "s", "merged": False}
+        for status, age, retry, expected in (
+            ("not_found", 0, False, []),
+            ("not_found", 0, True, ["P"]),
+            ("not_found", 31, False, ["P"]),
+            ("error", 0, True, []),
+            ("error", 2, False, ["P"]),
+            ("found", 99, True, []),
+        ):
+            self.stored("P", status, age)
+            self.assertEqual(boxsets.to_look_up({"P": cand}, retry), expected, (status, age, retry))
+        self.assertEqual(boxsets.to_look_up({"P": {**cand, "signature": "new"}}), ["P"])
+        self.assertEqual(boxsets.to_look_up({"P": {**cand, "signature": "new", "grouped": True}}), [], "the owner's set stands")
+        self.assertEqual(boxsets.to_look_up({"Q": {**cand, "merged": True}}), [], "one album already")
+
+    def test_an_offline_server_asks_nothing(self):
+        self.album("Box/a")
+        self.album("Box/b")
+        with mock.patch.object(config, "METADATA_ONLINE", False), mock.patch.object(boxsets, "lookup") as lookup:
+            self.assertFalse(boxsets.run_pass())
+        lookup.assert_not_called()
+
+    def test_a_failed_look_is_noted_and_a_folder_that_went_is_forgotten(self):
+        self.album("Box/a")
+        self.album("Box/b")
+        boxsets._store("Gone", "s", "found", {"title": "Old"})
+        with mock.patch.object(boxsets, "lookup", side_effect=OSError("down")):
+            self.assertTrue(boxsets.run_pass(), "the box that went must be taken apart")
+        self.assertEqual(self.rows(), {"Box": ("error", "")})
+        self.assertEqual(boxsets.state(), {"running": False, "done": 1, "total": 1, "found": 0})
+        self.assertIn("down", self.out.getvalue())
+
+    def test_the_release_is_the_one_with_the_same_discs_and_the_closest_name(self):
+        cand = {"artist": "Fern", "discs": [("Fern - The Boxed Years/a", 1, ["One", "Two"]), ("Fern - The Boxed Years/b", 1, ["Three"])]}
+
+        def release(mbid, title, discs):
+            media = [{"position": i, "track-count": len(t), "tracks": [{"title": x} for x in t]} for i, t in enumerate(discs, 1)]
+            return {"id": mbid, "title": title, "media": media, "artist-credit": [{"name": "Fern", "joinphrase": " & "}, {"name": "Moss"}]}
+
+        right = [["One", "Two"], ["Three"]]
+        found = [
+            release("short", "The Boxed Years", [["One"]]),
+            release("far", "Something Else Entirely", right),
+            release("near", "The Boxed Years", right),
+        ]
+        asked = []
+
+        def http(url):
+            asked.append(url)
+            if "/release/?" in url:
+                return {"releases": found}
+            mbid = url.split("/release/")[1].split("?")[0]
+            return next(r for r in found if r["id"] == mbid)
+
+        with mock.patch.object(boxsets.metadata, "http_json", http):
+            got = boxsets.lookup("Fern - The Boxed Years", cand)
+        self.assertEqual((got["mbid"], got["title"], got["artist"]), ("near", "The Boxed Years", "Fern & Moss"))
+        self.assertEqual(got["discs"], {"Fern - The Boxed Years/a\x1f1": 1, "Fern - The Boxed Years/b\x1f1": 2})
+        self.assertEqual([u.split("?")[0].split("/release/")[1] for u in asked], ["", "", "near"])
+        self.assertIn("artist%3A%22Fern%22+AND+mediums%3A2", asked[0])
+        self.assertIn("release%3A%28", asked[1])
+
+    def test_no_release_with_these_songs_is_not_found(self):
+        cand = {"artist": "", "discs": [("Mix/a", 1, ["One", "Two"]), ("Mix/b", 1, ["Three"])]}
+        other = {"id": "o", "media": [{"position": 1, "track-count": 2, "tracks": [{"title": "Zz"}, {"title": "Qq"}]},
+                                      {"position": 2, "track-count": 1, "tracks": [{"title": "Xx"}]}]}  # fmt: skip
+        asked = []
+
+        def http(url):
+            asked.append(url)
+            return {"releases": [other]} if "/release/?" in url else other
+
+        with mock.patch.object(boxsets.metadata, "http_json", http):
+            self.assertIsNone(boxsets.lookup("Mix", cand))
+        self.assertNotIn("artist", asked[0], "a compilation is asked for by its name alone")
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(boxsets._titles_alike([], ["a"]), 0.0)
+        self.assertEqual(boxsets._titles_alike(["a"], []), 0.0)
+
+    def test_without_a_name_and_an_artist_nothing_is_asked(self):
+        with mock.patch.object(boxsets.metadata, "http_json") as http:
+            self.assertIsNone(boxsets.lookup("1999", {"artist": "", "discs": [("1999/a", 1, ["One"])]}))
+        http.assert_not_called()
 
 
 if __name__ == "__main__":

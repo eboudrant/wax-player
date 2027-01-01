@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest import mock
 
-from server import backup, history, player, renderers, scanner, settingslist
+from server import autoupdate, backup, history, player, renderers, scanner, settingslist, streamed, updates
 from tests import test_shared
 
 DEVICE = {
@@ -77,6 +77,58 @@ class SettingsListTest(test_shared.SharedTest):
         with mock.patch.object(history, "usage", return_value={"listens": 30_000, "limit_mb": 0}):
             limit = listed(self.answer())["history_limit"]
         self.assertEqual([c["ask"] for c in limit["choices"]][:3], ["", "This removes your 2,223 oldest listens.", ""])
+
+
+class SettingsValuesTest(unittest.TestCase):
+    """The values and the reasons why one is off, with the server's own parts mocked."""
+
+    def listed(self, check=None, release=True, self_update=True, night=True, available=True, device=None, at_home=True, admin=True):
+        u = {"check": {"on": True, "offline": False, "locked": False, **(check or {})}, "self_update": self_update, "release": release}
+        with (
+            mock.patch.object(backup, "settings", return_value={"local_on": True, "time": "03:00", "keep": 5, "include_library": False}),
+            mock.patch.object(updates, "public", return_value=u),
+            mock.patch.object(history, "usage", return_value={"listens": 0, "limit_mb": 0}),
+            mock.patch.object(scanner, "check_minutes", return_value=0),
+            mock.patch.object(streamed, "public", return_value={"on": False, "off": "no ffmpeg"}),
+            mock.patch.object(autoupdate, "settings", return_value={"on": night, "time": "04:30"}),
+            mock.patch.object(autoupdate, "available", return_value=available),
+        ):
+            self.got = settingslist.answer([{**DEVICE, **(device or {})}], "device", at_home, admin)
+            return listed(self.got)
+
+    def test_updates_at_night_with_their_time(self):
+        s = self.listed()
+        self.assertEqual((s["update_auto"]["value"], s["update_time"]["value"], s["update_auto"]["off"]), (True, "04:30", ""))
+        s = self.listed(night=False)
+        self.assertEqual((s["update_auto"]["value"], s["update_auto"]["off"]), (False, ""))
+        self.assertNotIn("update_time", s)
+
+    def test_updates_at_night_need_the_news_of_new_versions(self):
+        s = self.listed(available=False)
+        self.assertFalse(s["update_auto"]["value"])
+        self.assertIn("Tell me about new versions", s["update_auto"]["off"])
+        self.assertNotIn("update_time", s)
+
+    def test_no_update_at_night_where_the_server_cannot_update_itself(self):
+        self.assertNotIn("update_auto", self.listed(self_update=False))
+        self.assertNotIn("update_auto", self.listed(release=False))
+
+    def test_why_there_is_no_look_for_new_versions(self):
+        self.assertIn("UPDATE_CHECK=0", self.listed(check={"locked": True, "offline": True})["update_check"]["off"])
+        s = self.listed(check={"offline": True})["update_check"]
+        self.assertEqual((s["value"], s["off"]), (False, "This server does not go online."))
+        self.assertFalse(self.listed(check={"on": False})["update_check"]["value"])
+
+    def test_who_is_no_admin_reads_that_first(self):
+        s = self.listed(admin=False, at_home=False)
+        self.assertEqual({x["off"] for x in s.values()}, {settingslist.NOT_ADMIN})
+
+    def test_a_device_that_says_little(self):
+        s = self.listed(device={"capabilities": None, "manufacturer": "", "model": "Nine", "power": ""})
+        self.assertEqual((s["max_volume"]["off"], s["levelling"]["off"]), ("", ""))
+        self.assertIn("Nine", [g["about"] for p in self.got["pages"] for g in p["groups"]])
+        s = self.listed(device={"capabilities": {"volume": "", "levelling": "no_db"}})
+        self.assertEqual(s["levelling"]["off"], settingslist.NO_DB)
 
 
 if __name__ == "__main__":
