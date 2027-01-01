@@ -403,7 +403,7 @@ class Outlines(test_podcastrelay.Publisher):
 
         def opened(path, *a, **kw):
             f = real(path, *a, **kw)
-            if path.parent != episodewave.folder() or not left:
+            if threading.current_thread().name != "episode outline, its bytes" or not left:  # the one that hands it on, not who looks what it is
                 return f
             left.clear()
             whole, reads = f.read, [None, None]
