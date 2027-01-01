@@ -10,7 +10,7 @@ import unicodedata
 import unittest
 from pathlib import Path
 
-from server import config, database, tags
+from server import config, database, media, tags
 from server.scanner import album_folder, album_group, strip_disc
 
 
@@ -53,7 +53,7 @@ class ParseProbeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             old = Path(d) / "old.mp3"
             old.write_bytes(b"ID3\2\0\0" + size + tag + subprocess.run(sound, check=True, capture_output=True).stdout)
-            t = tags.parse_probe(tags.probe(old))
+            t = tags.parse_probe(media.about(old))
         self.assertEqual((t["title"], t["album"], t["track_no"], t["disc_no"]), ("One", "Two discs", 3, 2))
 
     def test_untagged(self):
