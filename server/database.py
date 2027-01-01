@@ -310,6 +310,16 @@ def connect(db_file: Path | None = None, user_db_file: Path | None = None) -> sq
         return _conn
 
 
+def close() -> None:
+    """The end of the database in this process: waits for who is using it, and takes back what was not kept. Nothing opens it again by itself
+    (whoever asks gets sqlite3.ProgrammingError), only connect() does, with its files."""
+    global _conn
+    with _lock:
+        if _conn is None:
+            _conn = sqlite3.connect(":memory:", check_same_thread=False)  # never opened: a closed one in its place, or conn() would open the files
+        _conn.close()
+
+
 def conn() -> sqlite3.Connection:
     return _conn or connect()
 
