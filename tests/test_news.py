@@ -116,6 +116,10 @@ class News(unittest.TestCase):
         end = self.labels_turn()
         self.clock += 600
         self.assertEqual(self.labels_turn(), end, "and then it is quiet")
+        for runs in (True, False, True):  # one after another within a minute
+            labels._changed(running=runs)
+            self.assertNotEqual(self.labels_turn(), end, "a beginning at once too")
+            end = self.labels_turn()
 
     def test_a_short_search_that_nobody_saw_is_told(self):
         for _ in range(2):
