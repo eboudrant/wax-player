@@ -10,8 +10,12 @@ it too. A place alone does not: it may have been set by hand, or told days later
 private listening, one at a time, so many bytes in a day.
 When the server has not seen the file yet, as the client has a copy of its own, it asks the publisher for it as it does for a new episode. What is made ahead of time waits while a client plays, as it does for what the server plays.
 
+A publisher that did not answer is asked again after an hour, then after four and sixteen, and after a day from then on: a day at once was long for
+whoever plays the episode again the same evening. What is wrong with the file itself waits for a day as before, and the limit of a day's bytes holds.
+
 ## Changes
 - `server/outbox.py`: `_outlines`; `server/episodewave.py`: the file is looked at when nobody has; `server/episodeahead.py`: `client_plays`.
+- `server/episodewave.py`: `_rest`; `coming` gives the part itself, so that a job that ends meanwhile harms nothing.
 
 ## Verification
 - `tests/test_episode_lines.py` (fails before), `tests/test_episodewave.py`: from two places to a waveform.

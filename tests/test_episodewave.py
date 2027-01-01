@@ -84,7 +84,7 @@ class Outlines(test_podcastrelay.Publisher):
         return episodewave.get(self.number, mine=False)
 
     def again(self):
-        """As if nothing was tried yet."""
+        """As if nothing was tried yet, but for how often its publisher did not answer."""
         episodewave._done.clear()
         episodewave._seen.clear()
         shutil.rmtree(episodelevels.folder(), ignore_errors=True)
@@ -130,12 +130,29 @@ class Outlines(test_podcastrelay.Publisher):
 
     def test_a_publisher_that_has_it_no_more_is_not_asked_all_the_time(self):
         podcastrelay._known.clear()
-        for status, again in ((404, episodewave.AGAIN), (502, episodewave.AGAIN), (503, episodewave.SOON)):
+        rests = 3600, 4 * 3600, 16 * 3600, 86_400, 86_400
+        for status, again in (*((404, r) for r in rests), (503, episodewave.SOON)):  # 503: no room here, not its fault
             self.again()
             with mock.patch.object(podcastrelay, "file", side_effect=podcastrelay.Failed(status)):
                 episodewave.want(self.number, "main")
                 self.over()
             self.assertAlmostEqual(self.due(), again, delta=30)
+        self.again()
+        self.assertIsNotNone(self.wants())
+        self.assertEqual(episodewave._refused, {}, "it answered: from the beginning the next time")
+
+    def test_a_job_that_ends_while_somebody_looks(self):
+        job = episodewave._Job(self.number, who="main")
+        job.part = [-20.0] * 50
+
+        def ends(*_):
+            episodewave._job, job.part = None, []
+            return True
+
+        with mock.patch.object(podcasts, "follows", side_effect=ends):
+            for look in (lambda: episodewave.step(self.number, "main", 60), lambda: episodewave.part(self.number, "main")["until"]):
+                episodewave._job, job.part = job, [-20.0] * 50
+                self.assertGreater(look(), 0)
 
     def test_every_kind_that_plays(self):
         for kind, how in (
@@ -806,7 +823,7 @@ class Outlines(test_podcastrelay.Publisher):
         self.no_levels()
         self.server.answers["/walk1.mp3"] = lambda h: h.say(404, b"")
         self.assertEqual(self.wants(), before)
-        self.assertGreater(self.due(), 80_000)
+        self.assertAlmostEqual(self.due(), 3600, delta=30, msg="the publisher did not answer: the first time it is asked again soon")
         self.assertEqual(self.says(), (False, False))
         self.no_levels()
         self.server.answers["/walk1.mp3"] = self.publisher
