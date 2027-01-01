@@ -72,7 +72,7 @@ _until = {False: 0.0, True: 0.0}
 _links: dict[str, tuple[str, float]] = {}  # hash of the key -> (the path it opens, until when); lost with a restart
 
 
-changes = 0  # a PIN set or taken away, since the start (server/news.py)
+changes = 0  # a PIN set or taken away, or its length learnt, since the start (server/news.py)
 
 
 def _file() -> Path:
@@ -240,11 +240,14 @@ def _words(seconds: int) -> str:
 
 def unlock(pin, outside: bool = False) -> str:
     """The PIN typed on a device: its token."""
+    global changes
     with _lock:
         d = _copy(_check(pin, outside))
+        new = d.get("four_digits") != (len(pin) == 4)
         d["four_digits"] = len(pin) == 4  # a PIN from before this was noted
         token = _new_token(d)
         _save(d)
+        changes += new
         return token
 
 

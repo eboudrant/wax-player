@@ -1,7 +1,8 @@
 """That the library changed, or what /api/status says of the person and the server, told with what plays (/api/player, and so /api/events): a client
 reads it again then, and never asks on a timer.
 
-It stands in each look of each open connection, so all of it comes from memory: no table is read, and no file but after a change."""
+It stands in each look of each open connection, so all of it comes from memory: no table is read, and no file but after a change (that
+admin.json is there is asked each time: deleting it is the way back from a forgotten PIN)."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import secrets
 import threading
 import time
 
-from server import admins, profiles, renderers, scanner
+from server import admins, podcasts, profiles, renderers, scanner
 
 GAP = 5.0  # seconds between two words while much happens, as in a scan: each one has every client read the library again
 
@@ -31,18 +32,18 @@ def _number(of: str) -> int:
 
 
 def _choices_turn() -> int:
-    """Another number once this profile's theme, its meters' look or its cover colours changed (or the first one's, which the others follow until they
-    choose), the profiles, or whether there is a PIN. What somebody else chose for themselves gives nobody a new one."""
+    """Another number once this profile's theme, its meters' look or its cover colours changed (the first one's, where it has not chosen), the
+    profiles, whether there is a PIN, or whether podcasts are on. What somebody else chose for themselves gives nobody a new one."""
     global _choices_of
-    who, counts = profiles.current(), (renderers.saves, profiles.changes, admins.changes)
+    who, counts = profiles.current(), (renderers.saves, profiles.changes, admins.changes, admins.locked())
     with _lock:
         if counts != _choices_of:
             _choices.clear()
             _choices_of = counts
         if who in _choices:
             return _choices[who]
-    chosen = [[profiles.setting(key, whose) for key in SEEN] for whose in (who, profiles.MAIN)]
-    turn = _number(f"{chosen} {counts[1:]}")
+    chosen = [profiles.setting(key, who) or profiles.setting(key, profiles.MAIN) for key in SEEN]
+    turn = _number(f"{chosen} {podcasts.ready()} {counts[1:]}")
     with _lock:
         if counts == _choices_of:
             _choices[who] = turn

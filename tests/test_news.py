@@ -9,7 +9,7 @@ from unittest import mock
 
 import test_events
 
-from server import admins, database, hello, news, player, profiles, renderers, scanner
+from server import admins, config, database, hello, news, player, profiles, renderers, scanner
 
 
 class News(unittest.TestCase):
@@ -90,9 +90,11 @@ class News(unittest.TestCase):
 
 class Choices(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        self.tmp = tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for p in (
+            mock.patch.object(config, "DATA_DIR", Path(tmp.name)),
+            mock.patch.object(config, "METADATA_ONLINE", True),
             mock.patch.object(renderers, "SETTINGS_FILE", Path(tmp.name) / "settings.json"),
             mock.patch.object(profiles, "_known", {"main", "robin", "kim"}),
             mock.patch.multiple(news, _choices={}, _choices_of=()),
@@ -117,13 +119,17 @@ class Choices(unittest.TestCase):
     def test_what_one_chose_is_told_to_that_one(self):
         for key, value in (("theme", "warm"), ("meter_look", "light"), ("cover_colors", "off")):
             self.assertEqual(self.changed(lambda key=key, value=value: profiles.keep(key, value, "robin")), [False, True, False], key)
-        self.assertEqual(self.changed(lambda: profiles.keep("theme", "wax", "main")), [True, True, True], "the others follow the first one until they choose")
+        self.assertEqual(self.changed(lambda: profiles.keep("theme", "wax", "main")), [True, False, True], "who has not chosen follows the first one")
         self.assertEqual(self.changed(lambda: renderers.save_settings(max_volume=30)), [False] * 3)
         self.assertEqual(self.changed(lambda: profiles.keep("incognito", True, "robin")), [False] * 3)
 
     def test_who_there_is_and_the_pin_to_everybody(self):
         self.assertEqual(self.changed(profiles._changed), [True] * 3)
         self.assertEqual(self.changed(lambda: setattr(admins, "changes", admins.changes + 1)), [True] * 3)
+        file = Path(self.tmp.name) / "admin.json"
+        file.write_text(json.dumps({"salt": "00", "pin": "00", "devices": {}}))
+        self.assertEqual(self.changed(file.unlink), [True] * 3, "deleted by hand: the way back from a forgotten PIN")
+        self.assertEqual(self.changed(lambda: renderers.save_settings(podcasts=True)), [True] * 3)
 
     def test_the_settings_are_read_once_for_each_change(self):
         self.turns()

@@ -133,6 +133,9 @@ class CoversTest(unittest.TestCase):
             self.assertTrue(told(lambda: scanner.refresh_art(libraries.roots(), progress=False)), "the chosen one is laid again")
             self.assertTrue(told(lambda: covers.reset(self.jelly["id"])))
             self.assertTrue(told(lambda: covers.upload(self.jelly["id"], "image/jpeg", self.online)))
+            with mock.patch.dict(scanner._state, {"running": True}):
+                self.assertTrue(told(choose), "it is not the scan's: not held back until that ends")
+                self.assertTrue(told(lambda: covers.reset(self.jelly["id"])))
 
     def test_2_chosen_cover_wins_and_survives_a_rescan(self):
         back = covers.candidates(self.jelly["id"], "files")[0]["digest"]

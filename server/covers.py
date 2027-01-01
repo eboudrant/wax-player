@@ -261,7 +261,7 @@ def _apply(album: dict, digest: str, source: str, url: str = "", auto: bool = Fa
         c.commit()
     from server import scanner
 
-    scanner.cover_changed()
+    scanner.albums_changed()  # open pages show it on the wall, also while a scan goes on
     return digest
 
 
@@ -346,6 +346,7 @@ def forget_auto_musicbrainz(album_id: int) -> None:
         database.conn().execute("UPDATE albums SET art_src = '', art_src_mtime = 0 WHERE id = ?", (album_id,))
         database.conn().commit()
     scanner.refresh_album_art(album_id)
+    scanner.albums_changed()
 
 
 def reset(album_id: int) -> str:
@@ -358,7 +359,9 @@ def reset(album_id: int) -> str:
         c = database.conn()
         c.execute("UPDATE albums SET art_src = '', art_src_mtime = 0 WHERE id = ?", (album_id,))
         c.commit()
-    return scanner.refresh_album_art(album_id)
+    digest = scanner.refresh_album_art(album_id)
+    scanner.albums_changed()
+    return digest
 
 
 # ── automatic pick for albums without a cover ─────────────
@@ -441,7 +444,6 @@ def run_auto_pass() -> int:
     """Give a cover to every album that has none, when one surely matches. Runs after the album info pass."""
     if not config.METADATA_ONLINE:
         return 0
-    from server import scanner
 
     retry = _retry.is_set()
     _retry.clear()
@@ -455,7 +457,6 @@ def run_auto_pass() -> int:
             try:
                 if auto_pick(album):
                     _auto_state["found"] += 1
-                    scanner.albums_changed()  # open pages show it on the wall
                 else:
                     _store(album["key"], "", "none", auto=True)
             except Exception as e:  # noqa: BLE001 - a source down: try this album again next pass
