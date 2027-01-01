@@ -245,8 +245,9 @@ def remove(profile: str) -> None:
             _admins.discard(profile)
             _known.discard(profile)  # from here what its pages and its queue play is the first profile's (`chosen`)
         _changed()
-        saved = renderers.load_settings()
-        renderers.save_settings(**{k: {p: v for p, v in saved[k].items() if p != profile} for k in PERSONAL.values() if isinstance(saved.get(k), dict)})
+        with _settings:  # as in `keep`: what somebody else chooses at this moment must not be lost
+            saved = renderers.load_settings()
+            renderers.save_settings(**{k: {p: v for p, v in saved[k].items() if p != profile} for k in PERSONAL.values() if isinstance(saved.get(k), dict)})
 
 
 # ── the settings of each profile (data/settings.json) ──

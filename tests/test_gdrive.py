@@ -195,6 +195,49 @@ class DriveTest(unittest.TestCase):
         self.assertIn("refused", gdrive.state()["pending"]["error"])
         self.assertFalse(gdrive.connected())
 
+    def while_google_answers(self, meanwhile, to="/token"):
+        real, done = gdrive._form, []
+
+        def form(url, *rest):
+            answer = real(url, *rest)
+            if url.endswith(to) and not done:
+                done.append(url)
+                meanwhile()
+            return answer
+
+        return mock.patch.object(gdrive, "_form", form)
+
+    def test_an_answer_that_is_not_wanted_any_more_is_dropped(self):
+        other = f"other-{CLIENT}"
+
+        def newer():
+            gdrive._pending.update(device_code="dev-2", user_code="NEW-CODE")
+
+        for name, meanwhile, pending in (
+            ("disconnected", gdrive.disconnect, None),
+            ("another client", lambda: gdrive.set_client(other, "secret"), None),
+            ("a newer code", newer, "NEW-CODE"),
+        ):
+            for deny in (False, True):
+                with self.subTest(name, deny=deny):
+                    self.g.update(pending=0, deny=deny, revoked=False)
+                    gdrive.set_client(CLIENT, "secret")
+                    with mock.patch.object(gdrive, "_poll"):
+                        gdrive.start_connect()
+                    with self.while_google_answers(meanwhile):
+                        self.assertTrue(gdrive.poll_once())
+                    s = gdrive.state()
+                    self.assertFalse(s["connected"])
+                    self.assertEqual((s["pending"] or {}).get("user_code"), pending)
+                    self.assertNotIn("error", s["pending"] or {}, "nothing of the old code is said at the new one")
+                    self.assertEqual(self.g["revoked"], not deny, "Google is told that it is not wanted")
+
+    def test_a_code_for_a_client_that_was_changed_meanwhile(self):
+        gdrive.set_client(CLIENT, "secret")
+        with self.while_google_answers(lambda: gdrive.set_client(f"other-{CLIENT}", "secret"), "/device/code"), self.assertRaises(gdrive.DriveError):
+            gdrive.start_connect()
+        self.assertIsNone(gdrive.state()["pending"])
+
     def test_backups_go_to_a_folder_of_their_own_and_the_last_ones_are_kept(self):
         self.connect()
         backup.save_settings(local_on=False, drive_on=True, drive_keep=5)
