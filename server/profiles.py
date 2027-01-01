@@ -85,18 +85,17 @@ def chosen(asked: str) -> str:
 
 
 def all_profiles() -> list[dict]:
-    """In their order: as an admin put them, then the others, the first one first, by the day they were made. One without a colour of its own has the
-    same one wherever it stands."""
+    """The first one first, then by the day they were made, whatever order an admin gave them: clients in use take the first of the list for `MAIN`."""
     from server import database
 
     rows = database.query("SELECT id, name, color, can_edit, place FROM u.profiles ORDER BY id != ?, created, id", (MAIN,))
-    people = [{**r, "can_edit": bool(r["can_edit"]), "color": r["color"] if r["color"] in COLORS else COLORS[i % len(COLORS)]} for i, r in enumerate(rows)]
-    return sorted(people, key=lambda p: (not p["place"], p["place"]))
+    return [{**r, "can_edit": bool(r["can_edit"]), "color": r["color"] if r["color"] in COLORS else COLORS[i % len(COLORS)]} for i, r in enumerate(rows)]
 
 
 def public() -> list[dict]:
-    """The profiles as the pages and clients see them, in their order: id, name, colour, and whether an admin (of use once there is a PIN)."""
-    return [{"id": p["id"], "name": p["name"], "color": p["color"], "admin": p["can_edit"]} for p in all_profiles()]
+    """The profiles as the pages and clients see them, the first one first: id, name, colour, whether an admin (of use once there is a PIN), and
+    the place on the screen (from 1; 0: none, behind those that have one)."""
+    return [{"id": p["id"], "name": p["name"], "color": p["color"], "admin": p["can_edit"], "place": p["place"]} for p in all_profiles()]
 
 
 def answer() -> dict:
@@ -192,16 +191,16 @@ def change(profile: str, body: dict) -> None:
 
 
 def order(ids) -> None:
-    """All of them in another order: on the screen only. What the first one is besides (`MAIN`) stays with it, wherever it stands."""
+    """All of them in another order: on the screen only (`place`). The list stays as it is, and who `MAIN` is too."""
     from server import database
 
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
         raise ProfileError("ids is the list of all the profiles")
     with _writing:
-        now = [p["id"] for p in all_profiles()]
-        if sorted(ids) != sorted(now):
+        places = {p["id"]: p["place"] for p in all_profiles()}
+        if sorted(ids) != sorted(places):
             raise ProfileError("the profiles are others by now: look again", 409)
-        if ids == now:
+        if list(places.values()) == [ids.index(i) + 1 for i in places]:
             return
         with database.lock():
             c = database.conn()

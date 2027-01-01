@@ -42,7 +42,8 @@
    "id": "main",
    "name": "Me",
    "color": "sand",
-   "admin": true
+   "admin": true,
+   "place": 0
   }
  ],
  "profile": "main",

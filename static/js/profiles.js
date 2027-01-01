@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────
 const Profiles = (() => {
   const $ = id => document.getElementById(id);
-  let list = [];      // [{ id, name, color }], from /api/status, in the order of the server; everything of before belongs to "main"
+  let list = [];      // [{ id, name, color }], from /api/status, by their place; everything of before belongs to "main"
   let asked = '';     // the choices last written in "Who is listening?"
   let shown = '';     // what the marks on the page were drawn from
   let answering = ''; // who the server's last status was about
@@ -204,7 +204,7 @@ const Profiles = (() => {
       return;
     }
     choices = r;
-    list = _inOrder(r.profiles.map(({ id, name, color, admin }) => ({ id, name, color, admin })));
+    list = _inOrder(r.profiles.map(({ id, name, color, admin, place }) => ({ id, name, color, admin, place })));
     answering = r.profile;
     Admins.renderPin(me());
     _drawLines();
@@ -234,10 +234,10 @@ const Profiles = (() => {
 
   const _handle = id => document.querySelector(`.person-line[data-profile="${CSS.escape(id)}"] .person-handle`);
 
-  /** As chosen here, while the server is still being told: an answer that was on its way says the order of before. */
+  /** By their place. As chosen here while the server is still being told: an answer that was on its way says the order of before. */
   function _inOrder(people) {
-    const at = p => { const i = ordered ? ordered.indexOf(p.id) : 0; return i < 0 ? ordered.length : i; };
-    return [...people].sort((a, b) => at(a) - at(b));
+    const last = people.length + 1, at = p => (ordered ? ordered.indexOf(p.id) + 1 : p.place) || last;
+    return [...people].sort((a, b) => at(a) - at(b));  // equal ones stay as they came
   }
 
   const _drawn = () => [..._lines.querySelectorAll('.person-line')].map(l => l.dataset.profile);

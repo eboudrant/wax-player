@@ -1291,7 +1291,7 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('#profile-say')).toHaveText('Dora, 4 of 4');
     await page.evaluate(() => pollStatus());  // it still says the order of before
     expect(await names()).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
-    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.map(p => p.name));
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
     await expect.poll(known).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
     expect(await names()).toEqual(['Anna', 'Ben', 'Clara', 'Dora']);
     await expect(page.locator('.person-handle').nth(3)).toBeFocused();
@@ -1316,7 +1316,7 @@ test.describe('Profiles: who is listening', () => {
     await mockApi(page, { live: 'people' });
     await page.goto('/#settings/profiles');
     const names = () => page.locator('.person-line .truncate').allTextContents();
-    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.map(p => p.name));
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
     await expect(page.locator('.person-line')).toHaveCount(1);
     await page.evaluate(async () => {
       await apiPost('/api/profiles/main', { name: 'Anna' });
