@@ -266,7 +266,7 @@ Other clients of the API: `shared/` (`examples/` and `themes.json`, made by `nod
 `demo/fake-*.js`; `api.json`, the answers' shapes; `cases/`, tests of the rules every client follows, run by the page's code; `queue.json`, the queue's, by the server's: `tests/test_queue_cases.py`), `server/settingslist.py` +
 `settingslist.json` (`/api/settings`: the simple settings as a list: a new setting of the page gets a line there too), `server/hello.py` (`/api/hello`: the API
 only gets additions), `server/events.py` (`/api/events`: what plays, sent when it changes),
-`server/news.py` (that the library changed, and how far a scan is, in that same state: from memory only, `library_turn`, `scan`), `tests/test_news.py`,
+`server/news.py` (that the library changed, and how far a scan is, in that same state: from memory only, `library_turn`, `scan`, `choices_turn`), `tests/test_news.py`,
 `server/outbox.py` (`POST /api/outbox`: likes, tags, listens and places in episodes that a client tells later, each line once by its id (`u.outbox_seen`, never thrown away, written with what
 the line changes); the last word wins by time; names given up lead to the new ones; a new kind of line goes in `_Batch.line`; `tests/test_outbox.py`, `tests/test_episode_lines.py`).
 Backups: `server/backup.py` + `static/js/backup.js` (Settings > Backup): a zip of user.db, chosen covers, settings.json, queues

@@ -346,7 +346,7 @@ class HomeTest(Doors):
 
         with mock.patch.object(events, "stream", stream), mock.patch.object(player.Player, "glance", lambda _: {}):
             self.assertEqual(self.ask(self.home, "GET", "/api/events", **self.OUT)[0], 200)
-        self.assertEqual([set(s) if s != "closed" else s for s in said], [{"library_turn", "scan"}, "closed"])
+        self.assertEqual([set(s) if s != "closed" else s for s in said], [{"library_turn", "choices_turn", "scan"}, "closed"])
 
     def test_a_slip_in_the_number_never_keeps_home_from_starting(self):
         for said, port in (("", 8782), ("abc", 8782), ("99999", 8782), ("0", 8782), ("-1", 8782), ("9" * 5000, 8782), (" 8999 ", 8999)):

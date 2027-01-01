@@ -1,5 +1,6 @@
 {
  "library_turn": 1,
+ "choices_turn": 3789877120,
  "scan": null,
  "zone": "uuid:fake-1",
  "renderer": {

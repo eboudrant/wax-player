@@ -45,7 +45,7 @@ CAN: tuple[str, ...] = (
 # one_disc: a set of albums, or one album of several discs, can be one disc: "merged" and "tracks" in /api/sets/draft and /api/sets (server/albumsets.py)
 # jump: /api/player/jump, so many seconds from where the device is now (server/player.py)
 # labels: /api/labels, the record labels with their albums, and "labels" of an album (server/labels.py)
-# library_news: "library_turn" and "scan" in /api/player and /api/events, so that nobody asks /api/status for them on a timer (server/news.py)
+# library_news: "library_turn", "choices_turn" and "scan" in /api/player and /api/events, so that nobody asks /api/status on a timer (server/news.py)
 # podcasts: only while turned on (Settings > Experimental): /api/podcasts, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
 # episode_lines: with podcasts, /api/outbox takes how far one got in an episode without the server (server/outbox.py)
 # episode_likes: with podcasts, an episode can be liked: "kind": "episode" in /api/like and in a line of /api/outbox, /api/podcasts/liked (server/podcasts.py)

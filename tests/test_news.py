@@ -2,12 +2,14 @@
 
 import http.client
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_events
 
-from server import database, hello, news, player, scanner
+from server import admins, database, hello, news, player, profiles, renderers, scanner
 
 
 class News(unittest.TestCase):
@@ -76,8 +78,51 @@ class News(unittest.TestCase):
 
     def test_a_server_that_started_anew_says_another_number(self):
         was = self.turn()
-        with mock.patch.multiple(news, _told={}, _start=news._start + 9):
+        with mock.patch.multiple(news, _told={}, _key=bytes(16)):
             self.assertNotEqual(self.turn(), was)
+
+
+class Choices(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for p in (
+            mock.patch.object(renderers, "SETTINGS_FILE", Path(tmp.name) / "settings.json"),
+            mock.patch.object(profiles, "_known", {"main", "robin", "kim"}),
+            mock.patch.multiple(news, _choices={}, _choices_of=()),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def turns(self):
+        out = []
+        for who in ("main", "robin", "kim"):
+            with profiles.use(who):
+                out.append(news.now()["choices_turn"])
+        return out
+
+    def changed(self, what):
+        was = self.turns()
+        what()
+        now = self.turns()
+        self.assertEqual(self.turns(), now)
+        return [a != b for a, b in zip(was, now, strict=True)]
+
+    def test_what_one_chose_is_told_to_that_one(self):
+        for key, value in (("theme", "warm"), ("meter_look", "light"), ("cover_colors", "off")):
+            self.assertEqual(self.changed(lambda key=key, value=value: profiles.keep(key, value, "robin")), [False, True, False], key)
+        self.assertEqual(self.changed(lambda: profiles.keep("theme", "wax", "main")), [True, True, True], "the others follow the first one until they choose")
+        self.assertEqual(self.changed(lambda: renderers.save_settings(max_volume=30)), [False] * 3)
+        self.assertEqual(self.changed(lambda: profiles.keep("incognito", True, "robin")), [False] * 3)
+
+    def test_who_there_is_and_the_pin_to_everybody(self):
+        self.assertEqual(self.changed(profiles._changed), [True] * 3)
+        self.assertEqual(self.changed(lambda: setattr(admins, "changes", admins.changes + 1)), [True] * 3)
+
+    def test_the_settings_are_read_once_for_each_change(self):
+        self.turns()
+        with mock.patch.object(renderers, "load_settings", side_effect=AssertionError("the file was read")):
+            self.turns()
 
 
 class Route(test_events.RouteTest):

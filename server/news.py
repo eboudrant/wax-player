@@ -1,34 +1,65 @@
-"""That the library changed, told with what plays (/api/player, and so /api/events): a client reads the library again then, and never asks on a timer.
+"""That the library changed, or what /api/status says of the person and the server, told with what plays (/api/player, and so /api/events): a client
+reads it again then, and never asks on a timer.
 
-It stands in each look of each open connection, so all of it comes from memory, no table is read."""
+It stands in each look of each open connection, so all of it comes from memory: no table is read, and no file but after a change."""
 
 from __future__ import annotations
 
+import hashlib
+import secrets
 import threading
 import time
-import zlib
 
-from server import scanner
+from server import admins, profiles, renderers, scanner
 
 GAP = 5.0  # seconds between two words while much happens, as in a scan: each one has every client read the library again
 
-_start = time.time()  # the counts begin anew with each start: clients that come back then read once
+_key = secrets.token_bytes(
+    16
+)  # of this start, where the counts begin anew: clients that come back then read once. And nobody finds a folder's name in the number
 _lock = threading.Lock()
 _told: dict = {}
 _told_at = 0.0
+_choices: dict[str, int] = {}  # by profile
+_choices_of: tuple = ()  # the counts they were made at
+SEEN = ("theme", "meter_look", "cover_colors")
+
+
+def _number(of: str) -> int:
+    return int.from_bytes(hashlib.blake2s(of.encode("utf-8", "surrogatepass"), key=_key, digest_size=4).digest()) or 1
+
+
+def _choices_turn() -> int:
+    """Another number once this profile's theme, its meters' look or its cover colours changed (or the first one's, which the others follow until they
+    choose), the profiles, or whether there is a PIN. What somebody else chose for themselves gives nobody a new one."""
+    global _choices_of
+    who, counts = profiles.current(), (renderers.saves, profiles.changes, admins.changes)
+    with _lock:
+        if counts != _choices_of:
+            _choices.clear()
+            _choices_of = counts
+        if who in _choices:
+            return _choices[who]
+    chosen = [[profiles.setting(key, whose) for key in SEEN] for whose in (who, profiles.MAIN)]
+    turn = _number(f"{chosen} {counts[1:]}")
+    with _lock:
+        if counts == _choices_of:
+            _choices[who] = turn
+    return turn
 
 
 def _now() -> dict:
-    library = f"{_start} {scanner.grouping_count()} {sorted(scanner.arriving_folders())}"
-    return {"library_turn": zlib.crc32(library.encode("utf-8", "surrogatepass")) or 1, "scan": scanner.progress()}
+    return {"library_turn": _number(f"{scanner.grouping_count()} {sorted(scanner.arriving_folders())}"), "scan": scanner.progress()}
 
 
 def now() -> dict:
     """{"library_turn": another number each time the albums changed, or music began or ended to arrive, "scan": how far one is, or None}. A single
-    change is told at once, and so are the beginning and the end of a scan; of many, one every GAP seconds, and always the last."""
+    change is told at once, and so are the beginning and the end of a scan; of many, one every GAP seconds, and always the last. "choices_turn":
+    `_choices_turn`, at once."""
     global _told, _told_at
+    choices = {"choices_turn": _choices_turn()}
     with _lock:
         said, at = _now(), time.monotonic()
         if said != _told and (not _told or at - _told_at >= GAP or (said["scan"] is None) != (_told["scan"] is None)):
             _told, _told_at = said, at
-        return dict(_told)
+        return _told | choices
