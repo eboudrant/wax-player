@@ -1,16 +1,18 @@
-# Small faults: two things at the same moment
+# Small faults
 
 ## Intent
-Prompts summary: the server was read through for what goes wrong when two things happen in the same moment. Three small ones of it.
+Prompts summary: some small faults that a reading of the server found, each corrected with a test.
 
-## Design
-- Google Drive: an answer about a code that is no longer wanted (disconnected, another client, a newer code) is dropped, and Google is told so. Nothing of it is said at the new code. Each code has a
-  thread of its own, which ends with it.
-- Removing a profile no longer writes back what another person chose in that moment, private listening for one.
-- The first sign-in of somebody who is on the list holds also when the list is read anew in between.
+## Changes
+- Who signs out from outside while the server cannot write it down is told so, and not only "server error".
+- An empty header in an announcement of a player has no value, instead of the next line.
+- A page that says the end of an episode which was over already no longer ends in an error.
+- A number that no album can have is a 404, not a 500.
+- The name of the catalog is known before the catalog is out: a client that asks again at once has it. This made a test fail now and then.
+- An episode's waveform that is being made is looked at once, and not twice while it may end.
 
 ## Verification
-- `tests/test_gdrive.py`, `tests/test_profiles.py`, `tests/test_signin.py`: one for each, with the other thing happening in between.
+- A test for each but the last, which no test can time.
 
 ## Files modified
-`server/gdrive.py`, `server/profiles.py`, `server/signin.py`, `tests/`
+`server/door.py`, `server/upnp/ssdp.py`, `server/player.py`, `server/handler.py`, `server/episodewave.py`, `tests/`
