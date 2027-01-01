@@ -3034,6 +3034,7 @@ test.describe('Player', () => {
   });
 
   test('an episode: its waveform grows while the server fetches it, and is dropped when that breaks off', async ({ page }) => {
+    test.setTimeout(60_000);  // it is slow on purpose
     let has = { waveform: false, waveform_part: 0 }, until = 0, asked = 0;
     await mockApi(page, { live: 'podcasts' });
     await page.addInitScript(() => {
@@ -3041,7 +3042,7 @@ test.describe('Player', () => {
       window.__has = { waveform: false, waveform_part: 0 };
       window.fetch = async (...a) => {
         const r = await real(...a);
-        if (!/\/api\/player(\/play)?(\?|$)/.test(String(a[0]?.url || a[0])) || !r.ok) return r;  // also what Play answers
+        if (!/\/api\/player(\/(play|seek|jump))?(\?|$)/.test(String(a[0]?.url || a[0])) || !r.ok) return r;  // also what a command answers
         const s = await r.json();
         if (s.track) Object.assign(s.track, window.__has);
         return new Response(JSON.stringify(s), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -3085,9 +3086,22 @@ test.describe('Player', () => {
     });
     const steps = () => page.evaluate(() => window.__steps.size);
     await watch();
-    await say({ waveform_part: 16 }, 9060 * 0.4);
+    for (const step of [4, 8, 12, 16]) {
+      await say({ waveform_part: step }, 9060 * step / 40);
+      await page.waitForTimeout(1100);
+    }
     await expect(page.locator('#np-seek')).toHaveClass(/wave/);
-    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
+    // nothing new comes for a while: it goes on all the same, slower, and never gets there
+    const inked = () => page.evaluate(() => {
+      const c = document.getElementById('np-wave'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let sum = 0;
+      for (let k = 3; k < d.length; k += 4) sum += d[k];
+      return sum;
+    });
+    const went = [await inked()];
+    for (let k = 0; k < 6; k++) { await page.waitForTimeout(400); went.push(await inked()); }
+    expect(went.every((v, k) => !k || v > went[k - 1]), `it stood still: ${went}`).toBe(true);
+    await expect.poll(async () => (await tall()).filter(Boolean).length, { timeout: 15_000 }).toBeGreaterThan(2);
     expect((await tall()).slice(5), 'what is to come is flat').toEqual(Array(5).fill(false));
     expect(await steps(), 'they rise').toBeGreaterThan(4);
     const box = await page.locator('#np-seek').boundingBox();
@@ -3102,14 +3116,14 @@ test.describe('Player', () => {
     expect((await tall()).slice(5), 'nothing moves under a finger').toEqual(Array(5).fill(false));
     await page.mouse.up();
     await page.mouse.move(0, 0);
-    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(6);
+    await expect.poll(async () => (await tall()).filter(Boolean).length, { timeout: 20_000 }).toBeGreaterThan(6);
     expect((await tall())[9]).toBe(false);
     await say({ waveform: true, waveform_part: 0 });
-    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
+    await expect.poll(async () => (await tall()).filter(Boolean).length, { timeout: 15_000 }).toBeGreaterThan(8);
     await say({ waveform: false, waveform_part: 12 }, 9060 * 0.3);  // played again, and it is another file now
-    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeLessThan(5);
+    await expect.poll(async () => (await tall()).filter(Boolean).length, { timeout: 15_000 }).toBeLessThan(5);
     await say({ waveform: true, waveform_part: 0 });
-    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(8);
+    await expect.poll(async () => (await tall()).filter(Boolean).length, { timeout: 15_000 }).toBeGreaterThan(8);
     await page.waitForTimeout(1200);
     const then = asked;
     await page.waitForTimeout(2500);
@@ -3119,7 +3133,7 @@ test.describe('Player', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await watch();
     await say({ waveform_part: 16 }, 9060 * 0.4);
-    await expect.poll(async () => (await tall()).filter(Boolean).length).toBeGreaterThan(2);
+    await expect.poll(async () => (await tall()).filter(Boolean).length, { timeout: 15_000 }).toBeGreaterThan(2);
     expect(await steps(), 'or are there at once').toBeLessThan(4);
   });
 
