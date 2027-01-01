@@ -108,6 +108,7 @@ _turn = threading.Lock()
 _job: _Job | None = None
 _refused: dict[str, int] = {}  # how often its publisher did not answer, one time after the other
 _done: dict[int, float] = {}  # a number that needs nothing now -> until when (time.monotonic)
+_why: dict[int, str] = {}  # of those that went wrong last, in our words
 _fetched: list[tuple[float, int]] = []  # when, and how many bytes
 _seen: dict[tuple, tuple[float, dict]] = {}  # what `words` said last, and until when: every page asks each second
 
@@ -292,6 +293,46 @@ def take_over(number: int) -> bool:
     return True
 
 
+def _say_why(number: int, words: str) -> None:
+    _why.pop(number, None)
+    _why[number] = words  # ours, never the publisher's
+    while len(_why) > 50:
+        _why.pop(next(iter(_why)))
+
+
+def working() -> dict:
+    """What is being made now, for who looks for a fault (server/debugmcp.py)."""
+    job = _job
+    if not job:
+        return {"running": False}
+    return {
+        "running": True,
+        "number": job.number,
+        "ahead_of_time": job.ahead,
+        "megabytes": round(job.got / 1e6, 1),
+        "of": round(job.size / 1e6, 1),
+        "seconds_of_sound_read": len(job.part) * SLICE,
+    }
+
+
+def about(number: int) -> dict:
+    """Where the waveform of an episode stands, and why: for the same."""
+    key = _key(number)
+    points, _, due, fits = _row(number, key)
+    job = _job if _job and _job.number == number else None
+    wait = max(0.0, due - time.time()) if 0 < due <= time.time() + AGAIN else 0.0
+    return {
+        "there": bool(points and fits),
+        "of_another_file": bool(points and not fits),
+        "levels_there": bool(points and fits and episodelevels.known(key, _size(key))),
+        "being_made": working() if job else None,
+        "last_trouble": _why.get(number, ""),
+        "next_try_in_seconds": round(max(wait, _done.get(number, 0.0) - time.monotonic())) if not (points and fits) and (wait or number in _done) else 0,
+        "turned_off": not (can and config.WAVEFORM),
+        "megabytes_left_today": round(_left_today() / 1e6),
+    }
+
+
 def give_way() -> None:
     """One that nobody plays ends at once."""
     with _turn:
@@ -352,10 +393,12 @@ def _make(job: _Job, key: str) -> None:
             _done[job.number] = time.monotonic() + job.wait(SOON)
             job.was = "ready"
             _refused.pop(key, None)
+            _why.pop(job.number, None)
         except _No as e:
             again = e.again
             job.was = "cut" if job.stopped else "later" if e.again < AGAIN else "failed"  # later: it was us who had no room
             log.info("an episode gets no waveform or meters: %s", e)
+            _say_why(job.number, str(e))
             if job.was == "failed" and isinstance(e, _Refused) and not job.ahead:
                 again = _rest(key)
         if job.was != "ready" and (again < AGAIN or began_ahead):

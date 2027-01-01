@@ -14,6 +14,7 @@
 ## For the curious
 
 - [Configuration](configuration.md): every setting that is not in the page, and where the data is
+- [Let an AI agent look for a fault](debug-mcp.md)
 - [How it is made, and how to work on it](development.md)
 - [Credits and licenses](credits.md)
 

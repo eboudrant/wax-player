@@ -51,6 +51,9 @@ curl -fs -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$
 docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-backup-.*\.zip$' || { echo "FAIL: backup not written"; exit 1; }
 echo "ok: a backup made"
 
+mcp() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $1" -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' "http://127.0.0.1:$PORT/mcp"; }
+[ "$(mcp x)" = 404 ] || { echo "FAIL: the debug access is there without DEBUG_MCP"; exit 1; }
+
 began=$(date +%s)
 docker stop -t 10 "$NAME" >/dev/null
 took=$(($(date +%s) - began))
@@ -75,7 +78,7 @@ echo "ok: a shared backup folder keeps its owner"
 # an update: another version starts on the same data, which it backs up first
 docker rm -f "$NAME" >/dev/null
 docker run -d --name "$NAME" -p "$PORT:$PORT" -e HTTP_PORT="$PORT" -e PUID=1234 -e PGID=4321 -e RENDERER_FILTER=none -e METADATA_ONLINE=0 \
-  -e WAX_VERSION=9.9.9 -v "$WORK/music:/music:ro" -v "$VOL:/data" "$IMAGE" >/dev/null
+  -e WAX_VERSION=9.9.9 -e DEBUG_MCP=update -v "$WORK/music:/music:ro" -v "$VOL:/data" "$IMAGE" >/dev/null
 for i in $(seq 1 30); do
   if curl -fs "http://127.0.0.1:$PORT/api/status" 2>/dev/null | grep -q '"tracks": 1'; then break; fi
   [ "$i" = 30 ] && { echo "FAIL: the new version does not start on the same data"; exit 1; }
@@ -83,6 +86,15 @@ for i in $(seq 1 30); do
 done
 docker exec "$NAME" ls /data/backups/ | grep -q '^wax-player-before-update-.*\.zip$' || { echo "FAIL: no backup before the new version"; exit 1; }
 echo "ok: a new version backs the data up first, and keeps it"
+
+# a setting of the container reaches the server through the launcher: the debug access is there, for its two keys only
+for key in debug-mcp.key debug-mcp-update.key; do
+  [ "$(docker exec "$NAME" stat -c %a:%u "/data/$key")" = "600:1234" ] || { echo "FAIL: $key is not the user's alone"; exit 1; }
+  [ "$(mcp "$(docker exec "$NAME" cat "/data/$key")")" = 200 ] || { echo "FAIL: $key does not open the debug access"; exit 1; }
+done
+[ "$(mcp x)" = 401 ] || { echo "FAIL: the debug access opens without a key"; exit 1; }
+docker logs "$NAME" 2>&1 | grep -q "debug access is on" || { echo "FAIL: the log does not say that the debug access is on"; exit 1; }
+echo "ok: the debug access, only when the container says so"
 
 # going back: the last release opens the data this version has opened (PREVIOUS_IMAGE, set by release.yml)
 if [ -n "${PREVIOUS_IMAGE:-}" ]; then

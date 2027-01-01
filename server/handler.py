@@ -174,6 +174,7 @@ from server import (
     covercolors,
     covers,
     database,
+    debugmcp,
     devicereport,
     devicetest,
     discogs,
@@ -355,9 +356,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # ── responses ─────────────────────────────────────────────
 
     _began = False  # an answer's first line is out
+    _status_sent = 0
 
     def send_response(self, code, message=None):
-        self._began = True
+        self._began, self._status_sent = True, code
         self.connection.settimeout(STANDS_STILL if self._outside() else None)
         super().send_response(code, message)
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -516,7 +518,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._outside():
             return self.send_json({"error": "the log can only be read from the local network"}, 403)
         if p == "/api/log":
-            return self.send_json(serverlog.last())
+            return self.send_json({**serverlog.last(), **({"debug": debugmcp.KEY_FILE, "debug_update": config.DEBUG_MCP_UPDATE} if debugmcp.on() else {})})
         data = serverlog.everything()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -527,6 +529,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
         return None
+
+    def _debug(self, no: int):
+        """An AI agent looks for a fault (server/debugmcp.py). Who may not even know of it got the answer of any address that is not there."""
+        if no:
+            return self.send_json({"error": "no"}, no, headers={"WWW-Authenticate": "Bearer"} if no == 401 else None)
+        if self.command != "POST":
+            return self.send_json({"error": "ask with POST"}, 405, headers={"Allow": "POST"})
+        size = self.headers.get("Content-Length") or ""
+        if self.headers.get_content_type() != "application/json":
+            return self.send_json({"error": "send JSON"}, 415)
+        if not re.fullmatch(r"[0-9]{1,9}", size) or int(size) > debugmcp.MOST:
+            return self.send_json({"error": "the request is too big, or does not say how big it is"}, 413)
+        status, said = debugmcp.answer(self.rfile.read(int(size)), debugmcp.may_update(self.headers))
+        if said is None:
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        return self.send_json(said, status)
 
     def _only_an_admin(self):
         self.send_json({"error": admins.REFUSED, "admin": True}, 403)
@@ -561,6 +581,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.at_door:
             outsidecheck.seen(self.path, "home")
+        if self.path_only() == "/mcp" and (no := debugmcp.refused(self.headers, self.client_address[0], self.at_door)) != 404:
+            return self._debug(no)
         self._safely(self._get)
 
     def do_POST(self):
@@ -575,6 +597,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 _asked.notify_all()
 
     def _do_post(self):
+        if self.path_only() == "/mcp" and (no := debugmcp.refused(self.headers, self.client_address[0], self.at_door)) != 404:
+            return self._debug(no)
         m = re.fullmatch(r"/api/albums/(\d+)/cover/upload", self.path_only())
         if m and self.headers.get("Content-Type", "").lower().startswith("image/"):  # no "simple" cross-site post either
             return self._safely(lambda: self._cover_upload(int(m.group(1))))
@@ -1437,7 +1461,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _update_state(self) -> dict:
         s = updates.public()
-        return {**s, "auto": autoupdate.public(s, updates.latest_about()), "local": not trash.through_tunnel(self.headers)}
+        return {
+            **s,
+            "auto": autoupdate.public(s, updates.latest_about()),
+            "local": not trash.through_tunnel(self.headers),
+            **({"by_debug": True} if debugmcp.brought(s["result"]) else {}),
+        }
 
     def _update_post(self, p: str, body: dict):
         """New versions (server/updates.py): the switch, Check now; an update and going back are LAN only."""
@@ -1809,6 +1838,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             _files_outside.leave()
 
     def _media(self, p: str):
+        began = time.monotonic()
+        try:
+            return self._music(p)
+        finally:
+            if not self.at_door:
+                debugmcp.note(p[7:].partition(".")[0], self.headers.get("Range", ""), self._status_sent, time.monotonic() - began, self.client_address[0])
+
+    def _music(self, p: str):
         m = re.fullmatch(r"/media/([0-9]{1,18})(\.\w+)?", p)
         if m and podcasts.is_one(int(m.group(1))):
             return self._episode(int(m.group(1)), mine=self.at_door)

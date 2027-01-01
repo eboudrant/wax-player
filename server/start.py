@@ -23,6 +23,7 @@ from server import (
     config,
     database,
     datafolder,
+    debugmcp,
     discogs,
     episodeahead,
     episodewave,
@@ -83,6 +84,7 @@ def _devices() -> None:
 
 # in this order
 PARTS: dict[str, Callable[[], object]] = {
+    "debug": debugmcp.start,  # only with DEBUG_MCP in the container's settings
     "backup": backup.start_background,
     "copies": streamed.tidy_up,  # what the last run left
     "page": pagefiles.start,
