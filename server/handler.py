@@ -145,7 +145,6 @@ import mimetypes
 import os
 import re
 import select
-import shutil
 import socket
 import sys
 import threading
@@ -340,7 +339,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _send_catalog(self) -> None:
         """A client asks for it after each time that it reads the library. Mostly nothing in it has changed: then nothing is read for it. What it goes by
         is looked at first, so that a change meanwhile counts for the next time."""
-        of = scanner.grouping_count(), database.library_id(), id(database.conn()), shutil.which(config.FFMPEG) is not None
+        of = scanner.grouping_count(), database.library_id(), id(database.conn()), smaller.can()
         was, etag = Handler._catalog
         if was == of and self._has_it(etag):
             return
