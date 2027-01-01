@@ -511,6 +511,19 @@ class PeopleTest(Library):
             do(*args)
         self.assertEqual(e.exception.status, status)
 
+    def test_each_change_of_them_is_counted(self):
+        """For the open connections (server/news.py)."""
+        n = profiles.changes
+        kim = profiles.add("Kim")
+        self.assertEqual(profiles.changes, n + 1)
+        profiles.change(kim, {"color": "leaf"})
+        self.assertEqual(profiles.changes, n + 2)
+        profiles.remove(kim)
+        self.assertEqual(profiles.changes, n + 3)
+        with self.assertRaises(profiles.ProfileError):
+            profiles.change(kim, {"name": "Lee"})
+        self.assertEqual(profiles.changes, n + 3)
+
     def test_made_and_renamed_nothing_moves(self):
         userdata.set_like("album", 1, True)
         kim = profiles.add("  Kim \n Lee ", "sky")

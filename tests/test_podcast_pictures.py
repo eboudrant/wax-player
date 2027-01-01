@@ -12,7 +12,7 @@ from unittest import mock
 import test_podcastrelay
 from test_podcastfeed import feed, item
 
-from server import art, config, covercolors, database, player, podcastpictures, podcasts
+from server import art, config, covercolors, database, media, player, podcastpictures, podcasts
 
 PICTURE = "https://files.example/cover.jpg?key=secret"
 
@@ -119,8 +119,8 @@ class Pictures(test_podcastrelay.Publisher):
     def test_a_very_thin_picture_is_none_and_not_asked_for_again_and_again(self):
         """Some versions of ffmpeg make no small one of it."""
         self.sends(picture())
-        real = art._ffmpeg_jpeg
-        with mock.patch.object(art, "_ffmpeg_jpeg", lambda src, size, *a: None if size == 300 else real(src, size, *a)):
+        real = media.jpeg
+        with mock.patch.object(media, "jpeg", lambda src, size, *a: None if size == 300 else real(src, size, *a)):
             self.assertTrue(podcasts.picture_step())
         self.assertEqual(self.shown(), "")
         self.assertFalse(podcasts.picture_step())

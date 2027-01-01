@@ -6,13 +6,9 @@ folder name. Findings behind each fallback are in docs/PLAN.md (Phase 0).
 
 from __future__ import annotations
 
-import json
 import re
-import subprocess
 import unicodedata
 from pathlib import Path
-
-from server import config
 
 LONGEST = 10_000  # characters: no name. Python takes minutes for a long run of accents, and nothing else runs meanwhile
 LARGEST_CUE = 1_000_000  # bytes; a real one has a few thousand
@@ -32,35 +28,6 @@ def _first_int(value) -> int:
 def _year(value) -> int:
     m = re.search(r"(1[89]\d\d|20\d\d)", str(value or ""))
     return int(m.group(1)) if m else 0
-
-
-def probe(path: Path) -> dict | None:
-    """Run ffprobe; return None if the file is not readable audio."""
-    try:
-        out = subprocess.run(
-            [
-                config.FFPROBE,
-                "-v",
-                "quiet",
-                "-print_format",
-                "json",
-                "-show_entries",
-                "format=duration,format_name:format_tags:stream=codec_type,codec_name,sample_rate,bits_per_raw_sample,bits_per_sample,channels"
-                ":stream_disposition=attached_pic",
-                str(path),
-            ],
-            capture_output=True,
-            timeout=60,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if out.returncode != 0:
-        return None
-    try:
-        return json.loads(out.stdout or b"{}")
-    except ValueError:
-        return None
 
 
 def parse_probe(data: dict) -> dict:

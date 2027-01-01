@@ -118,7 +118,7 @@ def _in_order(rows: list[tuple]) -> list[tuple[float, int]]:
 def open_listen(track_id: int, position: float, renderer: str, profile: str = profiles.MAIN) -> int | None:
     """A listen starts, in `profile`'s history (who put the track in the queue)."""
     rows = database.query(
-        f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
+        f"SELECT t.path, {database.TITLE} AS title, {database.ARTIST} AS artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
         f" {database.HOME_KEY} AS key, {database.ALBUM} AS album, a.genre AS album_genre, a.year AS album_year"  # nosec B608 - a constant
         " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.id = ?",
         (track_id,),
@@ -149,7 +149,7 @@ def add_listen(c, told: dict, who: str, began: float, ended: float, start: float
     """A listen that is over, told later by a client (server/outbox.py), and the play it may be. `told`: the track's path, and
     its texts for one that is no longer in the library. Inside the caller's lock."""
     r = c.execute(
-        f"SELECT t.path, t.title, {database.ARTIST} AS artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
+        f"SELECT t.path, {database.TITLE} AS title, {database.ARTIST} AS artist, t.genre, t.year, t.codec, t.sample_rate, t.bits, t.duration, "
         f" {database.HOME_KEY} AS key, {database.ALBUM} AS album, a.genre AS album_genre, a.year AS album_year"  # nosec B608 - a constant
         " FROM tracks t JOIN albums a ON a.id = t.album_id LEFT JOIN set_discs d ON d.disc_key = t.home_key WHERE t.path = ?",
         (told["path"],),
@@ -204,7 +204,7 @@ def _rows(where: str, args: tuple, limit: int) -> list[dict]:
     """The request's profile's listens, with the artist and album the library shows now, or as they were then for a track
     no longer in it."""
     return database.query(
-        f"SELECT l.id, l.title, CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
+        f"SELECT l.id, COALESCE({database.TITLE}, l.title) AS title, CASE WHEN t.id IS NULL THEN l.artist ELSE {database.ARTIST} END AS artist,"  # nosec B608 - a constant
         f" COALESCE({database.ALBUM}, l.album) AS album, l.duration, l.started_at, l.ended_at, l.position, l.listened, l.outcome,"
         " l.renderer, t.id AS track_id, a.id AS album_id, a.art_hash"
         " FROM u.listens l LEFT JOIN tracks t ON t.path = l.track_path LEFT JOIN albums a ON a.id = t.album_id"

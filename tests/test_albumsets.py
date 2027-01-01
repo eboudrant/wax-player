@@ -229,7 +229,9 @@ class NothingLostTest(SetsCase):
             albumsets.restore(sid)
 
     def test_covers(self):
+        n = scanner.covers_count()
         album = database.get_album(self.group())
+        self.assertGreater(scanner.covers_count(), n, "told once the set has its cover")
         self.assertEqual(album["art_hash"], "bbb", "the first disc that has one")
         self.assertEqual(album["disc_art"], {1: "bbb", 3 - 1: "aaa", 3: ""})
         for size in config.ART_SIZES:

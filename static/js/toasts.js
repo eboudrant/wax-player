@@ -155,7 +155,7 @@ const Toasts = (() => {
     const sign = t.kind === 'error' ? 'error' : t.kind === 'done' || t.kind === 'success' ? 'done' : 'info';
     el.className = `app-toast ${t.kind}${isNotice(t) ? ' action-toast' : ''}`;
     if (t.kind === 'error') el.setAttribute('role', 'alert');
-    el.innerHTML = `<div class="toast-in${t.cover ? ' covered' : ''}">
+    el.innerHTML = `<div class="toast-in">
       ${t.cover ? `<img src="${esc(t.cover)}" alt="" class="toast-cover" data-broken="hide">` : `<span class="toast-sign ${sign}"${sign === 'error' ? ' role="img" aria-label="Error"' : ' aria-hidden="true"'}>${SIGNS[sign]}</span>`}
       <div class="toast-words"><p class="toast-text">${esc(t.text)}</p>${small ? `<p class="toast-small">${esc(small)}</p>` : ''}</div>
       ${t.action ? `<button class="toast-do" type="button">${esc(t.action[0])}</button>` : ''}</div>`;
@@ -172,7 +172,7 @@ const Toasts = (() => {
   function _put(t) {
     clearTimeout(next);
     const list = _box().querySelector('.toast-list'), before = shown;
-    let from = 48, was = null;
+    let from = 60, was = null;
     if (before) {
       _stop(before);
       from = before.el.offsetWidth;
