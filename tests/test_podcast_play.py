@@ -11,7 +11,7 @@ from unittest import mock
 import test_podcastrelay
 from test_player_logic import ScriptedRenderer
 
-from server import browser, calibrate, config, database, player, podcastrelay, podcasts, profiles, renderers, streammagic
+from server import browser, calibrate, config, database, events, player, podcastmarks, podcastrelay, podcasts, profiles, renderers, streammagic
 from server.upnp.device import UpnpError
 
 CASES = json.loads((Path(__file__).parents[1] / "shared/cases/podcasts.json").read_text())
@@ -284,6 +284,22 @@ class EpisodeTest(test_podcastrelay.Publisher):
                 self.assertEqual(want.call_args_list, [mock.call(self.number, "main")] if wanted else [])
             track = self.pl.state()["track"]
             self.assertEqual((track["waveform"], track["meters"], track["meters_coming"]), (False, False, wanted))
+
+    def test_the_state_tells_who_has_marks_that_they_changed(self):
+        """Sent by /api/events at the next look: nothing to the one who has none."""
+        robin = profiles.add("Robin")
+        self.pl.play_episode(self.number)
+        self.poll("PLAYING", 1)
+
+        def state(who):
+            with profiles.use(who):
+                return self.pl.state()
+
+        before = {who: state(who) for who in ("main", robin)}
+        self.assertEqual([s["track"]["marks_turn"] for s in before.values()], [0, 0])
+        podcastmarks.change({"id": "a" * 32, "episode": self.number, "position": 5})
+        self.assertNotEqual(events._still(state("main")), events._still(before["main"]))
+        self.assertEqual(events._still(state(robin)), events._still(before[robin]))
 
     def test_the_day_somebody_listened(self):
         """Half a minute without a pause, at home and away, never in private. At home its podcast is also tried again (server/episodeahead.py)."""

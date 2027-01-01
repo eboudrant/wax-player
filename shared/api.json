@@ -4,7 +4,7 @@
     "Admin": { "four_digits": "boolean" },
     "AlbumPage": { "merged": "boolean", "cover_source": "string", "cover_page": "string" },
     "SetDraft": { "merged": "boolean", "order_from": "string", "tracks": ["SetTrack"] },
-    "PlayingTrack": { "kind": "string", "podcast": "number", "short_title": "string", "published": "number", "waveform": "boolean", "meters": "boolean", "meters_coming": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" },
+    "PlayingTrack": { "kind": "string", "podcast": "number", "marks_turn": "number", "short_title": "string", "published": "number", "waveform": "boolean", "meters": "boolean", "meters_coming": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" },
     "PlaylistItem": { "kind": "string", "podcast": "number?", "short_title": "string", "published": "number", "position": "number", "played": "boolean", "bookmarks": "number", "can_play": "boolean", "why": "string", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" },
     "QueueItem": { "guest": "number", "kind": "string", "podcast": "number", "short_title": "string", "published": "number", "position": "number", "played": "boolean", "codec": "string", "bitrate": "number", "sample_rate": "number", "bits": "number" }
   },
