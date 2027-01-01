@@ -369,8 +369,8 @@ def auto_state() -> dict:
 
 
 def _matches(c: dict, album: dict) -> bool:
-    title = metadata.clean_title(album["title"])
-    if metadata._similar(metadata.clean_title(c.get("label", "")), title) < 0.8:
+    title, label = metadata.clean_title(album["title"]), metadata.clean_title(c.get("label", ""))
+    if metadata._similar(label, title) < 0.8 or metadata.numbers(label) != metadata.numbers(title):  # nobody looks at it: of a series, only the very one
         return False
     various = album["artist"].casefold() in ("", "various artists", "various", "va")
     return various or metadata._similar(c.get("artist", ""), album["artist"]) >= 0.6

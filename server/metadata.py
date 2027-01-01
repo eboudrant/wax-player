@@ -110,6 +110,17 @@ def _similar(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, x, y).ratio()
 
 
+def numbers(title: str) -> set[str]:
+    """Those of a series: "Office 97" and "Office 2007" are nearly the same letters, and two albums."""
+    return {n.lstrip("0") or "0" for n in re.findall(r"\d+", title or "")}
+
+
+def other_number(a: str, b: str) -> bool:
+    """Each title has a number that the other one lacks. One more on one side alone can be a year that somebody added."""
+    x, y = numbers(a), numbers(b)
+    return bool(x - y and y - x)
+
+
 def _lucene(s: str) -> str:
     return re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", s)
 
@@ -146,6 +157,8 @@ def find_release_group(title: str, artist: str, folder: str = "", year: int = 0)
         best, best_score = None, 0.0
         for rg in rgs:
             t, c = _similar(rg.get("title", ""), title), _similar(_credit(rg), artist)
+            if other_number(rg.get("title", ""), title):
+                continue
             if int(rg.get("score", 0)) >= MIN_SCORE and t >= 0.8 and c >= 0.6 and t + c > best_score:
                 best, best_score = rg, t + c
         return best
@@ -165,7 +178,7 @@ def find_release_group(title: str, artist: str, folder: str = "", year: int = 0)
         credits = rg.get("artist-credit", [])
         various = any(a.get("artist", {}).get("id") == VARIOUS_MBID or a.get("name", "").casefold() in VARIOUS for a in credits)
         named = bool(credits) and all(f" {_norm(a.get('name', ''))} " in folder_words for a in credits if _norm(a.get("name", "")))
-        if not (various or named):
+        if not (various or named) or other_number(rg.get("title", ""), title):
             continue
         t = max(_similar(rg.get("title", ""), title), _similar(rg.get("title", ""), name) if name else 0.0)
         score = t + (0.5 if named else 0.0)  # the artist the folder names beats the many "Various Artists" series volumes

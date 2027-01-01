@@ -52,6 +52,13 @@ class UrlTest(unittest.TestCase):
         self.assertFalse(covers._matches({"label": "Hi Scores", "artist": "Someone Else"}, album))
         self.assertTrue(covers._matches({"label": "Hi Scores", "artist": "Anyone"}, {"title": "Hi Scores", "artist": "Various Artists"}))
 
+    def test_of_a_series_only_the_very_one(self):
+        """Nearly the same letters, and another album."""
+        album = {"title": "Desk Lamp Office 97", "artist": "Various Artists"}
+        for label, same in (("Desk Lamp Office 97", True), ("Desk Lamp Office 2007", False), ("Desk Lamp Office 98", False), ("Desk Lamp Office", False)):
+            self.assertEqual(covers._matches({"label": label, "artist": "Various Artists"}, album), same, label)
+        self.assertTrue(covers._matches({"label": "Night Bus Vol. 2", "artist": "Mara"}, {"title": "Night Bus Vol. 02", "artist": "Mara"}))
+
 
 @unittest.skipIf(FFMPEG is None, "ffmpeg needed to make test files")
 class CoversTest(unittest.TestCase):
