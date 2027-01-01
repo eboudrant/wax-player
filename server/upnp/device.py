@@ -37,8 +37,13 @@ class _Stays(urllib.request.HTTPRedirectHandler):
         return None  # a device answers for itself
 
 
+_opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), _Stays()
+)  # one for all: making it costs some milliseconds, and a player is asked each second
+
+
 def _open(req, timeout: float):
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _Stays()).open(req, timeout=timeout)
+    return _opener.open(req, timeout=timeout)
 
 
 def _read(answer) -> bytes:
