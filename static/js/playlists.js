@@ -305,7 +305,7 @@ const Playlists = (() => {
       : gone ? esc(say('playlists.file_gone')) : [i.artist && artistLink(i.artist), albumLink(i, true)].filter(Boolean).join(' · ');
     return `
       <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="${words.from}"`}>
-        <button class="pl-handle" title="${words.move}" aria-label="${esc(say('playlists.move_about', { title }))}"><i class="bi bi-grip-vertical"></i></button>
+        <button class="pl-handle" title="${words.move}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('playlists.move_about', { title }))}"><i class="bi bi-grip-vertical"></i></button>
         <span class="line-art">${art}</span>
         <div class="pl-text min-w-0">
           <p ${gone ? 'data-act="row" tabindex="0"' : rowKey([title, i.artist].filter(Boolean).join(', '))} data-slide class="pl-title text-sm text-on-surface truncate">${esc(title)}</p>
@@ -408,6 +408,7 @@ const Playlists = (() => {
       drag?.cancel();  // its places are those of the lines that go now
       p.items = flow.sure;
       _drawPage();
+      PopMenu.undone();
     }
     // the next `rev` is not always mine: after a change made elsewhere, mine may have been nothing new, which does not count. Then the lines differ
     // in number, or, after a move, in their order, which the answer does not say: read again once all is quiet
@@ -459,9 +460,25 @@ const Playlists = (() => {
     _catchUp();
   }
 
+  /** One place, not by dragging. */
+  function _step(from, to) {
+    if (to >= shown) shown = to + 1;
+    _move(from, to);
+    _tellPlace(to);
+  }
+  const _tellPlace = at => sayAgain('playlist-say', say('playlists.moved', { title: shownTitle(page.items[at]), n: at + 1, total: page.items.length }));
+
+  function _moveMenu(handle) {
+    const { id } = page, item = Number(handle.closest('.pl-line').dataset.entry), at = () => (page?.id === id ? page.items.findIndex(i => i.item === item) : -1);  // read again meanwhile: another `page`, the same playlist
+    MoveMenu(item, {
+      title: shownTitle(page.items[at()]), place: () => [at(), page?.items?.length || 0], move: to => _step(at(), to), tell: () => _tellPlace(at()),
+      grip: () => $('playlist-body').querySelector(`.pl-line[data-entry="${item}"] .pl-handle`),
+    });
+  }
+
   function _listen() {
     const box = $('playlist-body');
-    drag = LineDrag(box, { line: '.pl-line', handle: '.pl-handle', moved: _move, stayed: _stayed });
+    drag = LineDrag(box, { line: '.pl-line', handle: '.pl-handle', moved: _move, stayed: _stayed, tapped: _moveMenu });
     box.addEventListener('click', e => {
       const row = e.target.closest('.pl-line');
       if (!row || e.target.closest('.pl-handle, .heart-btn')) return;
@@ -478,9 +495,7 @@ const Playlists = (() => {
       e.preventDefault();  // the list's own arrows (keys.js) go from line to line
       const item = Number(e.target.closest('.pl-line').dataset.entry), from = page.items.findIndex(i => i.item === item), to = from + by;
       if (from < 0 || to < 0 || to >= page.items.length) return;
-      if (to >= shown) shown = to + 1;
-      _move(from, to);
-      $('playlist-say').textContent = say('playlists.moved', { title: shownTitle(page.items[to]), n: to + 1, total: page.items.length });
+      _step(from, to);
       document.activeElement?.scrollIntoView({ block: 'nearest' });
     });
     document.addEventListener('keydown', _escape);
@@ -679,7 +694,7 @@ const Playlists = (() => {
   function _words() {
     if (said?.language !== Texts.language()) {
       const w = key => esc(say(key));
-      said = { language: Texts.language(), next: w('queue.play_next'), end: w('queue.add'), add: w('playlists.add_to'), more: w('common.more'), from: w('queue.play_from'), move: w('playlists.move'), out: w('common.remove') };
+      said = { language: Texts.language(), next: w('queue.play_next'), end: w('queue.add'), add: w('playlists.add_to'), more: w('common.more'), from: w('queue.play_from'), move: w('common.move_how'), out: w('common.remove') };
     }
     return said;
   }

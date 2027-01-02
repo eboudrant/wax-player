@@ -1318,6 +1318,31 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('.person-handle').first()).toBeFocused();
   });
 
+  test('profiles: moved without dragging, by the menu of the dots', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await expect(page.locator('.person-line')).toHaveCount(1);
+    await page.evaluate(async () => {
+      await apiPost('/api/profiles/main', { name: 'Anna' });
+      for (const name of ['Ben', 'Clara']) await apiPost('/api/profiles', { name });
+      await pollStatus();
+    });
+    const names = () => page.locator('.person-line .truncate').allTextContents(), item = name => page.getByRole('menuitem', { name });
+    await expect.poll(names).toEqual(['Anna', 'Ben', 'Clara']);
+    await page.getByRole('button', { name: 'Move Anna' }).click();
+    await item('Move down').click();
+    await expect(page).toHaveScreenshot('profiles-moved.png');
+    await item('Move down').press('Enter');
+    await expect(page.locator('#profile-say')).toHaveText('Anna, 3 of 3');
+    await item('Move down').press('Enter');  // the last place already
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
+    await expect.poll(known).toEqual(['Ben', 'Clara', 'Anna']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.person-handle').nth(2)).toBeFocused();
+    await expect(page.locator('#settings-profiles')).toBeVisible();  // Esc closed the menu, and nothing else
+  });
+
   test('profiles: a line is held while news come, moved while a failed order is read again, and a late answer', async ({ page }) => {
     await knows(page, 'main');
     await mockApi(page, { live: 'people' });
@@ -7770,6 +7795,29 @@ test.describe('Sets: albums grouped into one', () => {
     await page.keyboard.press('ArrowUp');
     expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
 
+    // without dragging: a tap on the handle, and Enter on it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);  // a drag opens none
+    await grip(0).click();
+    await page.getByRole('menuitem', { name: 'Move down' }).click();
+    expect(await names(page)).toEqual(['Slow Weather', 'Paper Lanterns']);
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await expect(page.getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeVisible();
+    await expect(grip(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Move up' }).press('Enter');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+    await page.keyboard.press('Escape');
+    await grip(0).press('ArrowDown');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await grip(1).press('ArrowUp');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 1 of 2');
+    await page.waitForTimeout(320);
+    await grip(0).evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));  // a screen reader's, without a press
+    await expect(page.locator('.pop-menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+
     await dialog(page).locator('.set-name').nth(1).fill('Slow');
     await dialog(page).locator('#set-search').fill('harbour lights');  // another album added
     await dialog(page).locator('#set-found .set-add').first().click();
@@ -8853,6 +8901,7 @@ test.describe('new versions (updates.js)', () => {
     expect(asked).toEqual([{ opened: true }]);
     await expect(page.locator('#updates-latest')).toContainText('1.2.3');
     await page.goto('/#library');
+    await expect(page.locator('#library-grid')).toBeVisible();  // left for sure: two addresses at once are one change for the page
     await page.goto('/#settings/updates');  // another time: one is out
     await expect(page.locator('#updates-latest')).toContainText('1.3.0');
     await expect(page.locator('[data-settings-sum="updates"]')).toContainText('1.3.0 available');
@@ -10318,6 +10367,64 @@ test.describe('playlists', () => {
     await expect.poll(() => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title))).toEqual([before[1], before[0], ...before.slice(2)]);
     await page.reload();  // as the server has it
     await expect.poll(() => titles(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+  });
+
+  test('a line is moved without dragging: a tap on its handle opens Move up and Move down', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page), item = name => page.getByRole('menuitem', { name }), handle = n => page.locator('.pl-line').nth(n).locator('.pl-handle');
+    await expect(handle(1)).toHaveAccessibleName(`Move ${before[1]}`);
+    await handle(1).evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const size = await handle(1).evaluate(el => {  // what a finger hits, though less is seen
+      const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, mine = (x, y) => document.elementFromPoint(x, y)?.closest('.pl-handle') === el;
+      const far = (dx, dy) => { let n = 0; while (n < 60 && mine(x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
+      return [far(-1, 0) + far(1, 0) + 1, far(0, -1) + far(0, 1) + 1];
+    });
+    expect(Math.min(...size)).toBeGreaterThanOrEqual(43);  // 44, read in whole pixels
+    await handle(1).click();
+    await expect(page.locator('.pop-head-name')).toHaveText(before[1].split(/\s+\/\s+/).join('\n'));
+    await item('Move down').click();
+    await item('Move down').click();  // the menu stays, and goes along
+    await expect.poll(() => titles(page)).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[1]}: 4 of ${before.length}`);
+    await expect(handle(3)).toHaveAttribute('aria-expanded', 'true');
+    const known = () => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title));
+    await expect.poll(known).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(3)).toBeFocused();
+    await handle(0).press('Enter');
+    await expect(item('Move up')).toHaveAttribute('aria-disabled', 'true');
+    await item('Move up').press('Enter');  // at the end: it stays, and says where it is
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[0]}: 1 of ${before.length}`);
+    await expect(item('Move up')).toBeFocused();
+    await page.keyboard.press('Escape');
+    // a drag that ends where it began opens no menu
+    await page.evaluate(() => document.querySelectorAll('.pl-line')[2].scrollIntoView({ block: 'center' }));
+    const b = await handle(2).boundingBox();
+    await page.mouse.move(b.x + 8, b.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 8, b.y + 34, { steps: 3 });
+    await page.mouse.move(b.x + 8, b.y + 20, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // the playlist is read again while the menu is open, and says something else: the menu still moves its line
+    const now = await titles(page);
+    await handle(1).click();
+    await page.evaluate(() => { const real = apiGet; window.apiGet = apiGet = async path => { const got = await real(path); if (got.items) got.items[0].liked = !got.items[0].liked; return got; }; });
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[1], ...now.slice(3)]);
+    await page.waitForTimeout(300);
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[3], now[1], ...now.slice(4)]);
+    await handle(3).click();  // the button of the menu, drawn again meanwhile: a press closes it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // not saved: the lines go back, and the menu goes
+    await page.route('**/api/playlists/**', r => r.abort());
+    await handle(2).click();
+    await item('Move up').click();
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(2)).toBeFocused();
   });
 
   test('review: a double click takes one track out, not two', async ({ page }) => {

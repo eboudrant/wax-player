@@ -226,7 +226,7 @@ const Profiles = (() => {
         </span>
         ${several() && p.id !== here ? `<button class="btn-ghost-new" data-profile="${esc(p.id)}" data-on-click="Profiles.choose(this.dataset.profile)">Listen as</button>` : ''}
         <button class="track-action" data-profile="${esc(p.id)}" data-on-click="Profiles.edit(this.dataset.profile)" title="Edit" aria-label="Edit ${esc(p.name)}"><i class="bi bi-pencil"></i></button>
-        ${several() ? `<button class="person-handle" title="Move" aria-label="Move ${esc(p.name)}: arrow keys, up or down"><i class="bi bi-grip-vertical"></i></button>` : ''}
+        ${several() ? `<button class="person-handle" title="${esc(say('common.move_how'))}" aria-label="Move ${esc(p.name)}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-grip-vertical"></i></button>` : ''}
       </div>`).join('');
     if (held) _handle(held)?.focus();
   }
@@ -273,7 +273,7 @@ const Profiles = (() => {
       let r, sent;
       do {
         sent = ordered;
-        r = await _post('/api/profiles/order', { ids: sent });
+        r = await _post('/api/profiles/order', { ids: sent }, 20000);
         sure = sent;
       } while (sent !== ordered);
       ordered = null;
@@ -285,6 +285,7 @@ const Profiles = (() => {
       list = _inOrder(list);
       ordered = null;
       _drawLines();
+      PopMenu.undone();
       toast('Could not save the order', 'error');
     }
     ordering = false;
@@ -292,9 +293,16 @@ const Profiles = (() => {
     pollStatus();
   }
 
+  const _tellPlace = id => sayAgain('profile-say', `${find(id)?.name}, ${_drawn().indexOf(id) + 1} of ${_drawn().length}`);
+
+  function _moveMenu(handle) {
+    const id = handle.closest('.person-line').dataset.profile, at = () => _drawn().indexOf(id);
+    MoveMenu(id, { title: find(id)?.name || '', place: () => [at(), _drawn().length], move: to => { _move(at(), to); _tellPlace(id); }, tell: () => _tellPlace(id), grip: () => _handle(id) });
+  }
+
   const _lines = $('settings-profiles');
   if (_lines) {  // not in the component lab
-    drag = LineDrag(_lines, { line: '.person-line', handle: '.person-handle', moved: _move, stayed: _stayed });
+    drag = LineDrag(_lines, { line: '.person-line', handle: '.person-handle', moved: _move, stayed: _stayed, tapped: _moveMenu });
     _lines.addEventListener('keydown', e => {
       const by = { ArrowUp: -1, ArrowDown: 1 }[e.key], handle = e.target.closest('.person-handle');
       if (!by || !handle) return;
@@ -302,7 +310,7 @@ const Profiles = (() => {
       const id = handle.closest('.person-line').dataset.profile, ids = _drawn(), from = ids.indexOf(id), to = from + by;
       if (to < 0 || to >= ids.length) return;
       _move(from, to);
-      $('profile-say').textContent = `${find(id)?.name}, ${to + 1} of ${ids.length}`;
+      _tellPlace(id);
       _handle(id)?.scrollIntoView({ block: 'nearest' });
     });
   }
@@ -356,8 +364,9 @@ const Profiles = (() => {
     $('profile-error').textContent = '';
   }
 
-  async function _post(path, body) {
-    const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+  async function _post(path, body, patience = 0) {  // ms, 0: as long as it takes
+    const signal = patience ? AbortSignal.timeout?.(patience) : undefined;
+    const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body), signal });
     const answer = await r.json();
     if (!r.ok) throw new Error(answer.error || 'Could not save');
     return answer;
