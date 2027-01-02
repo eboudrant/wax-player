@@ -38,7 +38,7 @@ function _setupRender() {
 function _setupButtons(nextLabel, nextEnabled, hint = '') {
   const next = document.getElementById('setup-next');
   next.innerHTML = nextLabel;
-  Locked.set(next, nextEnabled ? '' : 'Add the folder of your music first.');
+  Locked.set(next, nextEnabled ? '' : say('setup.folder_first'));
   document.getElementById('setup-hint').textContent = hint;
 }
 
@@ -48,9 +48,8 @@ function _setupFolderStep() {
   const folders = _setupFolders();
   document.getElementById('setup-step').dataset.html = '';  // the device step draws itself again after Back
   document.getElementById('setup-step').innerHTML = `
-    <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Where is your music?</h2>
-    <p class="text-sm text-on-surface-v mb-8">Choose the folder that holds your FLAC, MP3, WAV, AIFF and AAC (.m4a) files. Wax Player only reads it:
-      nothing is moved, renamed or retagged. You can add more folders later in Settings.</p>
+    <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">${esc(say('setup.folder'))}</h2>
+    <p class="text-sm text-on-surface-v mb-8">${esc(say('setup.folder_about'))}</p>
     <div id="setup-folders" class="space-y-2 mb-6">${folders.map(f => `
       <div class="flex items-center gap-3 bg-surface-low rounded-lg px-4 py-3">
         <i class="bi bi-folder2-open text-primary text-xl"></i>
@@ -60,12 +59,12 @@ function _setupFolderStep() {
     <div class="bg-surface-low rounded-lg p-2">
       <div class="flex items-center justify-between gap-2 px-2 pb-2">
         <span id="setup-path" class="font-mono text-xs text-outline break-all"></span>
-        <button class="btn-primary-new shrink-0" data-on-click="setupAddFolder()"><i class="bi bi-plus-lg"></i> Use this folder</button>
+        <button class="btn-primary-new shrink-0" data-on-click="setupAddFolder()"><i class="bi bi-plus-lg"></i> ${esc(say('setup.folder_use'))}</button>
       </div>
       <div id="setup-browser" class="max-h-72 overflow-y-auto"></div>
     </div>
-    <p class="text-xs text-outline mt-3">In Docker, the music must be mounted into the container first (e.g. <code>-v /path/to/music:/music:ro</code>).</p>`;
-  _setupButtons('Next <i class="bi bi-arrow-right"></i>', folders.length > 0, folders.length ? '' : 'Add a folder to continue');
+    <p class="text-xs text-outline mt-3">${sayHtml('setup.folder_docker', { example: '-v /path/to/music:/music:ro' }, { example: v => `<code>${v}</code>` })}</p>`;
+  _setupButtons(`${esc(say('setup.next'))} <i class="bi bi-arrow-right"></i>`, folders.length > 0, folders.length ? '' : say('setup.folder_hint'));
   setupBrowse(_setup.path || (folders[0] ? '' : '~'));
 }
 
@@ -79,7 +78,7 @@ async function setupBrowse(path) {
     r = await res.json();
     if (!res.ok) throw new Error(r.error);
   } catch (e) {
-    box.innerHTML = `<p class="text-sm text-danger px-2 py-2">${esc(e.message || 'Cannot open this folder')}</p>`;
+    box.innerHTML = `<p class="text-sm text-danger px-2 py-2">${esc(e.message || say('setup.folder_closed'))}</p>`;
     return;
   }
   _setup.path = r.path;
@@ -87,7 +86,7 @@ async function setupBrowse(path) {
   const row = (icon, label, p) => `<button class="queue-row w-full text-left" data-path="${esc(p)}" data-on-click="setupBrowse(this.dataset.path)">
       <i class="bi ${icon} text-outline text-lg"></i><span class="text-sm text-on-surface truncate">${esc(label)}</span><span></span></button>`;
   box.innerHTML = (r.parent ? row('bi-arrow-90deg-up', '..', r.parent) : '') +
-    (r.folders.map(f => row('bi-folder', f, `${r.path.replace(/\/$/, '')}/${f}`)).join('') || '<p class="text-xs text-outline px-2 py-1">No sub-folders.</p>');
+    (r.folders.map(f => row('bi-folder', f, `${r.path.replace(/\/$/, '')}/${f}`)).join('') || `<p class="text-xs text-outline px-2 py-1">${esc(say('setup.no_folders'))}</p>`);
 }
 
 async function setupAddFolder() {
@@ -97,9 +96,9 @@ async function setupAddFolder() {
     if (!r.ok) throw new Error(s.error);
     _setup.state.folders = s.folders;
     _setup.path = '';
-    toast('Folder added, scanning it now', 'success');
+    toast(say('setup.folder_added'), 'success');
   } catch (e) {
-    toast(e.message || 'Could not add this folder', 'error');
+    toast(e.message || say('setup.folder_not_added'), 'error');
     return;
   }
   _setupFolderStep();
@@ -126,24 +125,23 @@ async function _setupDeviceStep() {
       ${d.selected ? '<i class="bi bi-check2 text-primary"></i>' : ''}
     </button>`).join('');
   const html = `
-    <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Where do you listen?</h2>
-    <p class="text-sm text-on-surface-v mb-8">Wax Player plays on UPnP / DLNA players on your network: streamers, amplifiers, AV receivers,
-      some speakers and TVs. The music goes straight from Wax Player to the device, without transcoding.</p>
+    <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">${esc(say('setup.device'))}</h2>
+    <p class="text-sm text-on-surface-v mb-8">${esc(say('setup.device_about'))}</p>
     <div class="space-y-2">${list || `<p class="text-sm text-outline bg-surface-low rounded-lg px-4 py-4">
-      ${r.searching ? 'Searching your network…' : `No device found yet. Check that it is on and on the same network as Wax Player.
-        <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: “This browser”, with the speaker button at the top.</span>`}</p>`}</div>
+      ${r.searching ? esc(say('setup.searching')) : `${esc(say('setup.no_device'))}
+        <span class="block mt-2 text-on-surface-v">${esc(say('setup.no_device_browser'))}</span>`}</p>`}</div>
     <div class="flex justify-center pt-4">
       <button class="btn-ghost-new" data-on-click="setupSearchDevices()" ${r.searching ? 'disabled' : ''}>
-        ${r.searching ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…'
-          : '<i class="bi bi-arrow-repeat"></i> Search again'}</button>
+        ${r.searching ? `<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> ${esc(say('setup.searching_short'))}`
+          : `<i class="bi bi-arrow-repeat"></i> ${esc(say('setup.search_again'))}`}</button>
     </div>`;
   const box = document.getElementById('setup-step');
   if (box.dataset.html !== html) {  // a redraw under the pointer would swallow the click
     box.dataset.html = html;
     box.innerHTML = html;
   }
-  _setupButtons(selected ? 'Next <i class="bi bi-arrow-right"></i>' : 'Skip for now <i class="bi bi-arrow-right"></i>', true,
-    selected ? '' : 'You can choose later with the speaker button');
+  _setupButtons(`${esc(say(selected ? 'setup.next' : 'setup.skip'))} <i class="bi bi-arrow-right"></i>`, true,
+    selected ? '' : say('setup.device_hint'));
   clearTimeout(_setup.poll);  // one search at a time
   _setup.poll = setTimeout(_setupDeviceStep, r.searching ? 1000 : 4000);
 }
@@ -160,7 +158,7 @@ async function setupSelectDevice(udn) {
     const s = await apiPost('/api/renderers/select', { udn });
     if (typeof _applyState === 'function') _applyState(s);
   } catch (e) {
-    toast('Could not select this device', 'error');
+    toast(say('setup.device_failed'), 'error');
   }
   _setupDeviceStep();
 }
@@ -171,25 +169,25 @@ function _setupOnlineStep() {
   const locked = _setup.state.metadata_online_locked;
   const card = (value, icon, title, text) => `
     <button class="w-full flex items-start gap-4 rounded-lg px-4 py-4 text-left transition-colors ${_setup.online === value ? 'bg-primary/15 ring-1 ring-primary/50' : 'bg-surface-low hover:bg-surface-high'}"
-            data-on-click="setupChooseOnline(${value})" ${Locked.html(locked && _setup.online !== value && 'The project file of this server says so, with METADATA_ONLINE.')} aria-pressed="${_setup.online === value}">
+            data-on-click="setupChooseOnline(${value})" ${Locked.html(locked && _setup.online !== value && say('setup.online_locked'))} aria-pressed="${_setup.online === value}">
       <i class="bi ${icon} text-xl ${_setup.online === value ? 'text-primary' : 'text-outline'} mt-0.5"></i>
       <span class="flex-1">
-        <span class="block text-sm text-on-surface font-medium">${title}</span>
-        <span class="block text-xs text-outline mt-1">${text}</span>
+        <span class="block text-sm text-on-surface font-medium">${esc(title)}</span>
+        <span class="block text-xs text-outline mt-1">${esc(text)}</span>
       </span>
       ${_setup.online === value ? '<i class="bi bi-check2 text-primary"></i>' : ''}
     </button>`;
   const box = document.getElementById('setup-step');
   box.dataset.html = '';
   box.innerHTML = `
-    <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">Album info and covers</h2>
-    <p class="text-sm text-on-surface-v mb-8">Wax Player can complete your library with release dates, labels, album stories and missing covers.</p>
+    <h2 id="setup-title" class="font-headline font-bold text-3xl md:text-4xl text-on-surface mb-3">${esc(say('setup.online'))}</h2>
+    <p class="text-sm text-on-surface-v mb-8">${esc(say('setup.online_about'))}</p>
     <div class="space-y-2">
-      ${card(true, 'bi-globe2', 'Look them up online', 'Album titles and artists are sent to MusicBrainz, Wikipedia, Apple and Deezer. No account needed.')}
-      ${card(false, 'bi-wifi-off', 'Stay offline', 'Only the tags and covers in your files are used. Nothing leaves your network, unless you set it up yourself.')}
+      ${card(true, 'bi-globe2', say('setup.online_yes'), say('setup.online_yes_about'))}
+      ${card(false, 'bi-wifi-off', say('setup.online_no'), say('setup.online_no_about'))}
     </div>
-    ${locked ? '<p class="text-xs text-outline mt-3">Set by the METADATA_ONLINE environment variable.</p>' : ''}`;
-  _setupButtons('<i class="bi bi-play-fill"></i> Start listening', true, 'Your library is scanned next');
+    ${locked ? `<p class="text-xs text-outline mt-3">${esc(say('setup.online_set'))}</p>` : ''}`;
+  _setupButtons(`<i class="bi bi-play-fill"></i> ${esc(say('setup.start'))}`, true, say('setup.online_hint'));
 }
 
 function setupChooseOnline(value) {
@@ -217,13 +215,13 @@ async function setupNext(e) {
     await apiPost('/api/setup/finish', { metadata_online: _setup.online });
   } catch (e) {
     next.disabled = false;
-    toast('Could not save the setup', 'error');
+    toast(say('setup.not_saved'), 'error');
     return;
   }
   clearTimeout(_setup.poll);
   document.getElementById('setup-wizard').classList.add('hidden');
   document.body.style.overflow = '';
-  toast('Scanning your music', 'success');
+  toast(say('setup.scanning'), 'success');
   _syncAskedAt = Date.now();
   pollStatus();
 }
