@@ -117,7 +117,7 @@ test('the rules of a language are made once, not for each text', () => {
   box.Intl = { PluralRules: counted(Intl.PluralRules), NumberFormat: counted(Intl.NumberFormat) };
   box.say('sleep.in_minutes_long', { n: 1 });
   const first = made;
-  for (let n = 0; n < 1000; n++) box.say('sleep.in_minutes_long', { n });
+  for (let n = 0; n < 1000; n++) [box.say('sleep.in_minutes_long', { n }), box.Texts.short(n / 7, n % 2), box.Texts.percent(n / 1000), box.Texts.number(n)];
   assert.ok(first > 0 && made === first, `${first}, then ${made}`);
 });
 

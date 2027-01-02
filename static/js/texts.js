@@ -28,7 +28,10 @@ const Texts = (() => {
   const rulesOf = lang => {
     if (!rules[lang]) {
       const at = localeOf(lang);
-      rules[lang] = { at, plural: new Intl.PluralRules(lang), number: new Intl.NumberFormat(at), percent: new Intl.NumberFormat(at, { style: 'percent' }) };
+      const short = least => new Intl.NumberFormat(at, { useGrouping: false, minimumFractionDigits: least, maximumFractionDigits: 1 });
+      rules[lang] = {
+        at, plural: new Intl.PluralRules(lang), number: new Intl.NumberFormat(at), percent: new Intl.NumberFormat(at, { style: 'percent' }), short: [short(0), short(1)],
+      };
     }
     return rules[lang];
   };
@@ -79,7 +82,7 @@ const Texts = (() => {
     /** 0.123 -> "12%" */
     percent: share => rulesOf(spoken()).percent.format(share),
     /** For a number before a unit: 1.5 -> "1.5", 1000 -> "1000"; 2 -> "2", or "2.0" with `least` 1. */
-    short: (n, least = 0) => n.toLocaleString(rulesOf(spoken()).at, { useGrouping: false, minimumFractionDigits: least, maximumFractionDigits: 1 }),
+    short: (n, least = 0) => rulesOf(spoken()).short[least].format(n),
     locale: () => rulesOf(spoken()).at,
   };
 })();
