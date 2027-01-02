@@ -17,7 +17,8 @@ graph LR
     Server -.->|album info, covers| Online
 ```
 
-- Server: Python's standard library, no packages. `ffmpeg` and `ffprobe` read the music.
+- Server: Python's standard library, no packages. `ffmpeg` and `ffprobe` read the music. This is the one that every release has.
+- **The next server**, in Kotlin: [below](#the-server-in-kotlin). In no release yet.
 - Page: Tailwind and plain JavaScript. Its style, icons and fonts are in the app: the page needs no internet. See its [design showcase](https://eboudrant.github.io/wax-player/design/).
 
 Where it keeps things: [Data storage](configuration.md#data-storage).
@@ -51,6 +52,21 @@ The page tests run Playwright in Docker against a mocked API with invented data
 - Two changes to the file that conflict: make it again, never join it by hand.
 
 Every change goes through a pull request with a note in [`CHANGES/`](../CHANGES).
+
+## The server in Kotlin
+
+[`server-kotlin/`](../server-kotlin) is the Python server converted line by line: one program for Linux, without Python or Java. No release, image or update has it yet.
+How it is written, built and tested: its [README](../server-kotlin/README.md) and [BUILD.md](../server-kotlin/BUILD.md).
+
+| A change | Where |
+|---|---|
+| A fix | in both servers, in Python first, with its test in both |
+| A new feature of the server | in Kotlin only: a word in `/api/hello`, a page in `server-kotlin/shared/`, a line in `server-kotlin/tools/new.txt` |
+| The web app | one for both. What only the Kotlin server can is shown only when the server says so |
+
+The check **Kotlin** compiles it and runs its tests on GitHub, when `server-kotlin/`, `shared/` or the check itself changes.
+
+## The rest
 
 **The demo site** is made from [`demo/`](../demo) by `python3 demo/build.py`, into `_site/`: the real page, with a pretend server in the
 browser, an invented listener, and the invented albums of [`demo/demo-albums.js`](../demo/demo-albums.js). Nothing makes a sound: the pretend devices only

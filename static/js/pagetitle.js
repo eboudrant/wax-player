@@ -11,9 +11,9 @@ const PageTitle = (() => {
     if (NowPlaying.isOpen()) return 'Now Playing';
     if (currentView === 'stats') return 'Stats';
     if (currentView === 'settings') return SettingsNav.name();
-    const top = document.querySelector(`#view-${currentView} [data-page-name]`)?.textContent.trim();
-    if (currentView !== 'library') return top || '';
-    return (browseValue && top) || document.querySelector(`#browse-tabs [data-mode="${browseMode}"]`)?.textContent || '';
+    const top = () => document.querySelector(`#view-${currentView} [data-page-name]`)?.textContent.trim();
+    if (currentView !== 'library') return top() || '';
+    return (browseValue && top()) || document.querySelector(`#browse-tabs [data-mode="${browseMode}"]`)?.textContent || '';
   }
 
   function _show() {

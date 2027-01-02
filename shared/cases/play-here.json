@@ -1,5 +1,23 @@
 {
   "about": "Playing in the browser, or in another client that plays: what the server answers to a sync (server/browser.py), and what is then heard. `uri`: the track, `next`: what follows it (the page fetches it later, and is not asked), `at`: where, in seconds. `goes`: the track goes on to that second. `ends`: it ends, and the next one follows by itself. `says`: what the next sync tells the server.",
+  "first_about": "Which device a client shows when it is opened. `new`: it was never opened before, or all that it knew was cleared. `began`: it began with itself by this rule, and no device was chosen since. `on`: the device that it showed last, or \"\"; with `began` a room that was only shown. `saved`: the device the server has for who chose none. `plays`: the room where music plays now, or \"\". `queue`: the setting Queue, auto, device or shared. `can_play`: it can play by itself. `stand`: opened at the address for a device on a stand. `outside`: away from home. `shows`: \"itself\", or the device. Only as it is opened: while somebody looks at it, it never goes to another device by itself. What is pressed in a room that was only shown (Play, Pause, the volume) is a choice: `began` is over.",
+  "first": [
+    { "name": "New, and nothing chosen: itself", "new": true, "began": false, "on": "", "saved": "hifi", "plays": "", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "itself" },
+    { "name": "New, and a room plays: that room", "new": true, "began": false, "on": "", "saved": "hifi", "plays": "kitchen", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "kitchen" },
+    { "name": "That room was only shown, and is quiet now: back to itself", "new": false, "began": true, "on": "kitchen", "saved": "hifi", "plays": "", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "itself" },
+    { "name": "That room was only shown, and another one plays now: that one", "new": false, "began": true, "on": "kitchen", "saved": "hifi", "plays": "bath", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "bath" },
+    { "name": "That room still plays: it stays", "new": false, "began": true, "on": "kitchen", "saved": "hifi", "plays": "kitchen", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "kitchen" },
+    { "name": "Something was pressed in that room, so it was chosen: it stays", "new": false, "began": false, "on": "kitchen", "saved": "hifi", "plays": "", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "kitchen" },
+    { "name": "It began with itself, and nothing plays: itself", "new": false, "began": true, "on": "itself", "saved": "hifi", "plays": "", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "itself" },
+    { "name": "A device was chosen, in the first setup or later: it stays", "new": false, "began": false, "on": "kitchen", "saved": "hifi", "plays": "", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "kitchen" },
+    { "name": "Used before this rule came, and never chose: as it was", "new": false, "began": false, "on": "", "saved": "hifi", "plays": "", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "hifi" },
+    { "name": "New, a queue for each device: itself, whatever plays", "new": true, "began": false, "on": "", "saved": "hifi", "plays": "kitchen", "queue": "device", "can_play": true, "stand": false, "outside": false, "shows": "itself" },
+    { "name": "New, one queue for everyone: the common device", "new": true, "began": false, "on": "", "saved": "hifi", "plays": "", "queue": "shared", "can_play": true, "stand": false, "outside": false, "shows": "hifi" },
+    { "name": "New, and it cannot play: the saved one", "new": true, "began": false, "on": "", "saved": "hifi", "plays": "", "queue": "auto", "can_play": false, "stand": false, "outside": false, "shows": "hifi" },
+    { "name": "New, on a stand: the saved one", "new": true, "began": false, "on": "", "saved": "hifi", "plays": "", "queue": "auto", "can_play": true, "stand": true, "outside": false, "shows": "hifi" },
+    { "name": "Away from home: always itself", "new": false, "began": false, "on": "kitchen", "saved": "hifi", "plays": "kitchen", "queue": "auto", "can_play": true, "stand": false, "outside": true, "shows": "itself" },
+    { "name": "New, and the server has no device yet: itself", "new": true, "began": false, "on": "", "saved": "", "plays": "", "queue": "auto", "can_play": true, "stand": false, "outside": false, "shows": "itself" }
+  ],
   "cases": [
     {
       "name": "A track, a pause, and on again",

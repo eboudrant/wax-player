@@ -1,5 +1,6 @@
 # What may differ between the program and Python's server, one on a line: the part, and words that its difference holds. Each with its reason above it.
 # `proof.py` counts such a difference as known. Nothing stands here that nobody has looked at.
+# In the debug access (/mcp) `library` says "kotlin" and its version where Python's says "python". It has no line here: these tests ask nothing there, as it is off in them.
 #
 # a version of HTTP that there is not: Python 3.14.11 refuses it with headers, 3.14.3, which Kotlin follows, with the page alone
 both   GET / HTTP/9.9

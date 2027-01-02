@@ -1,12 +1,44 @@
 # Wax Everywhere: listen when you are away from home
 
 > **New, and tried in one way so far:** with Google and a Cloudflare Tunnel, from a computer and from a phone away from home. The other ways in step 4 are written
-> from their makers' pages and not tried yet. If only you listen away from home, [Tailscale or a VPN](../README.md#away-from-home) does it with nothing open.
+> from their makers' pages and not tried yet. If only you listen away from home, [Tailscale](#only-you-listen-tailscale) does it with nothing open.
 
 You open `https://music.example.com` on any phone or computer, sign in with your Google account, and your music plays there. An evening, once.
 In Wax Player this is called **Wax Everywhere**, and so is its page in the settings. In app-2026.26 and before, that page is called *Outside*.
 
 `music.example.com` stands for a name of your own everywhere on this page. `192.168.1.20` stands for your NAS.
+
+## Which way, and is it https?
+
+| Where you listen | What to use | The address |
+|---|---|---|
+| At home | nothing more | `http`, at port 8780. It stays so, as many players cannot play from https |
+| Away, only you | Tailscale, below | `http` too. Tailscale encrypts it already |
+| Away, others too | Wax Everywhere, the rest of this page | always `https` |
+
+## Only you listen: Tailscale
+
+[Tailscale](https://tailscale.com) is a private network between your own devices. There is nothing to set in Wax Player and no port to open, and you have all of it, as at home:
+the settings and your players too. The address in step 2 is tried over a real Tailscale network, the short name not yet.
+
+1. Install Tailscale on the NAS and on your phone or computer, and sign in with the same account on both. For a Synology take the package from
+   [Tailscale's page](https://tailscale.com/kb/1131/synology), not from the Package Center: Tailscale no longer supports that one.
+   Tailscale signs a device out after about 180 days. Turn that off for the NAS: Tailscale's admin console > **Machines** > the NAS's menu > **Disable key expiry**.
+   Only for the NAS, not for your phone. A device you lost or gave away: remove it there, under **Machines**.
+2. Away from home, with Tailscale on, open `http://100.x.y.z:8780`, with the address that the Tailscale app shows beside the NAS.
+   Or by the NAS's short name in that app, for example `http://nas:8780`. It needs Tailscale's *MagicDNS*, which is on unless somebody turned it off.
+   The long name that ends in `.ts.net` may not open: browsers turn it into https.
+
+Everybody in your Tailscale network, and everybody you share the NAS with there, has all of it without signing in, the settings too. For others, use Wax Everywhere.
+
+- **It needs no https:** Tailscale encrypts everything on the way. Type `http://` and `:8780` in full, as a browser may make https of it. "Not secure" only means that the browser cannot
+  see Tailscale's encryption.
+- **Never use Tailscale Funnel for port 8780.** It is open to the whole internet, and that port has no sign-in.
+- Music goes out as it is, which counts on mobile data. *Compressed music away from home* works through Wax Everywhere only.
+- It does not open, and the NAS's firewall is on? Allow the addresses `100.64.0.0` with the mask `255.192.0.0`, for port 8780 only, not for all ports (Control Panel > Security >
+  Firewall).
+
+The rest of this page is for others too, or for any browser without Tailscale.
 
 ## How it works
 
@@ -24,7 +56,7 @@ your name. Your NAS has one built in.
 **Only at home there is:** the settings, your players, and changing covers or albums.
 
 **Good to know before you decide.** An open address is tried by strangers every day, and it never becomes free of risk. Whoever gets into your Google
-account gets in here too. If only you listen away from home, Tailscale does it with nothing open.
+account gets in here too. If only you listen away from home, [Tailscale](#only-you-listen-tailscale) does it with nothing open.
 
 ## Before you begin
 

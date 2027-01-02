@@ -43,7 +43,7 @@ async function _renderFolders() {
         <p class="font-mono text-sm text-on-surface break-all">${esc(f.display)}</p>
         <p class="text-xs text-outline">${f.tracks.toLocaleString()} tracks${f.primary ? ' · primary folder' : ` · @${esc(f.name)}`}${f.available ? '' : ' · <span class="text-amber">not available right now, its tracks are kept</span>'}</p>
       </div>
-      <button class="btn-ghost-new" ${only ? 'disabled title="The library needs at least one folder"' : ''} data-name="${esc(f.name)}" data-on-click="removeFolder(this.dataset.name, this)">
+      <button class="btn-ghost-new" ${Locked.html(only && 'The library needs at least one folder. Add another one first.')} data-name="${esc(f.name)}" data-on-click="removeFolder(this.dataset.name, this)">
         <i class="bi bi-x-lg"></i> Remove</button>
     </div>`).join('');
   const tracks = s.folders.reduce((n, f) => n + (f.tracks || 0), 0);
@@ -483,13 +483,16 @@ async function renderExperiments() {
   }));
 }
 
+/** Why it cannot be turned on, in the server's words. What it names of the settings leads there. */
+const _whyOff = off => esc(off).replace('Wax Everywhere', '<a class="update-link" href="#settings/outside">Wax Everywhere</a>');
+
 function _showExperiment(x, s) {
   if (s.built === false) return;  // not even named: its box stays hidden
   document.getElementById(x.box).classList.remove('hidden');
   document.getElementById(x.box).innerHTML = `
     <label class="flex items-center gap-4">
-      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off) : x.says}</span></span>
-      <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} data-on-change="setExperiment(this, '${x.path}')">
+      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${x.says}</span>${s.off ? `<span class="block text-xs text-on-surface mt-1">${_whyOff(s.off)}</span>` : ''}</span>
+      <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${Locked.html(!s.on && s.off)} data-on-change="setExperiment(this, '${x.path}')">
     </label>`;
   if (!EXPERIMENTS.includes(x)) return;
   _experimentsOn[x.path] = s.on;
@@ -551,7 +554,7 @@ function _renderScanSummary(scan) {
   left.textContent = scan.running ? '' : leftOutText(scan);
   left.classList.toggle('hidden', !left.textContent);
   if (scan.running) {
-    el.textContent = `Scanning: ${scan.phase}${scan.total ? ` ${scan.done}/${scan.total}` : ''}…`;
+    el.textContent = ScanSays.goes(scan);
   } else if (scan.finished_at) {
     const c = scan.changes || {};
     el.textContent = `Last scan ${new Date(scan.finished_at * 1000).toLocaleString()}: ${_count(c.files ?? '?', 'file')}, ${_count(c.albums ?? '?', 'album')}` +
@@ -742,7 +745,7 @@ async function renderTrash() {
   document.getElementById('settings-removal').classList.toggle('hidden', !t.trash_files);  // the Careful box: only with something to empty
   SettingsNav.tidy({ trash: t.trash_files });
   document.getElementById('trash-usage').textContent = `Trash: ${t.trash_files} file${t.trash_files === 1 ? '' : 's'}, ${fmtSize(t.trash_size)}. Restore them by hand, or empty it.`;
-  document.getElementById('trash-empty').disabled = !t.local || !t.writable;
+  Locked.set(document.getElementById('trash-empty'), _canRemove() ? '' : !t.local ? 'You can do this only on your local network.' : 'Wax Player can only read the music folder. To empty the trash, give it write access.');
 }
 
 function _removalHelp(t) {
@@ -903,7 +906,7 @@ function _renderDuplicateBar() {
       <button class="btn-ghost-new text-xs" data-on-click="selectDuplicates('same')" title="Copies made of the same files: the safest to fix">Select the same files</button>
       ${_selected.size ? '<button class="btn-ghost-new text-xs" data-on-click="selectDuplicates(\'none\')">Clear</button>' : ''}
       <span class="flex-1"></span>
-      <button id="fix-selected" class="btn-ghost-new btn-danger text-xs" ${n ? '' : 'disabled'} data-on-click="startFixSelected()">
+      <button id="fix-selected" class="btn-ghost-new btn-danger text-xs" ${Locked.html(!n && 'Select something to fix.')} data-on-click="startFixSelected()">
         <i class="bi bi-trash3"></i> Fix selected${n ? ` (${n})` : ''}…</button>
     </div>`;
 }
@@ -967,14 +970,17 @@ function _confirmStep2(expected, label, run, exact = false, icon = 'bi-trash3') 
              class="w-full bg-surface-low border border-outline-v/40 rounded-md text-sm text-on-surface py-2 px-3">
       <div class="flex justify-end gap-2 pt-1">
         <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
-        <button id="remove-go" class="btn-danger-solid" disabled><i class="bi ${icon}"></i> ${esc(label)}</button>
+        <button id="remove-go" class="btn-danger-solid"><i class="bi ${icon}"></i> ${esc(label)}</button>
       </div>
     </div>`);
   const input = document.getElementById('remove-typed');
   const go = document.getElementById('remove-go');
   const same = v => exact ? v.trim() === expected : _plainTitle(v) === _plainTitle(expected);
-  input.addEventListener('input', () => { go.disabled = !same(input.value); });
+  const ready = () => Locked.set(go, same(input.value) ? '' : `Type ${expected} above first.`);
+  ready();
+  input.addEventListener('input', ready);
   go.addEventListener('click', async () => {
+    if (!same(input.value)) return;
     go.disabled = true;
     input.disabled = true;
     await run(input.value);

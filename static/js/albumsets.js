@@ -111,7 +111,7 @@ const AlbumSets = (() => {
     const c = coverDisc();
     $('set-cover').innerHTML = `${thumb(c || {}, 'w-full h-full')}<span class="set-cover-label">Change</span>`;
     const covers = new Set(draft.discs.map(d => d.art_hash).filter(Boolean));
-    $('set-cover').disabled = covers.size < 2;  // every disc has the same one: the set's page can look for others
+    Locked.set($('set-cover'), covers.size < 2 ? 'Every disc has the same cover. The album’s own page can look for another one.' : '');
     const tracks = draft.discs.reduce((n, d) => n + d.track_count, 0);
     const nums = numbers();
     const last = nums.length ? nums[nums.length - 1].split('-').pop() : '0';
@@ -149,7 +149,8 @@ const AlbumSets = (() => {
     else put('set-save', draft.set ? 'Save' : one ? `Make one disc<span class="hidden sm:inline"> of ${plural(all, 'track')}</span>` : draft.discs.length < 2 ? 'Group discs' : `Group ${plural(Number(last), 'disc')}`);
     if (!draft.busy) save.style.minWidth = '';
     const enough = one ? all > 1 : draft.discs.length > 1;
-    save.disabled = !!draft.busy || !enough || (one && !!draft.reading);
+    save.disabled = !!draft.busy || (one && !!draft.reading);
+    Locked.set(save, enough ? '' : draft.alone ? 'As it is now: nothing to save.' : 'Add another disc first.');
     $('set-ungroup').disabled = !!draft.busy;
     $('set-hint').textContent = one ? `Drag a track, or type its number. Your music files are not changed.${draft.alone ? '' : ' You can ungroup at any time.'}`
       : draft.alone ? 'As it is now: nothing to save.'
@@ -652,7 +653,7 @@ const Selection = (() => {
     document.body.classList.toggle('selecting', active());
     if (!active()) return;
     document.getElementById('select-count').textContent = ids.length ? `${ids.length} selected` : 'Tap the covers to group';
-    document.getElementById('select-group').disabled = ids.length < 2;
+    Locked.set(document.getElementById('select-group'), ids.length < 2 ? 'Select two albums or more.' : '');
   }
 
   /** The marks on the covers drawn (again). */

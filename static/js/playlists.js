@@ -504,13 +504,14 @@ const Playlists = (() => {
     const field = $('playlist-name-field');
     field.value = name;
     $('playlist-name-save').textContent = button;
+    $('playlist-name-save').disabled = false;  // the name before was sent with it
     typed();
     AppModal.show('playlist-name');
     field.focus();
     field.select();
   }
 
-  function typed() { $('playlist-name-save').disabled = !$('playlist-name-field').value.trim(); }
+  function typed() { Locked.set($('playlist-name-save'), $('playlist-name-field').value.trim() ? '' : 'Type a name first.'); }
 
   async function named() {
     const name = $('playlist-name-field').value.trim(), save = $('playlist-name-save');

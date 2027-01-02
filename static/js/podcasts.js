@@ -21,6 +21,10 @@ function titleBeside(t) {
   return shownTitle(t);
 }
 
+/** Somebody's podcasts: the one with the newest episode first. As the server sends them, by name, where two are the same or have none.
+ *  Rules of every client: shared/cases/podcasts.json, `order`. */
+const byNewest = list => [...list].sort((a, b) => (b.latest || 0) - (a.latest || 0));
+
 /** "2 h 40", "38 min": how long an episode is, or what is left of it. */
 function fmtHours(sec) {
   const min = Math.max(1, Math.round((sec || 0) / 60)), h = Math.floor(min / 60);
@@ -118,10 +122,11 @@ const Podcasts = (() => {
     return `<span class="pod-beside">${name ? `<span class="pod-from">${name}</span>` : ''}${rest ? `<span class="pod-when">${rest}</span>` : ''}</span>`;
   };
 
-  /** A row. Among the liked ones (`from`: the name of its podcast) it has its podcast's cover too, and always a heart. */
+  /** A row, with its length before the heart as on a track. Among the liked ones (`from`: the name of its podcast) it has its podcast's cover too, and the
+   *  length stands with the date: there is less room. */
   function _lineHtml(e, from = '') {
     const long = e.duration ? fmtHours(e.duration) : '';
-    const time = begun(e) ? leftText(e) : long;
+    const time = begun(e) ? leftText(e) : from ? long : '';
     return `
       <div class="pod-line${from ? ' pod-liked' : ''}${e.played ? ' played' : ''}${isOn(e.id) ? ' current' : ''}" data-episode="${e.id}">
         ${from ? `<span class="pod-cover pod-line-cover" aria-hidden="true">${cover(e)}</span>` : ''}<div class="min-w-0">
@@ -129,7 +134,7 @@ const Podcasts = (() => {
           <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${e.played ? '<span class="sr-only">Played, </span>' : ''}${beside(esc(from), e, time)}${e.bookmarks ? `<span class="pod-marks" role="img" aria-label="${plural(e.bookmarks, 'bookmark')}"><i class="bi bi-bookmark-fill"></i>${e.bookmarks.toLocaleString()}</span>` : ''}</p>
           ${begun(e) ? bar(e) : ''}
         </div>
-        <span class="pod-end">${e.liked || from ? heartButton('episode', e.id, e.liked, 'text-lg', shownTitle(e)) : ''}<button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></span>
+        <span class="pod-end">${long && !from ? `<span class="pod-length tabular-nums"><span class="sr-only">Length </span>${long}</span>` : ''}${heartButton('episode', e.id, e.liked, 'text-lg', shownTitle(e))}<button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></span>
       </div>`;
   }
 
@@ -141,7 +146,6 @@ const Podcasts = (() => {
         ...Playlists.forAdding(() => Playlists.addEpisode(e, e.podcast_title || page?.title || '')),
       ]),
       ...(currentView !== 'podcast' && follows(e.podcast) ? [{ name: 'Go to the podcast', icon: ICON, run: () => open(e.podcast, e.id) }] : []),
-      { name: e.liked ? 'Liked' : 'Like', icon: e.liked ? 'bi-heart-fill' : 'bi-heart', run: () => _like(e) },
       ...(begun(e) || e.played ? [{ name: 'Play from the start', icon: 'bi-skip-backward', run: () => play(e.id, true) }] : []),
       { name: e.played ? 'Mark as not played' : 'Mark as played', icon: e.played ? 'bi-circle' : 'bi-check-lg', run: () => mark(e, !e.played) },
       { name: 'About this episode', icon: 'bi-info-circle', run: () => about(e) },
@@ -162,23 +166,14 @@ const Podcasts = (() => {
     _readAgain();
   }
 
-  /** From the menu: as a tap on a heart, which the row may not have yet. */
-  function _like(e) {
-    const heart = document.createElement('button');
-    heart.classList.toggle('liked', !!e.liked);
-    return toggleLike('episode', e.id, heart);
-  }
-
   /** Every place that holds an episode: its page, the liked ones, the one to go on with. */
   const _known = id => [...(page?.items || []), ...(liked?.items || []), mine?.go_on].filter(e => e?.id === id);
 
-  /** An episode was liked, or no longer, here or elsewhere (album.js showLike). A row gets its heart; one that is taken back stays, empty, until the list is drawn anew. */
+  /** An episode was liked, or no longer, here or elsewhere (album.js showLike, which fills or empties the hearts that are shown). */
   function showLiked(id, on) {
     said.set(id, { on, at: Date.now() });
-    const here = _known(id);
-    for (const e of here) e.liked = on;
+    for (const e of _known(id)) e.liked = on;
     drawn = '';
-    if (on && here.length && !$(currentView === 'podcast' ? 'podcast-body' : 'browse-body').querySelector(`.pod-line [data-like="episode:${id}"]`)) _redraw();
   }
 
   /** An episode has so many bookmarks now (bookmarks.js). */
@@ -243,14 +238,20 @@ const Podcasts = (() => {
       return;
     }
     const q = foldText(_filterText());
-    if (likedOn) return _likedTab(box, q);
-    const list = mine.podcasts.filter(p => !q || foldText(`${p.title} ${p.author}`).includes(q));
-    box.innerHTML = `${_chipHtml()}${mine.go_on && !q ? `<section class="mb-10 max-w-2xl" aria-label="Go on"><h3 class="pod-heading">Go on</h3>${_goOnHtml(mine.go_on)}</section>` : ''}
-      <div class="flex items-center justify-between gap-3 mb-5"><h3 class="pod-heading !mb-0">Your podcasts</h3>${adding('btn-ghost-new md:!hidden', 'Add')}</div>
-      ${list.length ? `<div class="${_CARD_GRID}">${list.map(_cardHtml).join('')}</div>` : '<p class="text-sm text-outline">Nothing matches.</p>'}`;
+    if (likedOn) _likedTab(box, q);
+    else if (YourBookmarks.shows()) box.innerHTML = `${_chipHtml()}${YourBookmarks.allHtml(q)}`;
+    else _ownTab(box, q);
+    YourBookmarks.drawn(q);
   }
 
-  const _chipHtml = () => `<div class="pod-which pod-which-tab"><button class="filter-chip ${likedOn ? 'active' : ''}" aria-pressed="${likedOn}" data-on-click="Podcasts.toggleLiked()"><i class="bi ${likedOn ? 'bi-heart-fill' : 'bi-heart'}" aria-hidden="true"></i>Liked</button></div>`;
+  function _ownTab(box, q) {
+    const list = byNewest(mine.podcasts).filter(p => !q || foldText(`${p.title} ${p.author}`).includes(q));
+    box.innerHTML = `${_chipHtml()}${mine.go_on && !q ? `<section class="mb-10 max-w-2xl" aria-label="Go on"><h3 class="pod-heading">Go on</h3>${_goOnHtml(mine.go_on)}</section>` : ''}
+      <div class="flex items-center justify-between gap-3 mb-5"><h3 class="pod-heading !mb-0">Your podcasts</h3>${adding('btn-ghost-new md:!hidden', 'Add')}</div>
+      ${list.length ? `<div class="${_CARD_GRID}">${list.map(_cardHtml).join('')}</div>` : '<p class="text-sm text-outline">Nothing matches.</p>'}${q ? '' : YourBookmarks.sectionHtml()}`;
+  }
+
+  const _chipHtml = () => `<div class="pod-which pod-which-tab"><button class="filter-chip ${likedOn ? 'active' : ''}" aria-pressed="${likedOn}" data-on-click="Podcasts.toggleLiked()"><i class="bi ${likedOn ? 'bi-heart-fill' : 'bi-heart'}" aria-hidden="true"></i>Liked</button>${YourBookmarks.pillHtml()}</div>`;
 
   /** The liked episodes of all podcasts, the last liked first, in place of what else the tab shows. */
   function _likedTab(box, q) {
@@ -259,12 +260,13 @@ const Podcasts = (() => {
     const rows = liked === null ? '<div class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>'
       : !liked ? moreFailedHtml('Podcasts.loadLiked()', 'The liked episodes')
       : list.length ? `<div data-rows>${list.map(e => _lineHtml(e, e.podcast_title)).join('')}</div>`
-      : `<p class="text-sm text-outline">${liked.items.length ? 'Nothing matches.' : 'No liked episode yet: use the heart while one plays, or its three dots.'}</p>`;
+      : `<p class="text-sm text-outline">${liked.items.length ? 'Nothing matches.' : 'No liked episode yet: tap the heart of one.'}</p>`;
     box.innerHTML = `${_chipHtml()}<h3 class="pod-heading">Liked episodes${liked?.total ? ` <span class="pod-count">${liked.total.toLocaleString()}</span>` : ''}</h3>${rows}`;
   }
 
   function toggleLiked() {
     likedOn = !likedOn;
+    YourBookmarks.leave();
     likedAt = 0;
     draw();
   }
@@ -325,6 +327,7 @@ const Podcasts = (() => {
   /** What is shown may be old: read again, quietly. */
   function _readAgain() {
     askedAt = likedAt = 0;
+    YourBookmarks.stale();
     if (_onTab() && likedOn) loadLiked();
     if (_onTab() || (currentView === 'podcast' && page)) load();
     if (currentView === 'podcast' && page) _read(page.id, true);
@@ -437,11 +440,12 @@ const Podcasts = (() => {
   /** Draws a part of the page again: the button that had the focus has it again. (A list alone: Keys.keep.) */
   function _keep(box, again) {
     const at = box.contains(document.activeElement) ? document.activeElement : null, seen = at?.matches(':focus-visible');
-    const line = el => el.closest('.pod-line')?.dataset.episode;
+    const line = el => el.closest('.pod-line')?.dataset.episode || el.closest('.mark-line')?.dataset.mark;
+    const lines = () => [...box.querySelectorAll('.mark-line [data-act="row"]')], place = at ? lines().findIndex(x => line(x) === line(at)) : -1;
     again();
     if (!at || at.isConnected) return;
     const like = [...box.querySelectorAll('button, [tabindex="0"]')].filter(el => el.className === at.className && line(el) === line(at));
-    (like.find(el => el.getAttribute('data-on-click') === at.getAttribute('data-on-click')) || like[0] || (line(at) && box.querySelector('[data-act="row"]')))?.focus({ preventScroll: true, focusVisible: seen });
+    (like.find(el => el.getAttribute('data-on-click') === at.getAttribute('data-on-click')) || like[0] || (place >= 0 && (lines()[place] || lines().at(-1))) || (line(at) && box.querySelector('[data-act="row"]')))?.focus({ preventScroll: true, focusVisible: seen });
   }
 
   const _drawPlay = () => _keep($('podcast-play'), () => { $('podcast-play').innerHTML = _playHtml(); });
@@ -567,7 +571,8 @@ const Podcasts = (() => {
       : f ? `<span class="pod-cover pod-found-cover">${cover(f)}</span>
         <span class="min-w-0"><span class="block text-on-surface font-medium line-clamp-2">${esc(f.title)}</span>
           <span class="block text-sm text-on-surface-v truncate">${esc([f.author, plural(f.episodes, 'episode')].filter(Boolean).join(' · '))}</span></span>` : '';
-    $('podcast-add-yes').disabled = !f && !why;  // the same link can be tried once more
+    $('podcast-add-yes').disabled = busy;
+    Locked.set($('podcast-add-yes'), f || why || busy ? '' : /\S\.\S/.test($('podcast-link').value) ? 'The podcast at this link is looked up in a moment.' : 'Paste the link of a podcast first.');  // the same link can be tried once more
     $('podcast-add-yes').textContent = why ? 'Try again' : 'Add';
   }
 
@@ -728,6 +733,7 @@ const Podcasts = (() => {
     notes.clear();
     clearTimeout(later);
     Bookmarks.again();
+    YourBookmarks.again();
     Toasts.close('podcast');  // its Undo is about somebody else's
     for (const id of ['podcast-add', 'episode-about']) AppModal.hide(id);
     if (currentView === 'podcast') {
@@ -762,6 +768,7 @@ const Podcasts = (() => {
   }
 
   function _listen() {
+    $('browse-body').addEventListener('click', e => { if (_onTab()) YourBookmarks.click(e); });
     for (const [box, items] of [['podcast-body', () => page?.items], ['browse-body', () => _onTab() && liked?.items]]) $(box).addEventListener('click', e => {
       const id = Number(e.target.closest('.pod-line')?.dataset.episode), one = id && (items() || []).find(x => x.id === id);
       if (!one || e.target.closest('.heart-btn')) return;
@@ -777,7 +784,9 @@ const Podcasts = (() => {
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
     here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, isOne, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
-    post: _post,
+    post: _post, cover, onTab: _onTab,
+    drawTab: () => { if (_onTab()) draw(); },
+    showBookmarks: () => { likedOn = false; },
     begun, beside, leftText, bar, lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => shownTitle(_known(id)[0]),
   };
