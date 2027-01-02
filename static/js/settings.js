@@ -474,7 +474,7 @@ const EXPERIMENTS = [
 function _lyricsFound(s) {
   if (!s.on) return '';
   const n = (s.synced || 0) + (s.plain || 0);
-  if (n) return `${n.toLocaleString()} of ${s.tracks.toLocaleString()} tracks have lyrics`;
+  if (n) return `${n.toLocaleString()} of ${s.tracks.toLocaleString()} tracks ${n === 1 ? 'has' : 'have'} lyrics`;
   return _scanRuns ? 'Looking for lyrics files' : 'No lyrics files found';
 }
 let _scanRuns = false;
