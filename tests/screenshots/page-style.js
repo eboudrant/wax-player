@@ -48,4 +48,18 @@ async function dead(page) {
   }));
 }
 
-module.exports = { watch, missed, dead };
+/** Controls that nothing reaches (`disabled`) and that say nothing of why: a control that something else locks has its reason (static/js/locked.js).
+ *  Left out: what is over in a moment, as something is being sent or read, and what is at an end, as there is no next song. */
+const PLAIN = ['np-prev', 'np-next', 'np-shuffle', 'np-repeat', 'npf-prev', 'npf-next', 'npf-play', 'npf-shuffle', 'npf-repeat', 'npf-cover', 'npf-details-btn', 'npf-marks-open',
+  'settings-rescan', 'set-save', 'set-ungroup', 'podcast-add-yes', 'bookmark-save', 'pin-save', 'profile-save', 'playlist-name-save', 'edit-save', 'titles-use', 'remove-go', 'remove-typed', 'backup-now'];
+async function unexplained(page) {
+  if (page.isClosed() || page.url() === 'about:blank') return [];
+  return page.evaluate(plain => [...document.querySelectorAll(':is(button, input, select, textarea):disabled, [aria-disabled="true"]')].filter(el => {
+    if (!el.getClientRects().length || plain.includes(el.id)) return false;
+    if (el.matches('.detail-overlay-btn, .queue-row .track-action, .cover-choice, .number-box')) return false;  // the first album, the last line, a cover that is being fetched
+    if (el.dataset.why) return false;
+    return !(el.getAttribute('aria-describedby') || '').split(' ').some(id => id && document.getElementById(id)?.textContent.trim() && document.getElementById(id).getClientRects().length);
+  }).map(el => el.outerHTML.slice(0, 200)), PLAIN);
+}
+
+module.exports = { watch, missed, dead, unexplained };

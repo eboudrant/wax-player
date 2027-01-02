@@ -61,6 +61,7 @@
   <!-- a scan goes on: what it does in words, under the mouse or after a tap (scan-says.js) -->
   <button id="scan-progress" type="button" class="scan-progress hidden" data-on-click="ScanSays.toggle()" aria-expanded="false"><span class="scan-bar" style="width:0%"></span><span class="scan-now" aria-hidden="true"></span><span class="scan-say"></span></button>
   <p id="scan-over" class="sr-only" role="status"></p>
+  <div id="why-say" class="why-say" role="status"></div>  <!-- why a control is locked (locked.js) -->
 </header>
 
 <!-- ── VIEW: LIBRARY ───────────────────────────────────────── -->
@@ -595,7 +596,7 @@
       <input id="podcast-link" type="text" inputmode="url" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link" data-on-input="Podcasts.typed()"
              class="w-full bg-transparent border border-outline rounded-lg mt-4 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
       <div id="podcast-found" class="pod-found" aria-live="polite"></div>
-      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4" disabled>Add</button>
+      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4">Add</button>
       <p class="text-xs text-on-surface-v mt-4">Your server fetches the episodes, so the publisher sees your home's address on the internet. If the link holds a key of yours, your backups hold it too.</p>
     </form>
   </div>
@@ -1064,6 +1065,7 @@
 
 <script src="/static/js/acts.js"></script>
 <script src="/static/js/helpers.js"></script>
+<script src="/static/js/locked.js"></script>
 <script src="/static/js/toasts.js"></script>
 <script src="/static/js/api.js"></script>
 <script src="/static/js/modal.js"></script>

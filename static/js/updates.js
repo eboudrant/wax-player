@@ -173,7 +173,8 @@ const Updates = (() => {
       : s.current.startsWith('main') ? 'The main image: it changes with every merge' : 'From a checkout: update it with git pull';
     const latestSub = s.latest ? `${s.published ? `${day(s.published)} · ` : ''}${_notesLink("What's new")}`
       : c.offline ? 'offline mode' : !c.on ? 'not checked' : c.error ? 'GitHub did not answer, tried again later' : 'not checked yet';
-    const checkOff = c.offline ? 'Offline mode: Wax Player does not go online.' : c.locked ? 'Off for this server (UPDATE_CHECK=0).' : '';
+    const checkOff = c.offline ? `This server is set to stay offline. To look for new versions, ${state.docker ? 'set METADATA_ONLINE=1 in its project file' : 'start it without --offline, and without METADATA_ONLINE=0'}.`
+      : c.locked ? 'Turned off in the project file of this server. To turn it on here, take UPDATE_CHECK away there.' : '';
     box.innerHTML = `
       <p class="settings-sub">Version</p>
       <div class="space-y-2">
@@ -193,7 +194,7 @@ const Updates = (() => {
       ${c.on && !c.offline ? `<p class="text-xs text-outline mt-2 px-1"><span id="updates-checked">${c.checked ? `Checked ${ago(c.checked)}` : 'Not checked yet'}</span> ·
         <button class="update-link" data-on-click="Updates.checkNow(this)">Check now</button></p>` : ''}
       <label id="updates-check" class="flex items-start gap-3 bg-surface-low rounded-lg px-4 py-3 mt-3 ${checkOff ? 'opacity-60' : 'cursor-pointer'}">
-        <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mt-1" ${c.on && !c.offline ? 'checked' : ''} ${checkOff ? 'disabled' : ''}
+        <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mt-1" ${c.on && !c.offline ? 'checked' : ''} ${Locked.html(checkOff)}
           data-on-change="Updates.setCheck(this.checked)">
         <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">Tell me about new versions</span>
           <span class="block text-xs text-outline">${esc(checkOff || 'Checks GitHub once a day, and when you open Settings.')}</span></span>
@@ -302,17 +303,17 @@ docker rm wax-player</pre></details>`;
     const s = state, a = s.auto;
     if (!s.self_update || !s.release) return '';
     const off = !a.available || !s.local;
-    const why = !a.available ? 'Needs "Tell me about new versions".' : !s.local ? 'Can only be changed from the local network.'
+    const why = !a.available ? 'Turn on "Tell me about new versions" first.' : !s.local ? 'Only on your local network.'
       : 'When nothing plays. Large changes wait for your click.';
     return `<div id="updates-auto" class="bg-surface-low rounded-lg px-4 py-3 mt-2 ${off ? 'opacity-60' : ''}">
         <label class="flex items-start gap-3 ${off ? '' : 'cursor-pointer'}">
-          <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mt-1" ${a.on && a.available ? 'checked' : ''} ${off ? 'disabled' : ''}
+          <input type="checkbox" class="rounded bg-surface border-outline-v text-primary focus:ring-0 mt-1" ${a.on && a.available ? 'checked' : ''} ${Locked.html(off && why)}
             data-on-change="Updates.setAuto(this.checked)">
           <span class="flex-1 min-w-0"><span class="block text-sm text-on-surface">Install new versions at night</span>
-            <span class="block text-xs text-outline">${esc(why)}</span></span>
+            <span id="updates-auto-why" class="block text-xs text-outline">${esc(why)}</span></span>
         </label>
         ${a.on && a.available ? `<label class="flex items-center gap-2 text-xs text-outline mt-2 pl-7">after
-          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled' : ''} data-on-change="Updates.timeTyped(this)"
+          <input id="updates-auto-time" type="time" value="${esc(a.time)}" ${off ? 'disabled aria-describedby="updates-auto-why"' : ''} data-on-change="Updates.timeTyped(this)"
                  class="bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1 px-2"></label>` : ''}</div>`;
   }
 

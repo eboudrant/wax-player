@@ -510,7 +510,7 @@ const Playlists = (() => {
     field.select();
   }
 
-  function typed() { $('playlist-name-save').disabled = !$('playlist-name-field').value.trim(); }
+  function typed() { Locked.set($('playlist-name-save'), $('playlist-name-field').value.trim() ? '' : 'Type a name first.'); }
 
   async function named() {
     const name = $('playlist-name-field').value.trim(), save = $('playlist-name-save');

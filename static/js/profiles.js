@@ -209,7 +209,7 @@ const Profiles = (() => {
     Admins.renderPin(me());
     _drawLines();
     $('profile-hint').classList.toggle('hidden', !(several() && first()?.name === 'Me'));
-    $('profile-add').disabled = list.length >= r.most;
+    Locked.set($('profile-add'), list.length >= r.most ? `There are ${r.most} profiles, and more are not possible. Remove one first.` : '');
   }
 
   function _drawLines() {
@@ -332,7 +332,7 @@ const Profiles = (() => {
     if (naming || !(Admins.pin() || (p && several()))) return '';
     const says = _onlyAdmin(p) ? 'The only one: make somebody else an admin first.'
       : Admins.pin() ? 'Can change every setting, with the PIN. No longer one? Change the PIN too.' : 'Can set the PIN. From then on, only admins change the settings.';
-    return `<label class="flex items-start gap-3 text-sm text-on-surface"><input id="profile-admin" type="checkbox" class="mt-0.5 rounded bg-surface border-outline-v text-primary focus:ring-0 disabled:opacity-50" ${p?.admin ? 'checked' : ''} ${_onlyAdmin(p) ? 'disabled' : ''}>
+    return `<label class="flex items-start gap-3 text-sm text-on-surface"><input id="profile-admin" type="checkbox" class="mt-0.5 rounded bg-surface border-outline-v text-primary focus:ring-0 disabled:opacity-50" ${p?.admin ? 'checked' : ''} ${Locked.html(_onlyAdmin(p) && 'The only admin: make somebody else one first.')}>
       <span>Admin <span class="block text-xs text-outline">${says}</span></span></label>`;
   }
 

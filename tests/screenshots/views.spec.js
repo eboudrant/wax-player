@@ -2,13 +2,14 @@
 const { test, expect } = require('@playwright/test');
 const { mockApi, updateState } = require('./fixtures');
 const FAKE = require('../../demo/fake-data.js');
-const { watch, missed, dead } = require('./page-style');
+const { watch, missed, dead, unexplained } = require('./page-style');
 
 // every place that a test opens: is each of its style names in static/page-style.css?
 test.beforeEach(({ page }) => watch(page));
 test.afterEach(async ({ page, browser }) => {
   expect(await missed(page, browser), 'names that Tailwind knows and static/page-style.css lacks: write them whole, then npm run style').toEqual([]);
   expect(await dead(page), 'what a button says and static/js/acts.js cannot do: Acts.add in the file it comes from').toEqual([]);
+  expect(await unexplained(page), 'a locked control says why: Locked.html or Locked.set (static/js/locked.js)').toEqual([]);
 });
 
 const isDesktop = page => page.viewportSize().width >= 768;
@@ -3732,10 +3733,42 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await other.close();
   });
 
-  test('Settings: a jam with friends needs Wax Everywhere', async ({ page }) => {
-    await mockApi(page, { jamOff: 'Needs Wax Everywhere' });
+  test('Settings: a jam with friends needs Wax Everywhere, and its switch says so', async ({ page }, info) => {
+    const sent = [];
+    await mockApi(page, { jamOff: 'Turn on Wax Everywhere first.' });
+    page.on('request', r => { if (r.method() === 'POST') sent.push(r.url()); });
     await page.goto('/#settings/experimental');
-    await expect(page.locator('#settings-jam')).toContainText('Needs Wax Everywhere');
+    const box = page.locator('#settings-jam'), input = box.locator('input'), bubble = page.locator('#why-say');
+    await expect(input).toBeDisabled();
+    await expect(bubble).not.toHaveClass(/on/);
+    await input.click({ force: true });  // a finger or the mouse: the reason, and nothing else
+    await expect(bubble).toHaveClass(/on/);
+    await expect(bubble).toHaveText('Turn on Wax Everywhere first.');
+    await expect(input).not.toBeChecked();
+    await expect(bubble).toBeInViewport({ ratio: 1 });
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('locked-says-why.png');
+    await page.keyboard.press('Escape');
+    await expect(bubble).not.toHaveClass(/on/);
+    await box.locator('label').click({ position: { x: 20, y: 10 }, force: true });  // its name belongs to it
+    await expect(bubble).toHaveClass(/on/);
+    await page.locator('h2, h3').first().click({ force: true });
+    await expect(bubble).not.toHaveClass(/on/);
+    await input.focus();
+    await expect(bubble).toHaveClass(/on/);
+    await expect(input).toHaveAttribute('aria-describedby', 'why-say');
+    await page.keyboard.press('Space');
+    await expect(input).not.toBeChecked();
+    if (info.project.name === 'desktop') {
+      await page.locator('h2, h3').first().click({ force: true });
+      await input.hover({ force: true });
+      await expect(bubble).toHaveClass(/on/);
+      await page.mouse.move(0, 0);
+      await expect(bubble).not.toHaveClass(/on/);
+    }
+    expect(sent).toEqual([]);
+    await box.getByRole('link', { name: 'Wax Everywhere' }).click();
+    await expect(page).toHaveURL(/#settings\/outside$/);
   });
 
   test('Up next: the length of a track is whole, whatever its names', async ({ page }) => {
