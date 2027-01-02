@@ -3736,7 +3736,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
   test('Settings: a jam with friends needs Wax Everywhere, and its switch says so', async ({ page }, info) => {
     const sent = [];
     await mockApi(page, { jamOff: 'Turn on Wax Everywhere first.' });
-    page.on('request', r => { if (r.method() === 'POST') sent.push(r.url()); });
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/settings/')) sent.push(r.url()); });
     await page.goto('/#settings/experimental');
     const box = page.locator('#settings-jam'), input = box.locator('input'), bubble = page.locator('#why-say');
     await expect(input).toBeDisabled();
@@ -3752,7 +3752,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await expect(bubble).not.toHaveClass(/on/);
     await box.locator('label').click({ position: { x: 20, y: 10 }, force: true });  // its name belongs to it
     await expect(bubble).toHaveClass(/on/);
-    await page.locator('h2, h3').first().click({ force: true });
+    await page.mouse.click(6, 300);  // somewhere else
     await expect(bubble).not.toHaveClass(/on/);
     await input.focus();
     await expect(bubble).toHaveClass(/on/);
@@ -3760,7 +3760,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await page.keyboard.press('Space');
     await expect(input).not.toBeChecked();
     if (info.project.name === 'desktop') {
-      await page.locator('h2, h3').first().click({ force: true });
+      await page.mouse.click(6, 300);
       await input.hover({ force: true });
       await expect(bubble).toHaveClass(/on/);
       await page.mouse.move(0, 0);
