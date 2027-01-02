@@ -669,7 +669,7 @@ object door {
         fun _letIn(path: String): Boolean {
             val method = if (command == "HEAD") "GET" else command
             if (_device) {  // nothing of the sign-in pages: they lead on to other addresses
-                return _signedIn() && _named(INSIDE, method, path)
+                return _signedIn() && (_named(INSIDE, method, path) || tell.there() && method == "POST" && path == "/api/podcasts/tell")  // the second is not in Python
             }
             return _named(OPEN, method, path) || (_signedIn() && _named(INSIDE, method, path))
         }
@@ -1041,6 +1041,10 @@ object door {
         }
 
         // ── what somebody who signed in finds here: the music, what is theirs, and their own browser to play it in ──
+
+        override fun _asks(): String? {
+            return if (_device && _who != null) s(_who!!["device"]) else ""
+        }
 
         override fun _person(): String {
             if (_guest != null) {

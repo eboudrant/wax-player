@@ -55,6 +55,7 @@ object hello {
     // jam: only while turned on (Settings > Experimental): /api/jam, at home, and "guest" in the lines of a queue (server/jam.py)
     // bookmarks: with podcasts, marks in an episode: /api/podcasts/bookmark, the line "bookmark" of /api/outbox, "at" in /api/player/play (server/podcastmarks.py)
     // bookmarks_all: with podcasts, all marks of a profile, /api/podcasts/bookmarks (server/podcastmarks.kt). Not in Python
+    // episode_news: with podcasts, a client can be told of a new episode while it is not open: /api/podcasts/tell (server/tell.kt). Not in Python, and asleep so far: never said
     // small_stream: only while it is turned on (Settings > Wax Everywhere): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)
     // profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
@@ -69,6 +70,7 @@ object hello {
                 *(if (podcasts.ready()) arrayOf("podcasts", "episode_lines", "episode_likes", "bookmarks", "episodes_in_lists", "bookmarks_all") else arrayOf()),
                 *(if (home && jam.ready()) arrayOf("jam") else arrayOf()),
                 *(if (streamed.ready()) arrayOf("small_stream") else arrayOf()),
+                *(if (tell.ready()) arrayOf("episode_news") else arrayOf()),
             ),
             "library" to database.libraryId(),
             "server" to database.serverId(),

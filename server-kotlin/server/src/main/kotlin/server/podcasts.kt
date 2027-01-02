@@ -152,7 +152,8 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
 
     /** For Settings. `off`: why it cannot be turned on, "" when it can. */
     fun public(): Dict {
-        return dictOf("on" to isOn(), "off" to (if (config.METADATA_ONLINE) "" else "This server does not go online."))
+        return dictOf("on" to isOn(), "off" to (if (config.METADATA_ONLINE) "" else "This server does not go online."),
+            *(if (tell.there()) arrayOf("news" to tell.isOn()) else arrayOf()))  // not in Python
     }
 
     /** For player.switch_podcasts only, which ends what plays. */
@@ -160,6 +161,8 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
         renderers.saveSettings(SETTING to on)
         if (on) {
             _wake.set()
+        } else if (tell.there()) {  // not in Python
+            tell.forgetAll()
         }
     }
 
@@ -440,6 +443,9 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
                         c.execute("UPDATE u.podcasts SET looked = ?, due = ?, failures = 0 WHERE id = ?", now, now + _soon(1.0, 1.5), podcast)
                     }
                     c.commit()
+                    if (tell.there() && c.execute("SELECT 1 FROM u.podcast_episodes WHERE podcast = ? AND seen = ?", podcast, now).fetchone() != null) {  // not in Python
+                        tell.somethingCame()
+                    }
                 }
                 _unwritten.remove(podcast)
             } catch (e: Throwable) { if (e is BaseException) throw e
@@ -491,6 +497,8 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
                 try {
                     if (config.METADATA_ONLINE && ready() && (dueStep() or (ready() && pictureStep()))) {
                         _wake.set()  // perhaps there is another one
+                    } else {
+                        tell.roundOver()  // not in Python
                     }
                 } catch (e: Throwable) { if (e is BaseException) throw e
                     log.warning("podcasts: %s", traceback.kindName(e))  // not its words, which may hold an address
