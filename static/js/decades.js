@@ -73,7 +73,7 @@ const Decades = (() => {
 
   /** Something was started here (player.js), also once a device was chosen or is awake: a decade, or other music, which ends it. */
   function begun({ playlist = '', shuffle = false }, state) {
-    const [, of, who] = /^decade-(\d{4})-(.+)$/.exec(playlist) || [], mine = of !== undefined && who === (WaxProfile.get() || 'main');
+    const [, of, who] = /^decade-(\d{4})-(.+)$/.exec(playlist) || [], mine = of !== undefined && who === (Profiles.me()?.id || 'main');  // outside only the server knows who it is
     started = mine ? { decade: Number(of), zone: state.zone } : null;
     mark();
     if (!mine) return;

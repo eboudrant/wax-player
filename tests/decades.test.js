@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '../static');
 const told = [];
-const page = vm.createContext({ Acts: { of() {} }, albums: [], playerState: null, toast: words => told.push(words), WaxProfile: { get: () => page.who || null }, Hello: { can: async () => false }, Playlists: { decadesCame() {} }, esc: s => String(s).replace('<', '&lt;'), navigator: { language: 'en' }, location: { search: '' }, localStorage: { getItem: () => null }, document: { documentElement: {}, querySelectorAll: () => [], addEventListener() {} }, window: {}, URLSearchParams, Intl });
+const page = vm.createContext({ Acts: { of() {} }, albums: [], playerState: null, toast: words => told.push(words), Profiles: { me: () => page.who && { id: page.who } }, Hello: { can: async () => false }, Playlists: { decadesCame() {} }, esc: s => String(s).replace('<', '&lt;'), navigator: { language: 'en' }, location: { search: '' }, localStorage: { getItem: () => null }, document: { documentElement: {}, querySelectorAll: () => [], addEventListener() {} }, window: {}, URLSearchParams, Intl });
 for (const f of ['js/texts.js', 'texts/en.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), page);
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/decades.js'), 'utf8'), page);
 const Decades = vm.runInContext('Decades', page);
@@ -35,4 +35,6 @@ test('a tile counts as playing while what it started is on', () => {
   page.who = 'sam';
   Decades.begun({ playlist: 'decade-1990-main', shuffle: true }, { zone: 'a' });
   assert.equal(plays(1), undefined, 'another person was chosen meanwhile');
+  Decades.begun({ playlist: 'decade-1990-sam' }, { zone: 'a' });
+  assert.equal(plays(1), 1990, 'each has their own');
 });
