@@ -8979,6 +8979,7 @@ test.describe('new versions (updates.js)', () => {
     expect(asked).toEqual([{ opened: true }]);
     await expect(page.locator('#updates-latest')).toContainText('1.2.3');
     await page.goto('/#library');
+    await expect(page.locator('#library-grid')).toBeVisible();  // left for sure: two addresses at once are one change for the page
     await page.goto('/#settings/updates');  // another time: one is out
     await expect(page.locator('#updates-latest')).toContainText('1.3.0');
     await expect(page.locator('[data-settings-sum="updates"]')).toContainText('1.3.0 available');

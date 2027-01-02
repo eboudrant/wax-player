@@ -18,6 +18,7 @@ Prompts summary: "Fix it next": "Move up" and "Move down" in a menu.
 
 ## Verification
 - Page tests on a phone's and a desktop's size for each of the three lists: taps, Enter, the ends, Esc, a drag that opens no menu, an order that was not saved.
+- The test "opening Settings asks for new versions" waits for the library before it goes back: two quick addresses were one change for the page, now and then.
 
 ## Files modified
 - `static/js/`: `linedrag.js`, `order.js`, `playlists.js`, `profiles.js`, `albumsets.js`, `onedisc.js`, `player.js`; `static/styles.css`, `static/texts/en.js`; tests
