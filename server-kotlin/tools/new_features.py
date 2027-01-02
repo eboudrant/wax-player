@@ -60,22 +60,28 @@ def _fields(name: str, side: str, routes: str, where: str) -> list[Field]:
     return out
 
 
-def read(text: str) -> tuple[list[Feature], list[Field]]:
-    """ValueError for a line that is not as the file's head says."""
+def read(text: str) -> tuple[list[Feature], list[Field], dict[str, str]]:
+    """ValueError for a line that is not as the file's head says. Last: the files, each with its feature."""
     features: list[Feature] = []
     fields: list[Field] = []
+    files: dict[str, str] = {}
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
         kind, _, rest = line.partition(" ")
         parts = [x.strip() for x in rest.split(" | ")]
         try:
-            if kind not in ("feature", "field") or len(parts) != {"feature": 5, "field": 4}[kind] or not all(parts):
-                raise ValueError("it begins with feature and has five parts, or with field and has four, with ' | ' between them")
+            if len(parts) != {"feature": 5, "field": 4, "file": 2}.get(kind) or not all(parts):
+                raise ValueError("it begins with feature and has five parts, with field and has four, or with file and has two, with ' | ' between them")
+            if kind != "feature" and parts[0] not in (f.name for f in features):
+                raise ValueError(f"no feature of that name above it: {parts[0]}")
             if kind == "field":
-                if parts[0] not in (f.name for f in features):
-                    raise ValueError(f"no feature of that name above it: {parts[0]}")
                 fields += _fields(*parts)
+                continue
+            if kind == "file":
+                if not re.fullmatch(r"[a-z][a-z0-9-]*\.[a-z]+", parts[1]) or parts[1] in files:  # one name, no folder and no pattern
+                    raise ValueError(f"no name of a file, or there twice: {parts[1]}")
+                files[parts[1]] = parts[0]
                 continue
             name, word, routes, commit, about = parts
             if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in (f.name for f in features):
@@ -90,10 +96,10 @@ def read(text: str) -> tuple[list[Feature], list[Field]]:
     for f in features:
         if not f.word and not f.routes and f.name not in (x.feature for x in fields):
             raise ValueError(f"{FILE.name}: {f.name} has no word, no route and no field")
-    return features, fields
+    return features, fields, files
 
 
-FEATURES, FIELDS = read(FILE.read_text(encoding="utf-8"))
+FEATURES, FIELDS, FILES = read(FILE.read_text(encoding="utf-8"))
 TAKEN: collections.Counter = collections.Counter()  # how often each of `expected` came, in this program
 
 

@@ -829,6 +829,8 @@ Texts.add('en', {
   // a line of a list: one place up or down
   'common.move_up': 'Move up',
   'common.move_down': 'Move down',
+  // shown over the six dots of a line: press opens "Move up" and "Move down"
+  'common.move_how': 'Move: drag it, press it, or the arrow keys',
   // ── two albums side by side (static/js/compare.js) ──
   // the button, and the page's title
   'compare.title': 'Compare',
@@ -964,9 +966,7 @@ Texts.add('en', {
   'playlists.file_gone': 'Its file is gone',
   'playlists.lost': { one: '{n} track is no longer in the library. It is skipped.', other: '{n} tracks are no longer in the library. They are skipped.' },
   'playlists.lost_remove': { one: 'Remove it', other: 'Remove them' },
-  // a handle to drag a line by
-  'playlists.move': 'Move: drag it, press it, or the arrow keys',
-  // spoken only, at that handle: the keys that move it
+  // spoken only, at the handle to drag a line by
   'playlists.move_about': 'Move {title}',
   // spoken only, after it was moved: its place now
   'playlists.moved': '{title}: {n} of {total}',
@@ -1041,7 +1041,6 @@ Texts.add('en', {
   'sets.order_hand': 'by hand',
   // spoken only, at the handle of a line: {title} is a disc or a track
   'sets.move': 'Move {title}',
-  'sets.move_about': 'Move: drag it, press it, or the arrow keys',
   // spoken only. {n}: "3", or "3-4"
   'sets.name_of': 'Name of disc {n}',
   'sets.take_out': 'Take out',

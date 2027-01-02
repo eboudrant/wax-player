@@ -88,12 +88,13 @@ function LineDrag(box, { line, handle, moved, stayed = () => {}, tapped = null }
 
 /**
  * "Move up" and "Move down" for a line, without dragging it. The menu stays open and goes along with its line, so five places are five taps; at an end it
- * only says the place again. `title`: the line's; place(): [its place from 0, how many there are]; move(to); tell(): says its place; grip(): its handle as it
+ * only says the place again; a line that is gone closes it. `title`: the line's; place(): [its place from 0, -1: gone, how many there are]; move(to); tell(): says its place; grip(): its handle as it
  * is drawn now.
  */
 function MoveMenu(id, { title, place, move, tell, grip }) {
   const step = by => () => {
     const [at, of] = place(), to = at + by;
+    if (at < 0) return PopMenu.close();
     if (to < 0 || to >= of) return tell();
     move(to);
     grip()?.scrollIntoView({ block: 'nearest' });

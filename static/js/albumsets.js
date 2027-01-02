@@ -9,6 +9,7 @@ const AlbumSets = (() => {
   let draft = null;      // {set, title, artist, year, cover, discs, more, merged, order_from, tracks} (GET /api/sets/draft)
   let done = null;       // what to do with the album once it is saved
   let drag = null;       // the disc being moved: {key, pointer}
+  let ended = -1000;     // when a press on a handle ended, in the time of events
 
   async function post(path, body = {}) {
     const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }).catch(() => null);
@@ -131,7 +132,7 @@ const AlbumSets = (() => {
     }
     $('set-discs').innerHTML = draft.discs.map((d, i) => `
       <li class="set-disc ${d.missing ? 'missing' : ''} ${drag?.key === KEY(d) ? 'dragging' : ''}" data-key="${esc(KEY(d))}">
-        <button class="set-grip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('sets.move', { title: d.name || d.title }))}" title="${esc(say('sets.move_about'))}"><i class="bi bi-grip-vertical"></i></button>
+        <button class="set-grip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('sets.move', { title: d.name || d.title }))}" title="${esc(say('common.move_how'))}"><i class="bi bi-grip-vertical"></i></button>
         <span class="set-number">${nums[i]}</span>
         ${thumb(d)}
         <span class="min-w-0">
@@ -349,6 +350,7 @@ const AlbumSets = (() => {
     if (!drag || e.pointerId !== drag.pointer) return;
     const { key, moving } = drag;
     drag = null;
+    ended = e.timeStamp;
     render();
     if (!moving && e.type === 'pointerup') moveMenu(key);  // here, as no click reaches the handle: its row was drawn again
   }
@@ -584,8 +586,8 @@ const AlbumSets = (() => {
       l.addEventListener('pointerdown', dragStart);
       l.addEventListener('pointermove', dragMove);
       for (const end of ['pointerup', 'pointercancel']) l.addEventListener(end, dragEnd);
-      l.addEventListener('click', e => {  // Enter on the handle: a press ends in dragEnd
-        const grip = e.detail === 0 && e.target.closest('.set-grip');
+      l.addEventListener('click', e => {  // Enter on the handle, or a screen reader's click without a press: a press ends in dragEnd
+        const grip = (e.detail === 0 || e.timeStamp - ended > 300) && e.target.closest('.set-grip');
         if (grip) moveMenu(grip.closest('.set-disc').dataset.key);
       });
       l.addEventListener('keydown', e => {
@@ -597,6 +599,7 @@ const AlbumSets = (() => {
         const row = [...l.children].find(r => r.dataset.key === key);
         row?.querySelector('.set-grip').focus();
         row?.scrollIntoView({ block: 'nearest' });
+        tellPlace(key);
       });
     }
     tracks.addEventListener('input', e => { e.target.typed = true; });

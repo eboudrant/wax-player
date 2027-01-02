@@ -406,9 +406,9 @@ const Playlists = (() => {
     }
     if (!flow.waiting && flow.failed) {
       drag?.cancel();  // its places are those of the lines that go now
-      PopMenu.close();
       p.items = flow.sure;
       _drawPage();
+      PopMenu.undone();
     }
     // the next `rev` is not always mine: after a change made elsewhere, mine may have been nothing new, which does not count. Then the lines differ
     // in number, or, after a move, in their order, which the answer does not say: read again once all is quiet
@@ -469,9 +469,9 @@ const Playlists = (() => {
   const _tellPlace = at => sayAgain('playlist-say', say('playlists.moved', { title: shownTitle(page.items[at]), n: at + 1, total: page.items.length }));
 
   function _moveMenu(handle) {
-    const p = page, item = Number(handle.closest('.pl-line').dataset.entry), at = () => page === p ? p.items.findIndex(i => i.item === item) : -1;
+    const { id } = page, item = Number(handle.closest('.pl-line').dataset.entry), at = () => (page?.id === id ? page.items.findIndex(i => i.item === item) : -1);  // read again meanwhile: another `page`, the same playlist
     MoveMenu(item, {
-      title: shownTitle(p.items[at()]), place: () => [at(), p.items.length], move: to => { if (at() >= 0) _step(at(), to); }, tell: () => { if (at() >= 0) _tellPlace(at()); },
+      title: shownTitle(page.items[at()]), place: () => [at(), page?.items?.length || 0], move: to => _step(at(), to), tell: () => _tellPlace(at()),
       grip: () => $('playlist-body').querySelector(`.pl-line[data-entry="${item}"] .pl-handle`),
     });
   }
@@ -694,7 +694,7 @@ const Playlists = (() => {
   function _words() {
     if (said?.language !== Texts.language()) {
       const w = key => esc(say(key));
-      said = { language: Texts.language(), next: w('queue.play_next'), end: w('queue.add'), add: w('playlists.add_to'), more: w('common.more'), from: w('queue.play_from'), move: w('playlists.move'), out: w('common.remove') };
+      said = { language: Texts.language(), next: w('queue.play_next'), end: w('queue.add'), add: w('playlists.add_to'), more: w('common.more'), from: w('queue.play_from'), move: w('common.move_how'), out: w('common.remove') };
     }
     return said;
   }
