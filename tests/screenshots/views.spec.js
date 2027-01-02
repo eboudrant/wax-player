@@ -2085,6 +2085,17 @@ test.describe('Browse', () => {
     await expect(tabsSeen(page).first()).toHaveText('Genres');
     await expect(tagsSeen(page)).toHaveText([/sea/, /rain/, /late night/]);
     await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(page.locator('#browse-tabs [data-mode="artists"]')).toBeFocused();
+
+    // another person is chosen while a menu is open: what is moved then is nobody's
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/order')) sent.push(r.url()); });
+    await page.locator('#browse-tabs [data-mode="genres"]').click({ button: 'right' });
+    reads = 'fail';
+    await page.evaluate(() => Order.load());
+    await right.click();
+    await expect(tabsSeen(page).first()).toHaveText('Albums');
+    expect(sent).toEqual([]);
   });
 
   test('the web app opens with the podcasts when they are the first tab, and there are any', async ({ page }) => {
