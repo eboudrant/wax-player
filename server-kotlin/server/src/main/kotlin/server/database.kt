@@ -655,7 +655,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
             }
             rows = _about(ids).associate { r -> r.long("id") to r }.toMutableMap()
         }
-        return dictOf("total" to total, "offset" to offset, "tracks" to _liked(ids.map { i -> rows[i]!! }))
+        return dictOf("total" to total, "offset" to offset, "tracks" to _liked(ids.mapNotNull { i -> rows[i] }))
     }
 
     /** What the list of tracks shows of these. */
