@@ -18,7 +18,7 @@ volume, volume levelling between albums, and what the radio, Spotify or their ow
 
 - The player and Wax Player must be on the same home network, not a guest Wi-Fi.
 - A firewall on the machine that runs Wax Player must allow TCP `8780` and UDP `1900` from your home network. Still nothing? A player answers
-  to a port that changes each time: allow all UDP from that player's address.
+  to a port that changes each time: allow all UDP from that player's address, on this machine only, never on your router.
 - In Docker, `--network host` (or `network_mode: host`) is needed.
 - A Cambridge Audio player that still does not show: set `RENDERER_HOSTS` to its address ([Configuration](configuration.md)).
 
