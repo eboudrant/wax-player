@@ -6,6 +6,13 @@
       --kind normal|urgent|manual              manual: a large change, never installed by itself (docs/auto-update.md)
       --previous FOLDER                        release.json and release.json.sig of the release before: its last large change is carried along,
                                                and the version has to be one of the two that can follow it (docs/version-names.md)
+      --programs FOLDER                        with the Kotlin server: amd64/server, arm64/server, THIRD-PARTY.txt and sums.txt of this release's own build.
+                                               Each has to be the one that server-kotlin/starter/programs.txt names in the commit. Without it: the Python server
+      --unsigned                               in place of --key: the zip and release.json only, for the image that is tried before anything is signed
+  make_release.py 26.1.1 OUT --image FOLDER    a folder to build the image from: the very files of OUT's zip, and the Dockerfile, the entry script and the
+                                               launcher of the commit
+  make_release.py 26.1.1 OUT --key KEY.pem --sign
+                                               signs what lies in OUT, as it is, and checks it
   make_release.py 26.1.1 --title               "app-2026.1.1 (base-2026.1)", the title of its GitHub release
   make_release.py --base                       "base-2026.1", the name its image is also published under, and "base-2026.1.1" on a second line
                                                when that image has had a fix: the last line is the whole name
@@ -22,6 +29,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import io
 import json
 import subprocess
@@ -38,6 +46,7 @@ from launcher import launcher  # noqa: E402
 from server import releasenotes, versions  # noqa: E402
 
 RUNTIME = ROOT / "launcher" / "runtime.json"
+STARTER = ROOT / "server-kotlin" / "starter"
 IMAGE_FILES = ("Dockerfile", "docker-entrypoint.sh", "launcher/launcher.py")
 
 
@@ -57,6 +66,54 @@ def app_files(ref: str = "HEAD") -> dict[str, bytes]:
                 raise SystemExit(f"{m.name} is not a plain file")
             files[m.name] = t.extractfile(m).read()
     return files
+
+
+def committed(*names: str, ref: str = "HEAD") -> dict[str, bytes]:
+    """These files of a commit."""
+    return {n: subprocess.run(["git", "show", f"{ref}:{n}"], cwd=ROOT, capture_output=True, check=True).stdout for n in names}
+
+
+def with_programs(
+    files: dict[str, bytes], folder: Path, starter: Path = STARTER, approved: bytes | None = None, notes: bytes | None = None
+) -> dict[str, bytes]:
+    """The app's files with the Kotlin server's programs in place of the Python server (server-kotlin/starter/make.py). Nothing in `folder` is trusted:
+    each file has the sum that programs.txt names in the commit."""
+    spec = importlib.util.spec_from_file_location("starter_make", starter / "make.py")
+    maker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(maker)
+    if approved is None:
+        approved = committed("server-kotlin/starter/programs.txt")["server-kotlin/starter/programs.txt"]
+    ours, built = maker.sums(approved.decode()), maker.sums((folder / "sums.txt").read_text())
+    if sorted(ours) != ["THIRD-PARTY.txt", "amd64/server", "arm64/server"]:
+        raise SystemExit("server-kotlin/starter/programs.txt does not name both programs and their notices: no release with the Kotlin server")
+    notices = (folder / "THIRD-PARTY.txt").read_bytes()
+    if hashlib.sha256(notices).hexdigest() != ours["THIRD-PARTY.txt"]:
+        raise SystemExit("THIRD-PARTY.txt is not the one that programs.txt names")
+    programs = {m: (folder / m / "server").read_bytes() for m in maker.MACHINES}
+    return maker.packed(files, programs, [ours, built], notices, notes or committed("docs/credits.md")["docs/credits.md"])
+
+
+def has_programs(listed: dict) -> bool:
+    return any(n.startswith("server/program/") for n in listed["files"])
+
+
+def image_folder(out: Path, version: str, to: Path, rest: dict[str, bytes] | None = None) -> None:
+    """What the image is built from: so it holds the same files as the update, and not once more those of a checkout."""
+    listed = launcher.read_list((out / "release.json").read_bytes())
+    to.mkdir(parents=True)
+    launcher.unpack(out / f"wax-player-{version}.zip", listed["files"], to)
+    names = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", "HEAD", "Dockerfile", ".dockerignore", "docker-entrypoint.sh", "launcher"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    for name, data in (rest or committed(*names.stdout.split("\n")[:-1])).items():
+        (to / name).parent.mkdir(parents=True, exist_ok=True)
+        (to / name).write_bytes(data)
+    for f in to.rglob("*"):
+        f.chmod(0o755 if f.is_dir() or f.name == "docker-entrypoint.sh" else 0o644)  # the NAS user reads them
 
 
 KINDS = ("normal", "urgent", "manual")
@@ -93,6 +150,12 @@ def check_number(version: str, kind: str, last: str, year: int) -> None:
         raise SystemExit(f"{version} cannot follow {last}: {fix} for fixes only, {new} with anything new")
     if version == fix and kind == "manual":
         raise SystemExit(f"a large change is not a fix: {new}, not {version}")
+
+
+def check_server(before: dict, programs: bool, kind: str) -> None:
+    """From one server to the other by itself: never. The first release with the programs is a large change, and none after it goes back unseen."""
+    if programs != has_programs(before) and kind != "manual":
+        raise SystemExit("this release has another server than the one before it (Python or Kotlin): only as a large change, --kind manual")
 
 
 def title(version: str, runtime: int) -> str:
@@ -169,6 +232,10 @@ def main() -> None:
     p.add_argument("--base", action="store_true")
     p.add_argument("--notes", action="store_true")
     p.add_argument("--runtime-files", action="store_true")
+    p.add_argument("--programs", type=Path)
+    p.add_argument("--unsigned", action="store_true")
+    p.add_argument("--sign", action="store_true")
+    p.add_argument("--image", type=Path)
     a = p.parse_args()
     if a.runtime_files:
         d = json.loads(RUNTIME.read_text()) if RUNTIME.is_file() else {"runtime": 1}
@@ -185,22 +252,34 @@ def main() -> None:
         check_notes(app_files(), a.version)
         print(releasenotes.for_github(a.version), end="")
         return
-    if not (a.version and a.out and a.key) or not launcher.parse(a.version):
+    if not (a.version and a.out and (a.key or a.unsigned or a.image)) or not launcher.parse(a.version):
         p.error("a version (X.Y.Z), a folder and --key are needed")
+    if a.image:
+        image_folder(a.out, a.version, a.image)
+        return
+    if a.sign:
+        sign(a.out, a.key)
+        check(a.out, a.version, ROOT / "launcher", json.loads(RUNTIME.read_text())["runtime"])
+        print(f"{versions.name(a.version)} ({a.version}) is signed")
+        return
     if not a.previous and a.kind != "manual":
         p.error("--previous is needed, or --kind manual: a large change before this release must not be lost")
     since = large_change(a.version, a.kind, a.previous, ROOT / "launcher")
     if a.previous:
         if not launcher.signed(ROOT / "launcher", a.previous):  # large_change does not read it for a large change
             raise SystemExit("the release before this one could not be read: its signature is not good")
-        last = launcher.read_list((a.previous / "release.json").read_bytes())["version"]
-        check_number(a.version, a.kind, last, datetime.datetime.now(datetime.UTC).year)
+        before = launcher.read_list((a.previous / "release.json").read_bytes())
+        check_number(a.version, a.kind, before["version"], datetime.datetime.now(datetime.UTC).year)
+        check_server(before, bool(a.programs), a.kind)
     runtime = json.loads(RUNTIME.read_text())["runtime"]
     files = app_files()
     check_notes(files, a.version)
+    if a.programs:
+        files = with_programs(files, a.programs)
     make(files, a.version, a.out, runtime, a.kind == "urgent", since)
-    sign(a.out, a.key)
-    check(a.out, a.version, ROOT / "launcher", runtime)
+    if not a.unsigned:
+        sign(a.out, a.key)
+        check(a.out, a.version, ROOT / "launcher", runtime)
     for f in sorted(a.out.iterdir()):
         print(f"{f.stat().st_size:>8} {f.name}")
     print(f"{versions.name(a.version)} ({a.version}): {a.kind}, {base_names(runtime)[-1]}, last large change {since}")
