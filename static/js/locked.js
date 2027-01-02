@@ -32,8 +32,13 @@ const Locked = (() => {
   /** Locked, or not to be pressed for a moment. */
   const is = el => el.disabled || !!el.dataset.why;
 
+  // while a reason is shown: is its control still there, or was it drawn again meanwhile?
+  const seen = typeof MutationObserver === 'undefined' ? null
+    : new MutationObserver(() => { if (!(of?.isConnected && of.dataset.why && of.getClientRects().length)) hide(); });
+
   function _show(el) {
     const box = document.getElementById('why-say');
+    if (!of) seen.observe(document.body, { childList: true, subtree: true });
     of = el;
     if (box.textContent !== el.dataset.why) box.textContent = el.dataset.why;
     box.classList.add('on');
@@ -47,6 +52,7 @@ const Locked = (() => {
     if (!of) return;
     of = null;
     tapped = false;
+    seen.disconnect();
     document.getElementById('why-say').classList.remove('on');
   }
 
@@ -97,7 +103,6 @@ const Locked = (() => {
     }, { capture: true, passive: true });
     window.addEventListener('resize', hide);
     window.addEventListener('hashchange', hide);
-    new MutationObserver(() => { if (of && !(of.isConnected && of.dataset.why && of.getClientRects().length)) hide(); }).observe(document.body, { childList: true, subtree: true });  // drawn again meanwhile
   }
 
   if (typeof document !== 'undefined' && document.getElementById('why-say')) _listen();

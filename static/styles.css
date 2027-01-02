@@ -686,7 +686,8 @@ body.selecting .album-play { display: none; }
   visibility: hidden; opacity: 0; transition: opacity 0.12s;
 }
 .why-say.on { visibility: visible; opacity: 1; }
-[data-why] { opacity: 0.5; cursor: default; }
+[data-why] { cursor: default; }
+[data-why]:not(.set-cover, [data-udn]) { opacity: 0.5; }  /* a cover stays as it is, a device out of reach is pale already */
 .btn-ghost-new[data-why]:hover { border-color: rgb(var(--wx-outline-v) / 0.3); color: rgb(var(--wx-on-surface-v)); }
 @media (hover: hover) { .scan-progress:hover .scan-say { visibility: visible; opacity: 1; } }
 .scan-progress:is(.on, :focus-visible:not(.shut)) .scan-now { visibility: hidden; }  /* the longer words take its place */

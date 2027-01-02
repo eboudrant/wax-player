@@ -6154,7 +6154,7 @@ test.describe('Pages', () => {
       const input = document.getElementById('remove-typed');
       input.value = v;
       input.dispatchEvent(new Event('input'));
-      return !document.getElementById('remove-go').disabled;
+      return !Locked.is(document.getElementById('remove-go'));
     }, title);
     expect(await typed('don\u2019t look')).toBe(true);
     expect(await typed("Don't Look ")).toBe(true);

@@ -53,7 +53,7 @@ async function dead(page) {
 const PLAIN = ['np-prev', 'np-next', 'np-shuffle', 'np-repeat', 'npf-prev', 'npf-next', 'npf-play', 'npf-shuffle', 'npf-repeat', 'npf-cover', 'npf-details-btn', 'npf-marks-open',
   'settings-rescan', 'set-save', 'set-ungroup', 'podcast-add-yes', 'bookmark-save', 'pin-save', 'profile-save', 'playlist-name-save', 'edit-save', 'titles-use', 'remove-go', 'remove-typed', 'backup-now'];
 async function unexplained(page) {
-  if (page.isClosed() || page.url() === 'about:blank') return [];
+  if (page.isClosed() || page.url() === 'about:blank' || page.url().includes('/static/lab/')) return [];  // the showcase shows a locked button on purpose
   return page.evaluate(plain => [...document.querySelectorAll(':is(button, input, select, textarea):disabled, [aria-disabled="true"]')].filter(el => {
     if (!el.getClientRects().length || plain.includes(el.id)) return false;
     if (el.matches('.detail-overlay-btn, .queue-row .track-action, .cover-choice, .number-box')) return false;  // the first album, the last line, a cover that is being fetched
