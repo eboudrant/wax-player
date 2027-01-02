@@ -12,6 +12,7 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 160
 target-version = "py312"
+extend-exclude = ["server-kotlin"]  # the tools there are not in this format yet
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]

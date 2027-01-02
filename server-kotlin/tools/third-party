@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""THIRD-PARTY.txt: what is inside the program files beside our own code, with each one's text, taken from what the program is made from.
+
+  tools/third-party OUT.txt [--sources FOLDER] [--konan FOLDER]      exit 1 when a text is missing or something is linked in that is not listed
+
+--sources: the files of sources.txt ($SOURCES, else $WAX_KEPT/sources); --konan: the Kotlin/Native compiler ($KOTLIN_NATIVE, else in
+$KONAN_DATA_DIR). Python's texts come from the Python that runs this, which has to be 3.14, the one `base` is derived from. Nothing is downloaded.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import platform
+import re
+import sys
+import sysconfig
+import tarfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+KOTLIN = HERE.parent
+
+# what may ship; anything else needs a licence check first
+ALLOWED = {
+    "Apache-2.0", "MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "0BSD", "CC0-1.0", "Unicode-3.0", "PSF-2.0", "Python-2.0",
+    "public-domain", "GPL-3.0-with-GCC-exception", "OFL-1.1",
+}  # fmt: skip
+BY_NAME = {"public-domain": {"sqlite"}, "GPL-3.0-with-GCC-exception": {"gcc"}}  # allowed for these only
+# what is given to the linker, by the part it is of. glibc's are used from Debian, not inside (its start files by its own exception)
+LINKED = {"libssl.a": "openssl", "libcrypto.a": "openssl", "libsqlite3.a": "sqlite", "libz.a": "zlib", "-lsqlite3": "sqlite", "-lz": "zlib"}
+GLIBC = {"-lc", "-lm", "-ldl", "-lrt", "-lpthread"}
+# what the Gradle builds take beside Kotlin's library: sqlite-jdbc is Java's SQLite, and no Java build is given out
+NOT_SHIPPED = {"libs.sqlite", 'project(":base")'}
+
+PYTHON_CHANGED = (
+    "The folder server-kotlin/base is derived from parts of the standard library of Python 3.14. Changed: rewritten in Kotlin, only the parts that Wax Player\n"
+    "uses, over Kotlin/Native, OpenSSL, SQLite and zlib."
+)
+
+wrong: list[str] = []
+
+
+def missing(what: str) -> str:
+    wrong.append(what)
+    return f"[MISSING: {what}]"
+
+
+def read(path: Path) -> str:
+    return path.read_text(errors="replace") if path.is_file() else missing(str(path))
+
+
+def name_of(file: str) -> str:
+    for part, mark in (("openssl", "openssl-"), ("zlib", "zlib-"), ("sqlite", "sqlite-"), ("gcc", "-gcc-"), ("kotlin", "kotlin-native-")):
+        if mark in file:
+            return part
+    return file
+
+
+def listed() -> list[list[str]]:
+    """The lines of sources.txt: group, file, kind, sum, address, told at, licence, ships."""
+    rows = [line.split() for line in (HERE / "sources.txt").read_text().splitlines() if line.strip() and not line.startswith("#")]
+    for r in rows:
+        if len(r) != 8 or r[7] not in ("yes", "no"):
+            wrong.append(f"sources.txt: {r[1]} has no licence and ships yes/no")
+        elif r[7] == "yes" and (r[6] not in ALLOWED or (r[6] in BY_NAME and name_of(r[1]) not in BY_NAME[r[6]])):
+            wrong.append(f"sources.txt: {r[1]}: the licence {r[6]} is not on the allowed list")
+    return [r for r in rows if len(r) == 8]
+
+
+def members(archive: Path, *endings: str) -> list[str]:
+    """Files of an archive, by their names below its one folder. Read once."""
+    found: dict[str, str] = {}
+    if archive.is_file():
+        with tarfile.open(archive) as t:
+            for m in t:
+                name = m.name.split("/", 1)[-1]
+                if m.isfile() and name in endings:
+                    found[name] = t.extractfile(m).read().decode(errors="replace")
+                    if len(found) == len(endings):
+                        break
+    return [found[e] if e in found else missing(f"{e} in {archive}") for e in endings]
+
+
+def check_linked(shipped: set[str]) -> None:
+    """Everything that is given to the linker, and every library of the Gradle builds, belongs to a part that is listed."""
+    for f in [HERE / "native.sh", *sorted((KOTLIN / "base/src/native/cinterop").glob("*.def"))]:
+        text = "\n".join(line for line in f.read_text().splitlines() if not line.lstrip().startswith("#"))
+        found = set(re.findall(r"\blib[\w+-]+\.a\b", text))
+        if f.suffix == ".def":
+            found |= {w for line in re.findall(r"^linkerOpts[.\w]*\s*=\s*(.*)$", text, re.M) for w in line.split() if w.startswith("-l")}
+        for lib in sorted(found - GLIBC):
+            if LINKED.get(lib) not in shipped:
+                wrong.append(f"{f.name} links {lib}, which is no part of the list")
+    for module in ("base", "server", "launcher"):
+        text = (KOTLIN / module / "build.gradle.kts").read_text()
+        for lib in re.findall(r"(?<![\w.])(?:implementation|api|runtimeOnly)\(([^()]*(?:\([^()]*\))?)\)", text):
+            if lib not in NOT_SHIPPED:
+                wrong.append(f"{module}/build.gradle.kts takes {lib}, which is no part of the list")
+
+
+def between(text: str, first: str, last: str, what: str) -> str:
+    m = re.search(rf"^{first}.*?{last}", text, re.M | re.S)
+    return m[0].rstrip() if m else missing(what)
+
+
+def make(sources: Path, konan: Path) -> str:
+    rows = listed()
+    ships = {name_of(r[1]): r[1] for r in rows if r[7] == "yes"}
+    for part in ("openssl", "zlib", "sqlite", "gcc", "kotlin"):
+        if part not in ships:
+            wrong.append(f"sources.txt ships no {part}")
+    check_linked(set(ships))
+
+    def version(part: str) -> str:
+        m = re.search(r"-(\d+(?:\.\d+)+|\d{7})(?=[.-])", ships.get(part, ""))
+        return m[1] if m else "?"
+
+    ssl, z, sql, kotlin = version("openssl"), version("zlib"), version("sqlite"), version("kotlin")
+    if len(sql) == 7:
+        sql = f"{sql[0]}.{int(sql[1:3])}.{int(sql[3:5])}"
+    # one for each system: the same texts, and only those of the systems that are built for are fetched
+    ours = [r[1] for r in rows if r[7] == "yes" and name_of(r[1]) == "gcc"]
+    gcc_file = next((f for f in ours if (sources / f).is_file()), ships.get("gcc", ""))
+    gcc = (re.search(r"-gcc-([\d.]+)-", gcc_file) or [None, "?"])[1]
+    catalog = re.search(r'^kotlin = "([^"]+)"', (KOTLIN / "gradle/libs.versions.toml").read_text(), re.M)[1]
+    if catalog != kotlin or not konan.name.endswith(kotlin):
+        wrong.append(f"the versions of Kotlin differ: sources.txt {kotlin}, libs.versions.toml {catalog}, the compiler {konan.name}")
+    tables = (KOTLIN / "base/src/native/kotlin/base/unicodeTables.kt").read_text()
+    unicode = (re.search(r"Unicode (\d+\.\d+\.\d+)", tables) or [None, "?"])[1]
+    if sys.version_info[:2] != (3, 14):
+        wrong.append(f"this Python is {platform.python_version()}: base is derived from 3.14, whose texts are needed")
+    lib = Path(sysconfig.get_path("stdlib"))
+
+    out = [
+        "What is inside Wax Player's program files beside its own code (MIT), and under which terms.",
+        "The Debian packages of the image are at the end.",
+    ]
+
+    def part(title: str, about: str, *texts: tuple[str, str]) -> None:
+        out.extend(["", "=" * 100, title, about, "=" * 100])
+        for head, text in texts:
+            out.extend(["", f"---- {head} ----", "", text.rstrip()])
+
+    licenses = konan / "licenses"
+    apache = read(licenses / "LICENSE.txt")
+
+    def same(text: str) -> str:
+        return "The Apache License 2.0, word for word as above." if text.split() == apache.split() else text
+
+    others = [
+        "threetenbp_license", "boost_LICENSE", "sun_license", "harmony_NOTICE", "harmony_LICENSE", "aosp_license", "guava_license", "gwt_license",
+        "mpmc_queue_LICENSE", "libbacktrace_LICENSE",
+    ]  # fmt: skip
+    part(
+        f"Kotlin {kotlin}: library and runtime, JetBrains. https://github.com/JetBrains/kotlin",
+        "Unchanged, as the compiler puts them in. Apache 2.0, small parts by others under their own terms.",
+        ("NOTICE", read(licenses / "NOTICE.txt")),
+        ("LICENSE (Apache 2.0)", apache),
+        *[(n, same(read(licenses / "third_party" / f"{n}.txt"))) for n in others],
+    )
+    (ssl_license,) = members(sources / ships.get("openssl", "openssl"), "LICENSE.txt")
+    part(
+        f"OpenSSL {ssl}. https://www.openssl.org",
+        "Unchanged, built with fewer parts. Apache 2.0.",
+        (
+            "Copyright",
+            "Copyright (c) 1998-2026 The OpenSSL Project Authors.\nCopyright (c) 1995-1998 Eric A. Young, Tim J. Hudson. All rights reserved.",
+        ),
+        ("LICENSE.txt", same(ssl_license)),
+    )
+    part(f"zlib {z}. https://zlib.net", "Unchanged, without the gz files.", ("LICENSE", members(sources / ships.get("zlib", "zlib"), "LICENSE")[0]))
+    part(f"SQLite {sql}. https://sqlite.org", "SQLite is in the public domain: https://sqlite.org/copyright.html")
+    runtime, gpl = members(sources / gcc_file, "share/licenses/gcc/COPYING.RUNTIME", "share/licenses/gcc/COPYING3")
+    part(
+        f"GCC {gcc} runtime libraries (libstdc++, libgcc), as JetBrains gives them for Kotlin/Native. https://gcc.gnu.org",
+        "Unchanged. GPL 3 with the GCC Runtime Library Exception 3.1, which lets the program go out under its own terms.",
+        ("COPYING.RUNTIME", runtime),
+        ("COPYING3", gpl),
+    )
+    part(
+        "Python 3.14, Python Software Foundation, for server-kotlin/base. https://www.python.org",
+        PYTHON_CHANGED,
+        ("Python's LICENSE.txt", read(lib / "LICENSE.txt")),
+        ("Mersenne Twister (random)", read(HERE / "licenses/mersenne-twister.txt")),
+        ("logging", between(read(lib / "logging/__init__.py"), "# Copyright 2001", r"PERFORMANCE OF THIS SOFTWARE\.", "logging's notice")),
+        ("ElementTree", between(read(lib / "xml/etree/ElementTree.py"), "# ElementTree", r"OF THIS SOFTWARE\.", "ElementTree's notice")),
+        ("re", between(read(lib / "re/__init__.py"), "# Secret Labs' Regular", r"info@pythonware\.com\)\.", "re's notice")),
+        ("subprocess", between(read(lib / "subprocess.py"), r"# Copyright \(c\)", r"Peter Astrand[^\n]*", "subprocess's notice")),
+        ("ipaddress", between(read(lib / "ipaddress.py"), "# Copyright", r"Google Inc\.", "ipaddress's notice")),
+        ("sqlite3", between(read(lib / "sqlite3/__init__.py"), "# pysqlite2/__init__", r"source distribution\.", "sqlite3's notice")),
+    )
+    part(
+        f"Unicode data {unicode}, for the tables of letters. https://www.unicode.org/license.txt",
+        "Changed: made into tables for this program.",
+        ("Unicode License v3", read(HERE / "licenses/unicode-3.0.txt")),
+    )
+    part(
+        "Debian's packages in the image (ffmpeg, openssl, tzdata, ca-certificates and the base)",
+        "Unmodified, each run or used as Debian gives it. Their licenses are in the image, /usr/share/doc/*/copyright; their sources are at\n"
+        "https://snapshot.debian.org",
+    )
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("out", type=Path)
+    e = os.environ.get
+    data = Path(e("KONAN_DATA_DIR") or Path.home() / ".konan")
+    compilers = sorted(c for c in data.glob("kotlin-native-prebuilt-*") if c.is_dir())
+    p.add_argument("--sources", type=Path, default=e("SOURCES") or (e("WAX_KEPT") and Path(e("WAX_KEPT")) / "sources"))
+    p.add_argument("--konan", type=Path, default=e("KOTLIN_NATIVE") or (compilers[-1] if compilers else data / "no-compiler"))
+    a = p.parse_args()
+    if not a.sources:
+        p.error("--sources, SOURCES or WAX_KEPT: the folder of the files of sources.txt")
+    text = make(Path(a.sources), Path(a.konan))
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    # written also when something is missing, so that what is there can be read: the exit code says that it is not whole
+    a.out.write_text(text)
+    for w in wrong:
+        print(f"third-party: {w}", file=sys.stderr)
+    print(f"{a.out}: {len(text.splitlines())} lines" + (f", NOT WHOLE: {len(wrong)} missing or not allowed" if wrong else ""))
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

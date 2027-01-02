@@ -103,11 +103,13 @@ class SwitchTest(test_door.Doors):
             mock.patch("builtins.print") as said,
         ):
             time.sleep(2.5)  # the first one looks up twice a second
-            self.assertFalse(door.is_open())
+            self.until(lambda: not door.is_open())  # each try has it open for a moment
             waits = [b - a for a, b in itertools.pairwise(made)]
             self.assertTrue(2 <= len(made) <= 8, made)
             self.assertGreater(waits[-1], waits[0])
-            self.assertEqual(sum("stopped by itself" in str(c) for c in said.call_args_list), 1, "said once")
+            stopped, again = (sum(words in str(c) for c in said.call_args_list) for words in ("stopped by itself", "open again"))
+            self.assertIn(stopped - again, (0, 1), "said once, and once more only when it was seen open meanwhile")
+            self.assertGreater(stopped, 0)
             door.stop()
 
     def test_a_port_that_is_taken_for_a_while(self):
@@ -155,8 +157,19 @@ class SwitchTest(test_door.Doors):
 
     def test_switched_on_again_while_it_waits_is_open_at_once(self):
         p = self.waits()
-        p.stop()
         looker = door._looker
+
+        def still_taken(*a, **kw):  # for the one that waits: else it may open the port a moment before the switch does
+            if threading.current_thread().name == "door-look":
+                raise OSError(48, "taken")
+            return real(*a, **kw)
+
+        again = mock.patch.object(door, "DoorServer", still_taken)
+        with door._following:  # it does not try meanwhile
+            p.stop()
+            real = door.DoorServer
+            again.start()
+        self.addCleanup(again.stop)
         with mock.patch.object(door, "_look"):
             self.assertEqual(self.turn(True)[1]["open"], True)
         self.assertIsNot(door._looker, looker)

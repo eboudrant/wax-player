@@ -1,0 +1,823 @@
+package = system
+headerFilter = nothing/*
+compilerOpts.linux = -D_GNU_SOURCE
+compilerOpts = -Wno-unused-function -Wno-nullability-completeness
+---
+// What `base` asks of the system, macOS or Linux. Each call gives what it found, or minus the system's `errno`: read here at once, as Kotlin's own work
+// between two calls would change it. So the numbers and structs that differ between the two are known in this file only.
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <ifaddrs.h>
+#include <limits.h>
+#include <math.h>
+#include <net/if.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <pthread.h>
+#include <pwd.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/ioctl.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <sys/uio.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <sys/sysctl.h>
+#else
+#include <sys/syscall.h>
+#endif
+
+typedef signed char s_byte;
+typedef long long s_long;
+
+extern char **environ;
+
+#define S_TELL(x) do { s_long r_; do r_ = (s_long)(x); while (r_ < 0 && errno == EINTR); return r_ < 0 ? -errno : r_; } while (0)
+
+static int s_mac(void) {
+#ifdef __APPLE__
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+static void s_words(int n, s_byte *to, int size) {
+#ifdef __APPLE__
+    strerror_r(n, (char *)to, size);
+#else
+    snprintf((char *)to, size, "%s", strerror(n));
+#endif
+}
+
+/* As few digits as read back as the same number: "1.5e-07". */
+static int s_digits(double x, s_byte *to, int size) {
+    char *s = (char *)to;
+    int n = 0;
+    for (int digits = fabs(x) < 1e-300 ? 0 : 14; digits < 17; digits++) { // the smallest have fewer than 15 that count
+        n = snprintf(s, size, "%.*e", digits, x);
+        if (strtod(s, NULL) == x) break;
+        if (digits != 15) continue;
+        // a power of two has more room above it than below: the next one up may read back though the nearest does not
+        long long all = 0;
+        const char *p = s;
+        for (; *p && *p != 'e'; p++) if (*p >= '0' && *p <= '9') all = all * 10 + (*p - '0');
+        snprintf(s, size, "%llde%d", all + 1, atoi(p + 1) - 15);
+        if (strtod(s, NULL) == fabs(x)) {
+            n = snprintf(s, size, "%s%lld.%015llde%d", x < 0 ? "-" : "", (all + 1) / 1000000000000000LL, (all + 1) % 1000000000000000LL, atoi(strchr(s, 'e') + 1) + 15);
+            break;
+        }
+    }
+    return n;
+}
+
+// ── files ──
+
+/* how: 1 read, 2 write, 4 make it, 8 only when it is not there, 16 empty it, 32 at the end */
+static s_long s_open(const s_byte *path, int how, int mode) {
+    int flags = (how & 3) == 3 ? O_RDWR : (how & 2) ? O_WRONLY : O_RDONLY;
+    if (how & 4) flags |= O_CREAT;
+    if (how & 8) flags |= O_EXCL;
+    if (how & 16) flags |= O_TRUNC;
+    if (how & 32) flags |= O_APPEND;
+    S_TELL(open((const char *)path, flags | O_CLOEXEC, mode));
+}
+
+static s_long s_read(int fd, s_byte *to, s_long n) { S_TELL(read(fd, to, n)); }
+static s_long s_write(int fd, const s_byte *from, s_long n) { S_TELL(write(fd, from, n)); }
+static s_long s_seek(int fd, s_long at, int whence) { S_TELL(lseek(fd, at, whence)); }
+static s_long s_truncate(int fd, s_long size) { S_TELL(ftruncate(fd, size)); }
+static s_long s_sync(int fd) { S_TELL(fsync(fd)); }
+static s_long s_close(int fd) { return close(fd) < 0 && errno != EINTR ? -errno : 0; }
+
+static s_long s_pipe(int *two) {
+#ifdef __APPLE__
+    if (pipe(two) < 0) return -errno;
+    if (fcntl(two[0], F_SETFD, FD_CLOEXEC) == 0 && fcntl(two[1], F_SETFD, FD_CLOEXEC) == 0) return 0;
+    int n = errno;
+    close(two[0]);
+    close(two[1]);
+    return -n;
+#else
+    S_TELL(pipe2(two, O_CLOEXEC));
+#endif
+}
+
+/* mode, ino, dev, nlink, uid, gid, size, atime, mtime, ctime (in nanoseconds) */
+static void s_told(const struct stat *s, s_long *to) {
+#ifdef __APPLE__
+#define S_NANOS(x) ((s_long)s->x##timespec.tv_sec * 1000000000LL + s->x##timespec.tv_nsec)
+#else
+#define S_NANOS(x) ((s_long)s->x##tim.tv_sec * 1000000000LL + s->x##tim.tv_nsec)
+#endif
+    to[0] = s->st_mode;
+    to[1] = (s_long)s->st_ino;
+    to[2] = (s_long)s->st_dev;
+    to[3] = s->st_nlink;
+    to[4] = s->st_uid;
+    to[5] = s->st_gid;
+    to[6] = s->st_size;
+    to[7] = S_NANOS(st_a);
+    to[8] = S_NANOS(st_m);
+    to[9] = S_NANOS(st_c);
+}
+
+static s_long s_stat(const s_byte *path, int follow, s_long *to) {
+    struct stat s;
+    if ((follow ? stat((const char *)path, &s) : lstat((const char *)path, &s)) < 0) return -errno;
+    s_told(&s, to);
+    return 0;
+}
+
+static int s_mode(const s_byte *path, int follow) {
+    struct stat s;
+    return (follow ? stat((const char *)path, &s) : lstat((const char *)path, &s)) < 0 ? -1 : (int)s.st_mode;
+}
+
+static s_long s_fstat(int fd, s_long *to) {
+    struct stat s;
+    if (fstat(fd, &s) < 0) return -errno;
+    s_told(&s, to);
+    return 0;
+}
+
+/* The names in a folder, each with a 0 at its end; how long they are together. `all` is to be given to s_free. */
+static s_long s_list(const s_byte *path, s_byte **all) {
+    DIR *d = opendir((const char *)path);
+    if (!d) return -errno;
+    size_t size = 0, room = 4096;
+    char *out = (char *)malloc(room);
+    while (out) {
+        errno = 0;
+        struct dirent *e = readdir(d);
+        if (!e) {
+            if (!errno) break;
+            int n = errno;
+            free(out);
+            closedir(d);
+            return -n;
+        }
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        size_t n = strlen(e->d_name) + 1;
+        if (size + n > room) {
+            while (size + n > room) room *= 2;
+            char *more = (char *)realloc(out, room);
+            if (!more) {
+                free(out);
+                out = NULL;
+                break;
+            }
+            out = more;
+        }
+        memcpy(out + size, e->d_name, n);
+        size += n;
+    }
+    closedir(d);
+    if (!out) return -ENOMEM;
+    *all = (s_byte *)out;
+    return (s_long)size;
+}
+
+static void s_free(void *x) { free(x); }
+
+static s_long s_mkdir(const s_byte *path, int mode) { S_TELL(mkdir((const char *)path, mode)); }
+static s_long s_remove(const s_byte *path, int folder) { S_TELL(folder ? rmdir((const char *)path) : unlink((const char *)path)); }
+static s_long s_rename(const s_byte *from, const s_byte *to) { S_TELL(rename((const char *)from, (const char *)to)); }
+static s_long s_link(const s_byte *from, const s_byte *to) { S_TELL(link((const char *)from, (const char *)to)); }
+static s_long s_symlink(const s_byte *target, const s_byte *at) { S_TELL(symlink((const char *)target, (const char *)at)); }
+static s_long s_readlink(const s_byte *path, s_byte *to, s_long size) { S_TELL(readlink((const char *)path, (char *)to, size)); }
+static s_long s_chmod(const s_byte *path, int mode) { S_TELL(chmod((const char *)path, mode)); }
+static s_long s_chown(const s_byte *path, int uid, int gid) { S_TELL(chown((const char *)path, (uid_t)uid, (gid_t)gid)); }
+static int s_umask(int mask) { return umask(mask); }
+static s_long s_access(const s_byte *path, int mode) { S_TELL(access((const char *)path, mode)); }
+
+static s_long s_utime(const s_byte *path, s_long accessed, s_long changed) {
+    struct timespec t[2];
+    s_long both[2] = {accessed, changed};
+    for (int i = 0; i < 2; i++) {
+        s_long rest = both[i] % 1000000000LL;
+        t[i].tv_sec = both[i] / 1000000000LL - (rest < 0);
+        t[i].tv_nsec = rest + (rest < 0 ? 1000000000LL : 0);
+    }
+    S_TELL(utimensat(AT_FDCWD, (const char *)path, t, 0));
+}
+
+static s_long s_space(const s_byte *path, s_long *to) {
+    struct statvfs v;
+    if (statvfs((const char *)path, &v) < 0) return -errno;
+    to[0] = (s_long)v.f_blocks * (s_long)v.f_frsize;
+    to[1] = (s_long)v.f_bfree * (s_long)v.f_frsize;
+    to[2] = (s_long)v.f_bavail * (s_long)v.f_frsize;
+    return 0;
+}
+
+/* 0: taken. */
+static s_long s_flock(int fd, int wait) { S_TELL(flock(fd, LOCK_EX | (wait ? 0 : LOCK_NB))); }
+
+static s_long s_cwd(s_byte *to, s_long size) { return getcwd((char *)to, size) ? (s_long)strlen((char *)to) : -errno; }
+
+/* The file this program is in. */
+static s_long s_program(s_byte *to, s_long size) {
+#ifdef __APPLE__
+    uint32_t n = (uint32_t)size;
+    if (_NSGetExecutablePath((char *)to, &n) != 0) return -ENAMETOOLONG;
+    return (s_long)strlen((char *)to);
+#else
+    S_TELL(readlink("/proc/self/exe", (char *)to, size));
+#endif
+}
+
+/* All words the program was started with, each with a 0 at its end. */
+static s_long s_asked(s_byte *to, s_long size) {
+#ifdef __APPLE__
+    int name[3] = {CTL_KERN, KERN_PROCARGS2, getpid()};
+    size_t n = (size_t)size;
+    if (sysctl(name, 3, to, &n, NULL, 0) < 0) return -errno;
+    int count;
+    memcpy(&count, to, sizeof count);
+    char *at = (char *)to + sizeof count, *end = (char *)to + n;
+    at += strnlen(at, end - at);
+    while (at < end && !*at) at++;
+    char *last = at;
+    while (count-- > 0 && last < end) last += strnlen(last, end - last) + 1;
+    if (last > end) last = end;
+    memmove(to, at, last - at);
+    return last - at;
+#else
+    int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -errno;
+    s_long n = 0, m = 0;
+    while (n < size && (m = read(fd, to + n, size - n)) > 0) n += m;
+    int wrong = m < 0 ? errno : n == size ? ENOMEM : 0;
+    close(fd);
+    return wrong ? -wrong : n;
+#endif
+}
+
+static const s_byte *s_environ(int n) { return environ ? (const s_byte *)environ[n] : NULL; }
+
+/* Of who runs this, the name (0) or the folder (1). */
+static s_long s_user(int folder, s_byte *to, s_long size) {
+    struct passwd p, *found = NULL;
+    char room[16384];
+    int n = getpwuid_r(getuid(), &p, room, sizeof room, &found);
+    if (n || !found) return n ? -n : -ENOENT;
+    return snprintf((char *)to, size, "%s", folder ? p.pw_dir : p.pw_name);
+}
+
+static s_long s_uid(void) { return getuid(); }
+static s_long s_gid(void) { return getgid(); }
+static int s_pid(void) { return getpid(); }
+static int s_cpus(void) { return (int)sysconf(_SC_NPROCESSORS_ONLN); }
+static int s_loads(double *three) { return getloadavg(three, 3); }
+
+/* Programs at `who`; the answer may be -1 rightly, so it goes to `to`. */
+static s_long s_priority(int who, int *to) {
+    errno = 0;
+    *to = getpriority(PRIO_PROCESS, who);
+    return -errno;
+}
+
+static s_long s_prioritize(int which, int who, int to) { S_TELL(setpriority(which, who, to)); }
+
+static s_long s_limit(s_long *now, s_long *most) {
+    struct rlimit r;
+    if (getrlimit(RLIMIT_NOFILE, &r) < 0) return -errno;
+    *now = r.rlim_cur == RLIM_INFINITY ? -1 : (s_long)r.rlim_cur;
+    *most = r.rlim_max == RLIM_INFINITY ? -1 : (s_long)r.rlim_max;
+    return 0;
+}
+
+static s_long s_set_limit(s_long now, s_long most) {
+    struct rlimit r;
+    r.rlim_cur = now < 0 || now == LLONG_MAX ? RLIM_INFINITY : (rlim_t)now;
+    r.rlim_max = most < 0 || most == LLONG_MAX ? RLIM_INFINITY : (rlim_t)most;
+    S_TELL(setrlimit(RLIMIT_NOFILE, &r));
+}
+
+// ── clocks ──
+
+static s_long s_now(int steady) {
+    struct timespec t;
+    clock_gettime(steady ? CLOCK_MONOTONIC : CLOCK_REALTIME, &t);
+    return (s_long)t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+/* Of any thread, without looking at anything meanwhile. */
+static void s_pause(s_long nanos) {
+    struct timespec t = {nanos / 1000000000LL, nanos % 1000000000LL};
+    nanosleep(&t, NULL);
+}
+
+// ── waiting: one is inside, and can wait there until another one changed something ──
+
+typedef struct { pthread_mutex_t inside; pthread_cond_t changed; } s_gate;
+
+/* Ends the program when a call that must be good was not. */
+static void s_must(int wrong, const char *what) {
+    if (!wrong) return;
+    fprintf(stderr, "%s: %s\n", what, strerror(wrong));
+    abort();
+}
+
+/* NULL: it could not be made. */
+static void *s_gate_new(void) {
+    s_gate *g = (s_gate *)malloc(sizeof(s_gate));
+    if (!g) return NULL;
+    pthread_mutexattr_t a;
+    int wrong = pthread_mutexattr_init(&a);
+    if (!wrong) {
+        wrong = pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+        if (!wrong) wrong = pthread_mutex_init(&g->inside, &a);
+        pthread_mutexattr_destroy(&a);
+    }
+    if (wrong) {
+        free(g);
+        return NULL;
+    }
+#ifdef __APPLE__
+    wrong = pthread_cond_init(&g->changed, NULL);
+#else
+    pthread_condattr_t c;
+    wrong = pthread_condattr_init(&c);
+    if (!wrong) {
+        wrong = pthread_condattr_setclock(&c, CLOCK_MONOTONIC);
+        if (!wrong) wrong = pthread_cond_init(&g->changed, &c);
+        pthread_condattr_destroy(&c);
+    }
+#endif
+    if (!wrong) return g;
+    pthread_mutex_destroy(&g->inside);
+    free(g);
+    return NULL;
+}
+
+static void s_gate_free(void *x) {
+    s_gate *g = (s_gate *)x;
+    pthread_cond_destroy(&g->changed);
+    pthread_mutex_destroy(&g->inside);
+    free(g);
+}
+
+static void s_gate_enter(void *g) { s_must(pthread_mutex_lock(&((s_gate *)g)->inside), "a lock was not taken"); }
+static void s_gate_leave(void *g) { s_must(pthread_mutex_unlock(&((s_gate *)g)->inside), "a lock was not given back"); }
+static void s_gate_one(void *g) { pthread_cond_signal(&((s_gate *)g)->changed); }
+static void s_gate_all(void *g) { pthread_cond_broadcast(&((s_gate *)g)->changed); }
+
+/* nanos below 0, or more than 30 years: without end */
+static void s_gate_wait(void *x, s_long nanos) {
+    s_gate *g = (s_gate *)x;
+    if (nanos < 0 || nanos > 1000000000000000000LL) {
+        pthread_cond_wait(&g->changed, &g->inside);
+        return;
+    }
+    struct timespec t;
+#ifdef __APPLE__
+    t.tv_sec = nanos / 1000000000LL;
+    t.tv_nsec = nanos % 1000000000LL;
+    pthread_cond_timedwait_relative_np(&g->changed, &g->inside, &t);
+#else
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    t.tv_sec += nanos / 1000000000LL;
+    t.tv_nsec += nanos % 1000000000LL;
+    if (t.tv_nsec >= 1000000000L) {
+        t.tv_sec++;
+        t.tv_nsec -= 1000000000L;
+    }
+    pthread_cond_timedwait(&g->changed, &g->inside, &t);
+#endif
+}
+
+/* 0, or the number of what is wrong */
+static int s_thread(void *(*work)(void *), void *with, s_long stack) {
+    pthread_t t;
+    pthread_attr_t a;
+    int n = pthread_attr_init(&a);
+    if (n) return n;
+    n = pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    if (!n) n = pthread_attr_setstacksize(&a, (size_t)stack);
+    if (!n) n = pthread_create(&t, &a, work, with);
+    pthread_attr_destroy(&a);
+    return n;
+}
+
+static void s_thread_name(const s_byte *name) {
+    char short_[16];
+    snprintf(short_, sizeof short_, "%s", (const char *)name);
+#ifdef __APPLE__
+    pthread_setname_np(short_);
+#else
+    pthread_setname_np(pthread_self(), short_);
+#endif
+}
+
+static int s_on_main(void) {
+#ifdef __APPLE__
+    return pthread_main_np();
+#else
+    return syscall(SYS_gettid) == getpid();
+#endif
+}
+
+// ── signals: what comes is written into a pipe, and read from there by a thread ──
+
+static int s_told_to = -1;
+
+static void s_came(int n) {
+    int before = errno;
+    unsigned char b = (unsigned char)n;
+    if (s_told_to >= 0) (void)!write(s_told_to, &b, 1);
+    errno = before;
+}
+
+/* act: 0 as the system has it, 1 nothing, 2 the number goes into `to` */
+static s_long s_signal(int n, int act, int to) {
+    struct sigaction a;
+    memset(&a, 0, sizeof a);
+    if (act == 2) s_told_to = to;
+    a.sa_handler = act == 0 ? SIG_DFL : act == 1 ? SIG_IGN : s_came;
+    a.sa_flags = SA_RESTART;
+    sigemptyset(&a.sa_mask);
+    S_TELL(sigaction(n, &a, NULL));
+}
+
+static void s_leave(int code) {
+    fflush(NULL);
+    _exit(code);
+}
+
+// ── programs ──
+
+static s_long s_kill(int pid, int n) { S_TELL(kill(pid, n)); }
+static s_long s_killpg(int group, int n) { S_TELL(killpg(group, n)); }
+static s_long s_waitpid(int pid, int options, int *status) { S_TELL(waitpid(pid, status, options)); }
+
+/* Waits for its end and leaves it there, for s_waitpid. */
+static s_long s_ended(int pid) {
+    siginfo_t i;
+    S_TELL(waitid(P_PID, pid, &i, WEXITED | WNOWAIT));
+}
+
+/* How it ended, below 0 by which signal. */
+static int s_code(int status) { return WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status); }
+static int s_nohang(void) { return WNOHANG; }
+
+static s_long s_exec(const s_byte *path, s_byte **words, s_byte **env) {
+    execve((const char *)path, (char **)words, (char **)env);
+    return -errno;
+}
+
+static int s_highest(void) {
+    int most = 2;
+#ifdef __APPLE__
+    DIR *d = opendir("/dev/fd");
+#else
+    DIR *d = opendir("/proc/self/fd");
+#endif
+    if (!d) {
+        long all = sysconf(_SC_OPEN_MAX);
+        return all < 0 || all > 1 << 20 ? 1 << 20 : (int)all;
+    }
+    struct dirent *e;
+    while ((e = readdir(d))) if (atoi(e->d_name) > most) most = atoi(e->d_name);
+    closedir(d);
+    return most;
+}
+
+/* In the child, between fork and exec: nothing here may take memory or wait for a lock, as the other threads are not there. */
+static void s_child(s_byte **paths, s_byte **words, s_byte **env, const s_byte *cwd, int in, int out, int err, int session, int uid, int gid,
+                    const int *groups, int many, const int *keep, int kept, int most, int tell) {
+    int said[2] = {0, 0};
+    for (int i = 0; i < kept; i++) if (keep[i] != tell && fcntl(keep[i], F_SETFD, 0) < 0) goto wrong;
+    // one that is to become another of the first three goes out of the way first
+    if (out == 0 && (out = fcntl(out, F_DUPFD, 3)) < 0) goto wrong;
+    if ((err == 0 || err == 1) && (err = fcntl(err, F_DUPFD, 3)) < 0) goto wrong;
+    if (in == 0 ? fcntl(0, F_SETFD, 0) < 0 : in > 0 && dup2(in, 0) < 0) goto wrong;
+    if (out == 1 ? fcntl(1, F_SETFD, 0) < 0 : out > 0 && dup2(out, 1) < 0) goto wrong;
+    if (err == 2 ? fcntl(2, F_SETFD, 0) < 0 : err > 0 && dup2(err, 2) < 0) goto wrong;
+    if (cwd && chdir((const char *)cwd) < 0) {
+        said[1] = 1;
+        goto wrong;
+    }
+    signal(SIGPIPE, SIG_DFL);
+    signal(SIGXFSZ, SIG_DFL);
+    sigset_t none;
+    sigemptyset(&none);
+    if ((errno = pthread_sigmask(SIG_SETMASK, &none, NULL)) != 0) goto wrong;
+    if (session && setsid() < 0) goto wrong;
+    said[1] = 2;
+    if (many >= 0 && setgroups(many, (const gid_t *)groups) < 0) goto wrong;
+    if (gid >= 0 && setregid((gid_t)gid, (gid_t)gid) < 0) goto wrong;
+    if (uid >= 0 && setreuid((uid_t)uid, (uid_t)uid) < 0) goto wrong;
+    if ((uid >= 0 && (getuid() != (uid_t)uid || geteuid() != (uid_t)uid)) || (gid >= 0 && (getgid() != (gid_t)gid || getegid() != (gid_t)gid))) {
+        errno = EPERM;
+        goto wrong;
+    }
+    said[1] = 0;
+    for (int fd = 3; fd <= most; fd++) {
+        int stays = fd == tell;
+        for (int i = 0; i < kept; i++) if (keep[i] == fd) stays = 1;
+        if (!stays) close(fd);
+    }
+    for (int i = 0; paths[i]; i++) {
+        execve((const char *)paths[i], (char **)words, (char **)env);
+        if (errno != ENOENT && errno != ENOTDIR && !said[0]) said[0] = errno;
+    }
+    if (said[0]) errno = said[0];
+wrong:
+    said[0] = errno;
+    (void)!write(tell, said, sizeof said);
+    _exit(255);
+}
+
+/*
+ * Starts a program: `paths` are the places to look for it, one after the other. `in`, `out`, `err` below 0: as ours. `uid` and `gid` below 0: as ours;
+ * `many` below 0: our groups. Gives its number. Below 0 nothing runs: `where` is then 1 when it was `cwd`, 2 when it was the user or the group.
+ */
+static s_long s_spawn(s_byte **paths, s_byte **words, s_byte **env, const s_byte *cwd, int in, int out, int err, int session, int uid, int gid,
+                      const int *groups, int many, const int *keep, int kept, int *where) {
+    int two[2];
+    *where = 0;
+    s_long r = s_pipe(two);
+    if (r < 0) return r;
+    // it must be none of the first three, which the child gives away
+    while (two[1] < 3) {
+        int next = fcntl(two[1], F_DUPFD_CLOEXEC, 3);
+        int n = errno;
+        close(two[1]);
+        if (next < 0) {
+            close(two[0]);
+            return -n;
+        }
+        two[1] = next;
+    }
+    int most = s_highest() + 64;
+    pid_t pid = fork();
+    if (pid == 0) s_child(paths, words, env, cwd, in, out, err, session, uid, gid, groups, many, keep, kept, most, two[1]);
+    int n = errno;
+    close(two[1]);
+    if (pid < 0) {
+        close(two[0]);
+        return -n;
+    }
+    int said[2];
+    ssize_t got;
+    do got = read(two[0], said, sizeof said); while (got < 0 && errno == EINTR);
+    close(two[0]);
+    if (got == 0) return pid;
+    int status;
+    if (got != sizeof said) {
+        kill(pid, SIGKILL);
+        said[0] = EIO;
+        said[1] = 0;
+    }
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    *where = said[1];
+    return -said[0];
+}
+
+// ── connections. An address is 4 or 16 bytes, a port, and for some of 16 bytes the interface it is meant for. ──
+
+typedef struct { struct sockaddr_storage at; socklen_t size; } s_at;
+
+/* `size` 0: it is none. */
+static s_at s_address(const s_byte *ip, int length, int port, const s_byte *zone) {
+    s_at a;
+    memset(&a, 0, sizeof a);
+    if ((length != 4 && length != 16) || port < 0 || port > 65535) return a;
+    if (length == 4) {
+        struct sockaddr_in *x = (struct sockaddr_in *)&a.at;
+        x->sin_family = AF_INET;
+        x->sin_port = htons((uint16_t)port);
+        memcpy(&x->sin_addr, ip, 4);
+        a.size = sizeof *x;
+    } else {
+        struct sockaddr_in6 *x = (struct sockaddr_in6 *)&a.at;
+        x->sin6_family = AF_INET6;
+        x->sin6_port = htons((uint16_t)port);
+        memcpy(&x->sin6_addr, ip, 16);
+        if (zone && *zone) {
+            x->sin6_scope_id = if_nametoindex((const char *)zone);
+            if (!x->sin6_scope_id) x->sin6_scope_id = (uint32_t)atoi((const char *)zone);
+            if (!x->sin6_scope_id) return a;
+        }
+        a.size = sizeof *x;
+    }
+#ifdef __APPLE__
+    a.at.ss_len = (uint8_t)a.size;
+#endif
+    return a;
+}
+
+/* Its length, 0 for one of another kind. `ip` has room for 16, `zone` for 64. */
+static int s_written(const struct sockaddr *x, s_byte *ip, int *port, s_byte *zone) {
+    zone[0] = 0;
+    *port = 0;
+    if (x->sa_family == AF_INET) {
+        const struct sockaddr_in *a = (const struct sockaddr_in *)x;
+        memcpy(ip, &a->sin_addr, 4);
+        *port = ntohs(a->sin_port);
+        return 4;
+    }
+    if (x->sa_family != AF_INET6) return 0;
+    const struct sockaddr_in6 *a = (const struct sockaddr_in6 *)x;
+    memcpy(ip, &a->sin6_addr, 16);
+    *port = ntohs(a->sin6_port);
+    if (a->sin6_scope_id && !if_indextoname(a->sin6_scope_id, (char *)zone)) snprintf((char *)zone, 64, "%u", a->sin6_scope_id);
+    return 16;
+}
+
+static s_long s_ready(int fd) {
+    if (fd < 0) return -errno;
+    int how = fcntl(fd, F_GETFL, 0);
+    if (how >= 0 && fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 && fcntl(fd, F_SETFL, how | O_NONBLOCK) == 0) return fd;
+    int n = errno;
+    close(fd);
+    return -n;
+}
+
+static s_long s_socket(int six, int packets) { return s_ready(socket(six ? AF_INET6 : AF_INET, packets ? SOCK_DGRAM : SOCK_STREAM, 0)); }
+
+static s_long s_socketpair(int *two) {
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, two) < 0) return -errno;
+    s_long a = s_ready(two[0]), b = s_ready(two[1]);
+    if (a >= 0 && b >= 0) return 0;
+    if (a >= 0) close(two[0]);
+    if (b >= 0) close(two[1]);
+    return a < 0 ? a : b;
+}
+
+static s_long s_bind(int fd, const s_byte *ip, int length, int port, const s_byte *zone) {
+    s_at a = s_address(ip, length, port, zone);
+    if (!a.size) return -EINVAL;
+    S_TELL(bind(fd, (struct sockaddr *)&a.at, a.size));
+}
+
+static s_long s_listen(int fd, int backlog) { S_TELL(listen(fd, backlog)); }
+
+/* 1: it is there. 0: it is under way. */
+static s_long s_connect(int fd, const s_byte *ip, int length, int port, const s_byte *zone) {
+    s_at a = s_address(ip, length, port, zone);
+    if (!a.size) return -EINVAL;
+    if (connect(fd, (struct sockaddr *)&a.at, a.size) == 0) return 1;
+    return errno == EINPROGRESS || errno == EINTR ? 0 : -errno;
+}
+
+static s_long s_connected(int fd) {
+    struct pollfd p = {fd, POLLOUT, 0};
+    if (poll(&p, 1, 0) <= 0) return 0;
+    int n = 0;
+    socklen_t size = sizeof n;
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &n, &size) < 0) return -errno;
+    return n ? -n : 1;
+}
+
+/* Who has nothing for us now says EAGAIN: 1 then. */
+static int s_later(s_long said) { return said == -EAGAIN || said == -EWOULDBLOCK; }
+
+/* Who comes is told too, as `s_recvfrom` does: `length` is 0 when the system names nobody. */
+static s_long s_accept(int fd, s_byte *ip, int *length, int *port, s_byte *zone) {
+    struct sockaddr_storage a;
+    socklen_t size;
+    int come;
+    do {
+        size = sizeof a;
+        memset(&a, 0, sizeof a);
+        come = accept(fd, (struct sockaddr *)&a, &size);
+    } while (come < 0 && errno == EINTR);
+    s_long ready = s_ready(come);
+    *length = ready >= 0 && size ? s_written((struct sockaddr *)&a, ip, port, zone) : 0;
+    return ready;
+}
+
+static s_long s_recv(int fd, s_byte *to, s_long n) { S_TELL(recv(fd, to, n, 0)); }
+
+static s_long s_send(int fd, const s_byte *from, s_long n) {
+#ifdef __APPLE__
+    S_TELL(send(fd, from, n, 0));
+#else
+    S_TELL(send(fd, from, n, MSG_NOSIGNAL));
+#endif
+}
+
+/* One after the other, in one call. */
+static s_long s_send_both(int fd, const s_byte *first, s_long n, const s_byte *then, s_long m) {
+    struct iovec two[2] = {{(void *)first, (size_t)n}, {(void *)then, (size_t)m}};
+    struct msghdr h;
+    memset(&h, 0, sizeof h);
+    h.msg_iov = two;
+    h.msg_iovlen = 2;
+#ifdef __APPLE__
+    S_TELL(sendmsg(fd, &h, 0));
+#else
+    S_TELL(sendmsg(fd, &h, MSG_NOSIGNAL));
+#endif
+}
+
+static s_long s_recvfrom(int fd, s_byte *to, s_long n, s_byte *ip, int *length, int *port, s_byte *zone) {
+    struct sockaddr_storage a;
+    socklen_t size = sizeof a;
+    memset(&a, 0, sizeof a);
+    s_long got;
+    do got = recvfrom(fd, to, n, 0, (struct sockaddr *)&a, &size); while (got < 0 && errno == EINTR);
+    if (got < 0) return -errno;
+    *length = size ? s_written((struct sockaddr *)&a, ip, port, zone) : 0;
+    return got;
+}
+
+static s_long s_sendto(int fd, const s_byte *from, s_long n, const s_byte *ip, int length, int port, const s_byte *zone) {
+    s_at a = s_address(ip, length, port, zone);
+    if (!a.size) return -EINVAL;
+    S_TELL(sendto(fd, from, n, 0, (struct sockaddr *)&a.at, a.size));
+}
+
+static s_long s_name(int fd, int there, s_byte *ip, int *port, s_byte *zone) {
+    struct sockaddr_storage a;
+    socklen_t size = sizeof a;
+    memset(&a, 0, sizeof a);
+    if ((there ? getpeername(fd, (struct sockaddr *)&a, &size) : getsockname(fd, (struct sockaddr *)&a, &size)) < 0) return -errno;
+    return s_written((struct sockaddr *)&a, ip, port, zone);
+}
+
+static s_long s_option(int fd, int level, int name, const s_byte *value, int size) { S_TELL(setsockopt(fd, level, name, value, size)); }
+static s_long s_shutdown(int fd, int how) { S_TELL(shutdown(fd, how)); }
+
+/* Waits for the first of them: `want` and `got` are 1 to read, 2 to write, 4 something is wrong or over. `nanos` below 0: without end. */
+static s_long s_poll(const int *fds, const int *want, int *got, int n, s_long nanos) {
+    struct pollfd few[16], *p = n <= 16 ? few : (struct pollfd *)malloc(n * sizeof *p);
+    if (!p) return -ENOMEM;
+    for (int i = 0; i < n; i++) {
+        p[i].fd = fds[i];
+        p[i].events = (short)((want[i] & 1 ? POLLIN : 0) | (want[i] & 2 ? POLLOUT : 0));
+        p[i].revents = 0;
+    }
+    s_long ms = nanos < 0 ? -1 : (nanos + 999999) / 1000000;
+    int r = poll(p, n, ms > INT_MAX ? INT_MAX : (int)ms);
+    int wrong = r < 0 && errno != EINTR ? -errno : 0;
+    for (int i = 0; i < n; i++) got[i] = r <= 0 ? 0 : (p[i].revents & POLLIN ? 1 : 0) | (p[i].revents & POLLOUT ? 2 : 0) | (p[i].revents & (POLLERR | POLLHUP | POLLNVAL) ? 4 : 0);
+    if (p != few) free(p);
+    return wrong ? wrong : r < 0 ? 0 : r;
+}
+
+/* The addresses of a name, each 84 bytes: how long it is, three of nothing, 16 of the address, 64 of the interface. Below 0: minus getaddrinfo's number, less 1000000. */
+static s_long s_lookup(const s_byte *host, s_byte *to, int most) {
+    struct addrinfo ask, *all = NULL;
+    memset(&ask, 0, sizeof ask);
+    ask.ai_family = AF_UNSPEC;
+    ask.ai_socktype = SOCK_STREAM;
+    int n = getaddrinfo((const char *)host, NULL, &ask, &all);
+    if (n) return -1000000 - (n < 0 ? -n : n);
+    int count = 0;
+    for (struct addrinfo *a = all; a && count < most; a = a->ai_next) {
+        s_byte *x = to + 84 * count;
+        int port;
+        x[0] = (s_byte)s_written(a->ai_addr, x + 4, &port, x + 20);
+        if (x[0]) count++;
+    }
+    freeaddrinfo(all);
+    return count;
+}
+
+static const s_byte *s_lookup_words(int n) { return (const s_byte *)gai_strerror(n); }
+
+static s_long s_hostname(s_byte *to, s_long size) {
+    if (gethostname((char *)to, size) < 0) return -errno;
+    to[size - 1] = 0;
+    return (s_long)strlen((char *)to);
+}
+
+/* The interfaces' addresses, each 96 bytes: index and flags (4 each), length of the address (4), 16 of the address, 64 of the name. */
+static s_long s_interfaces(s_byte *to, int most) {
+    struct ifaddrs *all = NULL;
+    if (getifaddrs(&all) < 0) return -errno;
+    int count = 0;
+    for (struct ifaddrs *i = all; i && count < most; i = i->ifa_next) {
+        if (!i->ifa_addr) continue;
+        s_byte zone[64], *x = to + 96 * count;
+        int port, head[3] = {(int)if_nametoindex(i->ifa_name), (int)i->ifa_flags, 0};
+        head[2] = s_written(i->ifa_addr, x + 12, &port, zone);
+        if (!head[2]) continue;
+        memcpy(x, head, sizeof head);
+        snprintf((char *)x + 28, 64, "%s", i->ifa_name);
+        count++;
+    }
+    freeifaddrs(all);
+    return count;
+}

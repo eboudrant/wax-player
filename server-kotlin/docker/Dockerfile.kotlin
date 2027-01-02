@@ -1,0 +1,71 @@
+# Wax Player as program files: neither Python nor Java in it. `linux.sh image` makes the folder that this is built in.
+# SYSTEM: a Debian with glibc (Alpine has musl: the programs do not start there). For a try without the net python:3.14-slim does, which is debian:trixie-slim
+# with ca-certificates, netbase and tzdata, and Python with the libraries it wants. So it has no ffmpeg, as debian:trixie-slim has none.
+ARG SYSTEM=debian:trixie-slim
+
+# Of the programs the one for this machine (amd64 or arm64) goes into the image, and not the other
+FROM ${SYSTEM} AS kind
+COPY program/ /all/server/
+COPY launcher/ /all/launcher/
+RUN kind=$(dpkg --print-architecture) \
+    && mkdir -p /app/program && cp "/all/server/$kind" "/app/program/$kind" \
+    && cp "/all/launcher/program/$kind" /all/launcher/wax-launcher && rm -r /all/launcher/program \
+    && sed -i "s/@KIND@/$kind/" /all/launcher/runtime.json \
+    && chmod 755 "/app/program/$kind" /all/launcher/wax-launcher
+
+FROM ${SYSTEM}
+
+LABEL org.opencontainers.image.title="wax-player" \
+      org.opencontainers.image.description="Self-hosted music library and UPnP/DLNA player" \
+      org.opencontainers.image.source="https://github.com/eboudrant/wax-player" \
+      org.opencontainers.image.licenses="MIT"
+
+# ffprobe/ffmpeg read tags, durations and cover art;
+# tzdata: TZ=Europe/Paris and the like, for the daily backup's time and the History's times;
+# ca-certificates: whom a secured line trusts. Python's image brought them along;
+# openssl: the server still asks it for a release's signature (server/launch.kt). The launcher does not any more. The date: how old these packages are,
+# for Settings > Updates
+# BASE: the image's name. A new one (a fix: base-2027.1.1) installs the packages again, where a build else keeps those of the build before
+# PACKAGES=no: for a try without the net, on a SYSTEM that has them already
+ARG BASE=
+ARG PACKAGES=yes
+RUN if [ "$PACKAGES" = yes ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends ffmpeg tzdata ca-certificates openssl \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi \
+    && date +%s > /etc/wax-image-built
+
+RUN id wax > /dev/null 2>&1 || { groupadd -r wax && useradd -r -g wax -d /app wax; }
+
+WORKDIR /app
+COPY server/ server/
+COPY static/ static/
+# the terms of what is inside: ours beside the program, Debian's where Debian puts them (nothing may delete those to save room)
+RUN test -s static/THIRD-PARTY.txt \
+    && { [ "$PACKAGES" != yes ] || { test -s /usr/share/doc/ffmpeg/copyright && test -d /usr/share/common-licenses; }; }
+COPY --from=kind /app/program/ program/
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --from=kind /all/launcher/ /opt/wax-launcher/
+
+# /app and /code stay root's: the server cannot change the code it runs. A link, as the server looks beside its own file for static/ and server/
+RUN ln -s "$(echo /app/program/*)" /usr/local/bin/wax-player && mkdir -p /data /code && chown wax:wax /data
+
+ARG BUILD_VERSION=dev
+ENV WAX_VERSION=${BUILD_VERSION}
+
+ENV DATA_DIR=/data \
+    MUSIC_DIR=/music \
+    HTTP_PORT=8780 \
+    TZ=UTC
+
+# Started as root to give /data to PUID:PGID (default: wax, 999:999) and for the launcher; the server itself never runs as root.
+EXPOSE 8780
+# /code: the versions brought by an update from the page (launcher.kt)
+VOLUME /data /code
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/opt/wax-launcher/wax-launcher", "--healthy"]
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["wax-player"]
