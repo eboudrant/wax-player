@@ -1206,4 +1206,60 @@ Texts.add('en', {
   'titles.changed': 'Track titles changed',
   'titles.files_back': 'The files’ titles are back',
   'titles.not_changed': 'The titles were not changed: {why}',
+
+  // ── choosing a cover (static/js/covers.js) ──
+  'covers.choose': 'Choose a cover',
+  // headings: where the pictures below are from. The others are names: "MusicBrainz", "Apple"
+  'covers.files': 'Your files',
+  // where the cover of now is from. {name}: "MusicBrainz", "Apple"
+  'covers.chosen_files': 'Chosen from your files',
+  'covers.own': 'Your own picture',
+  'covers.from': 'From {name}',
+  'covers.use_own': 'Use my own picture',
+  // spoken only, and the same field's words while it is empty
+  'covers.search_label': 'Search covers with other words',
+  'covers.search_hint': 'Search other words, e.g. Artist - Album',
+  'covers.not_reachable': 'not reachable',
+  'covers.not_now': 'Not available right now',
+  'covers.none_in_files': 'No image in the album folder or the tracks',
+  'covers.use': 'Use this cover',
+  'covers.updated': 'Cover updated',
+  'covers.not_used': 'Could not use this cover',
+  'covers.kinds': 'Use a JPEG, PNG or WebP picture',
+  'covers.too_big': 'The picture is too big: 15 MB at most',
+  'covers.own_not_used': 'Could not use this picture',
+  // a button, and what is said once it is done
+  'covers.to_files': 'Back to the cover from your files',
+  'covers.removed': 'Cover removed',
+  'covers.not_reset': 'Could not reset the cover',
+
+  // ── Settings > Services: Discogs (static/js/discogs.js). A token is a long password that somebody makes there for this server ──
+  // "Change cover": the words of 'edit.cover_change'
+  'discogs.about': 'With a token from your Discogs account, Change cover also offers Discogs covers, and albums MusicBrainz has no Discogs link for are looked up by artist and title.',
+  'discogs.not_loaded': 'Could not load the Discogs settings.',
+  'discogs.home_only': 'You can do this only on your local network.',
+  'discogs.home_only_token': 'The token can only be changed from your local network.',
+  'discogs.looking': 'Looking for missing links: {done} of {total} albums, {found} found',
+  // {albums}: "12 albums"
+  'discogs.last_search': { one: 'Last search: {n} link found for {albums}', other: 'Last search: {n} links found for {albums}' },
+  // the small line under "Services" in the list of settings
+  'discogs.sum_none': 'Discogs: no token',
+  'discogs.sum_connected': 'Discogs: connected',
+  'discogs.sum_as': 'Discogs: connected as {name}',
+  // a small red mark in that list
+  'discogs.badge_error': 'error',
+  'discogs.none': 'No token yet',
+  'discogs.connected': 'Connected',
+  'discogs.connected_as': 'Connected as {name}',
+  'discogs.change': 'Change token',
+  'discogs.offline': 'Online lookups are off for this server: Discogs is not asked anything.',
+  // {address}: of a page of Discogs
+  'discogs.make': 'Make a personal access token on {address} (free, with a Discogs account) and paste it here. It stays on this server, and is never shown again or put in a backup.',
+  'discogs.token': 'Personal access token',
+  'discogs.token_label': 'Discogs personal access token',
+  'discogs.checking': 'Checking…',
+  'discogs.is_connected': 'Discogs connected',
+  'discogs.ask_remove': 'Remove the Discogs token? The links found so far and the covers you chose stay.',
+  'discogs.is_removed': 'Discogs token removed',
+  'discogs.this_album': 'This album on Discogs',
 });
