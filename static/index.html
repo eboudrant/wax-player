@@ -635,6 +635,20 @@
   </div>
 </div>
 
+<div class="app-modal app-modal-small" id="quality-info">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden p-5">
+      <div class="flex items-center justify-between gap-3 mb-1">
+        <h3 id="quality-head" class="quality-head"></h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <p id="quality-device" class="text-on-surface"></p>
+      <p class="text-sm text-on-surface-v mt-5 mb-2">The color: how good it is</p>
+      <ul id="quality-colors" class="quality-colors"></ul>
+    </div>
+  </div>
+</div>
+
 <div class="app-modal" id="details-modal">
   <div class="app-modal-dialog app-modal-scrollable">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
@@ -984,7 +998,7 @@
           <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
         </div>
         <div id="npf-marks" class="npf-marks" role="group" aria-label="Bookmarks"></div>
-        <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
+        <div class="npf-times"><span id="npf-pos"></span><button id="npf-quality" class="npf-quality" data-on-click="SoundQuality.about()" aria-haspopup="dialog" hidden></button><span id="npf-dur"></span></div>
       </div>
       <div id="npf-meters" class="npf-meters">
         <canvas class="npf-meter" data-ch="0" role="img" aria-label="Left level"></canvas>
@@ -1106,6 +1120,7 @@
 <script src="/static/js/sound-levels.js"></script>
 <script src="/static/js/meter-faces.js"></script>
 <script src="/static/js/cover-colors.js"></script>
+<script src="/static/js/soundquality.js"></script>
 <script src="/static/js/nowplaying.js"></script>
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>

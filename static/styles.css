@@ -64,6 +64,8 @@
   --wx-mark-blue: var(--wx-azure-400);
   --wx-mark-pink: var(--wx-orchid-300);
   --wx-mark-edge: 0px;
+  --wx-grade-hires: var(--wx-azure-400);      /* soundquality.js: how good the file is that plays */
+  --wx-grade-compressed: var(--wx-amber-500);
   --wx-cast: 1;                               /* how much covers and meters throw a shadow */
   --wx-icon-size: 1em;                        /* icons keep their size in a theme with smaller text */
   --wx-round: 50%;                            /* the round buttons and thumbs of the player */
@@ -108,6 +110,8 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-status-band: var(--wx-walnut-800);
 }
 [data-theme="silver-hifi"], [data-theme="silver-hifi"] [data-wx-part] {
+  --wx-grade-hires: var(--wx-cobalt-600);
+  --wx-grade-compressed: var(--wx-ochre-700);
   --wx-mark-edge: 1px;
   --wx-chart-finished: var(--wx-ochre-600);   /* deeper on a light page */
   --wx-chart-skipped: var(--wx-cobalt-600);
@@ -1677,6 +1681,23 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .npf-seek.dragging .npf-thumb, .npf-seek:hover .npf-thumb { transform: scale(1.25); }
 .npf-seek:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; border-radius: var(--wx-radius); }
 .npf-times { display: flex; justify-content: space-between; height: 18px; line-height: 18px; font-family: var(--wx-font-body); font-size: calc(13px * var(--wx-scale)); color: rgb(var(--wx-outline)); font-variant-numeric: tabular-nums; }
+/* between the two times (soundquality.js). Too narrow: the format wraps below, where nothing is seen of it, and the grade stays */
+.npf-quality { flex: 0 1 auto; align-self: flex-start; min-width: 0; margin: -4px 0.25em -22px; padding: 4px 0.5em 22px; line-height: 18px; transition: opacity 0.18s; }  /* 44 px for a finger, downwards: above it is the waveform */
+.npf-quality > span { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 0.5em; height: 18px; overflow: hidden; }
+.npf-quality[hidden] { display: none; }
+.npf-quality.fades { opacity: 0; }
+.npf-quality:focus-visible { outline: none; }  /* round what is seen */
+.npf-quality:focus-visible > span { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius-sm); }
+.npf-grade { font-weight: 700; white-space: nowrap; color: rgb(var(--wx-on-surface)); }
+.npf-format { white-space: nowrap; }
+.npf-grade[data-grade="hires"] { color: rgb(var(--wx-grade-hires)); }
+.npf-grade[data-grade="compressed"] { color: rgb(var(--wx-grade-compressed)); }
+.quality-head { display: flex; flex-wrap: wrap; gap: 0.5rem; font-family: var(--wx-font-headline); font-size: var(--wx-text-xl); font-weight: 700; color: rgb(var(--wx-on-surface)); }
+.quality-colors { display: grid; }
+.quality-colors li { display: flex; align-items: center; gap: 0.9rem; min-height: 44px; color: rgb(var(--wx-on-surface)); }
+.quality-dot { flex: none; width: 12px; height: 12px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-on-surface)); }
+.quality-dot[data-grade="hires"] { background: rgb(var(--wx-grade-hires)); }
+.quality-dot[data-grade="compressed"] { background: rgb(var(--wx-grade-compressed)); }
 /* the room between the buttons: never more than the column has (80px: shuffle and repeat, then the two buttons and Play, as wide as below) */
 .npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(8px, (100% - 80px - 2 * clamp(48px, 5.5cqw, 64px) - clamp(64px, 7cqw, 84px)) / 4, clamp(20px, 4cqw, 48px)); }
 .npf-btn {  /* never shrunk by a narrow row: np-layout.js measures them, and the final column always holds them */

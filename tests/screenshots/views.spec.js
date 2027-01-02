@@ -8441,6 +8441,57 @@ test.describe('new versions (updates.js)', () => {
   });
 });
 
+test.describe('what file plays', () => {
+  const plays = (track, more = {}) => ({ track: { ...FAKE.player().track, ...track }, as_it_is: true, ...more });
+  const open = async (page, player) => {
+    await openLibrary(page, { player });
+    await page.evaluate(() => openNowPlaying());
+    await landed(page);
+  };
+  const q = page => page.locator('#npf-quality');
+
+  test('between the two times, and a tap explains it', async ({ page }) => {
+    await open(page, plays({ codec: 'flac', sample_rate: 96000, bits: 24 }));
+    await expect(q(page)).toHaveText('Hi-resFLAC 24/96');
+    await expect(q(page)).toHaveAttribute('aria-label', 'Hi-res, FLAC 24/96: about the sound');
+    const at = await page.locator('.npf-times').evaluate(row => {
+      const [a, b, c] = ['#npf-pos', '#npf-quality', '#npf-dur'].map(s => row.querySelector(s).getBoundingClientRect());
+      return a.right < b.left && b.right < c.left && b.height >= 44 && Math.abs(a.top - row.querySelector('#npf-quality > span').getBoundingClientRect().top) < 2;
+    });
+    expect(at).toBe(true);
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#npf-scrub')).toHaveScreenshot('quality-times.png', { mask: [page.locator('#npf-wave')] });
+    await q(page).click();
+    await expect(page.locator('#quality-info')).toContainText('Living Room gets your file as it is.');
+    await expect(page.locator('#quality-colors li')).toHaveText(['Hi-resmore than a CD', 'CD qualitynothing lost', 'CompressedMP3, AAC']);
+    await expect(page.locator('#quality-info .app-modal-content')).toHaveScreenshot('quality-info.png');
+  });
+
+  test('too narrow: the format gives way, the grade stays', async ({ page }) => {
+    await open(page, plays({ codec: 'flac', sample_rate: 44100, bits: 16 }));
+    const seen = () => page.locator('.npf-times').evaluate(row => {
+      const box = row.querySelector('#npf-quality > span').getBoundingClientRect(), inside = s => row.querySelector(s).getBoundingClientRect().top < box.bottom - 2;
+      return [inside('.npf-grade'), inside('.npf-format')];
+    });
+    expect(await seen()).toEqual([true, true]);
+    await page.locator('.npf-times').evaluate(row => { row.style.width = '170px'; });
+    expect(await seen()).toEqual([true, false]);
+    expect(await page.locator('.npf-grade').evaluate(g => g.getBoundingClientRect().right <= document.getElementById('npf-quality').getBoundingClientRect().right + 1)).toBe(true);
+  });
+
+  test('nothing where it is not known, not so, or an older server does not say it', async ({ page }) => {
+    await openLibrary(page, { player: plays({ codec: 'mp3', sample_rate: 44100, bits: 0 }) });
+    const said = await page.evaluate(() => {  // in one go: the player's own state comes each second. With the screen closed nothing fades
+      const el = document.getElementById('npf-quality'), mp3 = { id: 1, codec: 'mp3', sample_rate: 44100, bits: 0 };
+      const now = s => { SoundQuality.onState({ ...playerState, as_it_is: true, external: false, track: mp3, ...s }); return el.hidden ? '' : el.textContent; };
+      return [now({}), now({ as_it_is: false }), now({}), now({ as_it_is: undefined }), now({}), now({ external: true, track: null }), now({}), now({ track: { id: 1, codec: '', sample_rate: 0, bits: 0 } }),
+        now({ track: { id: 1, codec: '<b>x</b>', sample_rate: 44100, bits: 16 } }), now({ track: { ...mp3, id: 100000001001, kind: 'episode', bitrate: 128 } }), now(null), (SoundQuality.onState(null), el.hidden)];
+    });
+    const mp3 = 'CompressedMP3 44.1';
+    expect(said).toEqual([mp3, '', mp3, '', mp3, '', mp3, '', '', 'Compressed', mp3, true]);  // an episode: its format stands under its title
+  });
+});
+
 test.describe('podcasts', () => {
   const openTab = async (page, opts = {}) => {
     await openLibrary(page, { live: 'podcasts', ...opts });
