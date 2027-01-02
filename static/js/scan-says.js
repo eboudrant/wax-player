@@ -12,6 +12,7 @@ const ScanSays = (() => {
   const STAYS = 6000;  // ms that the end is shown
   let from = null;  // { done, at }: where the reading was when this page first saw it
   let seen = null;  // the scan that goes on, by its start
+  let ended = null;  // the end of the last one that this page knows of
   let since = 0;  // when this page first saw it
   let asked = false;  // somebody opened the words of this one
   let time = '';  // how long it still takes, while that is known
@@ -34,7 +35,7 @@ const ScanSays = (() => {
   }
 
   function over(scan, albums) {
-    if (scan.phase === 'error') return `The scan stopped: ${scan.error || 'no reason was given'}`;
+    if (scan.phase === 'error') return scan.error ? `The scan stopped: ${scan.error}` : 'The scan stopped';
     return scan.error ? `The scan is done: ${many(albums, 'album')}. Something could not be read: see Settings, Folders and scans` : `Your music is up to date: ${many(albums, 'album')}`;
   }
 
@@ -81,9 +82,11 @@ const ScanSays = (() => {
       box.querySelector('.scan-bar').style.width = `${scan.total ? Math.round((scan.done / scan.total) * 100) : 0}%`;
       return;
     }
-    if (seen === null) { if (!hides) _hide(); return; }
-    const why = scan.phase === 'error' ? scan.error || '?' : '';
-    const tells = asked || (why && why !== broke) || (!why && scan.finished_at - seen >= LONG);
+    const before = ended, why = scan.phase === 'error' ? scan.error || '?' : '';
+    ended = scan.finished_at;
+    // a folder that is not there ends a scan at once: nobody saw it go on
+    if (seen === null && !(why && before !== null && before !== ended)) { if (!hides) _hide(); return; }
+    const tells = (asked && seen !== null) || (why && why !== broke) || (!why && scan.finished_at - seen >= LONG);
     broke = why;
     seen = null;
     if (!tells) { _hide(); return; }
@@ -100,8 +103,19 @@ const ScanSays = (() => {
     const box = document.getElementById('scan-progress');
     if (hides) { _hide(); return; }
     asked = true;
-    box.classList.remove('shut');
-    _open(!box.classList.contains('on'));
+    const on = !box.classList.contains('on');
+    box.classList.toggle('shut', !on);  // the focus alone shows them too
+    _open(on);
+  }
+
+  /** The server does not answer: what it did last is no news. It comes back with the next answer. */
+  function away() {
+    if (!hides) _hide();
+  }
+
+  /** Somebody asked for a scan: why it stops is told, also when it was told before. */
+  function again() {
+    broke = '';
   }
 
   if (typeof document !== 'undefined') {
@@ -114,7 +128,7 @@ const ScanSays = (() => {
     document.addEventListener('focusin', () => document.getElementById('scan-progress').classList.remove('shut'));
   }
 
-  return { seenStatus, badge, inFull, toggle, goes, over, left };
+  return { seenStatus, away, again, badge, inFull, toggle, goes, over, left };
 })();
 
 Acts.of('ScanSays', ScanSays, 'toggle');

@@ -25,5 +25,5 @@ test('its end', () => {
   assert.equal(S.over({ phase: 'idle', error: '' }, 1), 'Your music is up to date: 1 album');
   assert.equal(S.over({ phase: 'idle', error: '2 files could not be read' }, 90), 'The scan is done: 90 albums. Something could not be read: see Settings, Folders and scans');
   assert.equal(S.over({ phase: 'error', error: 'music folder not found: /music' }, 90), 'The scan stopped: music folder not found: /music');
-  assert.equal(S.over({ phase: 'error' }, 90), 'The scan stopped: no reason was given');
+  assert.equal(S.over({ phase: 'error' }, 90), 'The scan stopped');
 });

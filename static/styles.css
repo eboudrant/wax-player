@@ -670,7 +670,8 @@ body.selecting .album-play { display: none; }
 .slide-line { display: inline-block; white-space: nowrap; will-change: transform; }
 
 /* a scan: a thin line at the lower edge of the top bar. The button around it is higher, for a finger, and lies where nothing else is */
-.scan-progress { position: absolute; left: 0; right: 0; bottom: -14px; height: 24px; text-align: left; cursor: help; }
+.scan-progress { position: absolute; left: 0; right: 0; bottom: -6px; height: 16px; text-align: left; cursor: help; }
+@media (pointer: coarse) { .scan-progress { bottom: -14px; height: 24px; } }
 .scan-progress:focus-visible { outline: none; }
 .scan-say {
   position: absolute; top: 18px; left: 16px; max-width: min(30rem, calc(100vw - 32px)); padding: 8px 12px; border-radius: var(--wx-radius); background: rgb(var(--wx-surface-top));
@@ -692,10 +693,11 @@ body.selecting .album-play { display: none; }
     background: rgb(var(--wx-bg) / 0.92); color: rgb(var(--wx-on-surface-v)); font-size: var(--wx-text-xs); line-height: 1.3;
   }
   /* in the library what stays at the top goes on behind the line, as one piece, and nothing moves for it */
-  body:has(#view-library:not(.hidden)) .scan-progress :is(.scan-now, .scan-say) { background: none; }
+  body:has(#view-library:not(.hidden)) .scan-now { background: none; }
   .scan-now { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body:has(#scan-progress:not(.hidden)) #view-library section.sticky { margin-top: -21px; padding-top: 33px; }
   body:has(#scan-progress:not(.hidden)) #nav-badge { display: none; }
+  body:has(#scan-progress:not(.hidden)) .disc-bar { top: calc(var(--top-bar, 57px) + 21px); }
 }
 /* an empty library says it in its middle: once is enough */
 body:has(#view-library:not(.hidden) #library-empty:not(.hidden)):has(#scan-progress:not(.hidden)) :is(#nav-badge, .scan-now) { display: none; }

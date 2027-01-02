@@ -71,6 +71,7 @@ async function pollStatus() {
     clearTimeout(_scanPoll);
     _scanPoll = setTimeout(pollStatus, syncRunning(s) ? 1500 : arriving.length ? 5000 : 15000);
   } catch (e) {
+    ScanSays.away();
     document.getElementById('nav-badge').textContent = 'Offline';
     _scanPoll = setTimeout(pollStatus, 5000);
   }
@@ -80,6 +81,7 @@ function rescan() { startScan().then(renderSettings); }
 
 async function startScan() {
   try {
+    ScanSays.again();
     await apiPost('/api/scan');
     _syncAskedAt = Date.now();
     toast('Re-syncing the library');

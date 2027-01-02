@@ -5681,7 +5681,7 @@ test.describe('Pages', () => {
     await expect(isDesktop(page) ? badge : small).toBeVisible();
     await expect(isDesktop(page) ? small : badge).toBeHidden();
     expect(await (isDesktop(page) ? badge : small).evaluate(el => el.scrollWidth <= el.clientWidth && el.getClientRects().length === 1), 'whole, on one line').toBe(true);
-    expect((await line.boundingBox()).height).toBeGreaterThanOrEqual(24);
+    expect((await line.boundingBox()).height).toBeGreaterThanOrEqual(isDesktop(page) ? 16 : 24);
     const top = await page.locator('#app-name').boundingBox(), at = await line.boundingBox();
     expect(at.y, 'nothing of the top bar lies under it').toBeGreaterThanOrEqual(top.y + top.height - 1);
 
@@ -5735,6 +5735,48 @@ test.describe('Pages', () => {
       await expect(width >= 960 ? small : badge).toBeHidden();
       expect(await one.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 30), `${width}: whole, on one line`).toBe(true);
     }
+  });
+
+  test('a scan that stops at once says why, and a server that is gone says nothing', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan };
+    let gone = false, asked = 0;
+    await page.clock.install();
+    await mockApi(page);
+    await page.route('**/api/status', r => { asked++; return gone ? r.abort() : r.fulfill({ json: { music_dir: '/music', version: '1.2.3', albums: 90, tracks: 900, scan } }); });
+    await page.goto('/');
+    const line = page.locator('#scan-progress'), says = line.locator('.scan-say'), badge = page.locator('#nav-badge');
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await page.clock.runFor(500);
+    const fails = async () => { Object.assign(scan, { phase: 'error', error: 'music folder not found: /music', finished_at: scan.finished_at + 60 }); await page.clock.fastForward(16000); await page.clock.runFor(500); };
+    await fails();  // nobody saw it go on
+    await expect(says).toBeVisible();
+    await expect(says).toHaveText('The scan stopped: music folder not found: /music');
+    await page.clock.runFor(7000);
+    await expect(line).toBeHidden();
+    await fails();
+    await expect(line).toBeHidden();  // the same once more, each hour
+    await page.evaluate(() => startScan());
+    await page.clock.runFor(1000);
+    await fails();
+    await expect(says).toBeVisible();  // asked for: told again
+    await page.clock.runFor(7000);
+
+    Object.assign(scan, { running: true, phase: 'walking', error: '', started_at: scan.finished_at + 60 });
+    await page.clock.fastForward(16000);
+    await page.clock.runFor(4000);
+    await expect(line).toBeVisible();
+    gone = true;
+    await page.clock.runFor(2500);
+    await expect(line).toBeHidden();
+    await expect(badge).toHaveText('Offline');
+    gone = false;
+    await page.clock.runFor(5500);
+    await expect(line).toBeVisible();
+    await line.focus();
+    await page.keyboard.press('Enter');
+    await expect(says).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(says).toBeHidden();
   });
 
   test('an empty library says what the first scan does, once and with the time', async ({ page }) => {
