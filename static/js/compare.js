@@ -35,7 +35,7 @@ const Compare = (() => {
     take((l, r) => title(l, r) && _place(l) === _place(r));
     take((l, r) => title(l, r) && _about(l, r));
     take(title);
-    take((l, r) => _place(l) === _place(r) && _about(l, r));
+    take((l, r) => !!l.track_no && _place(l) === _place(r) && _about(l, r));  // files without a number are all 0: that is no place
     const both = of.map((r, i) => [i, r]).filter(([, r]) => r >= 0), stay = _inOrder(both.map(([, r]) => r));
     const moved = new Set(both.filter((_, n) => !stay.has(n)).map(([i]) => i));
     const rows = left.map((l, i) => {
@@ -56,7 +56,7 @@ const Compare = (() => {
   /** What each album says of itself, as it is shown: { key, left, right, same }. What neither of them knows is left out. */
   function facts(a, b) {
     const all = {
-      year: x => String(x.year || ''), quality: x => x.format || '', tracks: x => say('compare.tracks', { n: x.track_count }), length: x => fmtLength(x.duration),
+      year: x => String(x.year || ''), quality: x => x.format || '', tracks: x => say('count.tracks', { n: x.track_count }), length: x => fmtLength(x.duration),
       genre: _genres, plays: x => say('compare.plays', { n: x.plays || 0 }),
       label: x => (x.labels || []).map(l => l.name).join(', '), tags: x => (x.tags || []).join(', '), folder: x => (x.paths || [x.path || x.folder]).filter(Boolean).join('\n'), added: x => (x.added_at ? _day(x.added_at) : ''),
     };
@@ -77,7 +77,7 @@ const Compare = (() => {
 
   // ── the page ─────────────────────────────────────────────
 
-  let ids = [], shown = '', seq = 0, fromApp = false, went = 0;
+  let ids = [], shown = '', seq = 0, fromApp = false, went = 0, known = '';
   const box = () => document.getElementById('compare-body');
   const hash = (a, b) => `#compare/${a},${b}`;
 
@@ -107,8 +107,9 @@ const Compare = (() => {
     navigateTo('compare');
     if (shown === key && box().querySelector('table')) {  // back from one of the two: where it was left
       if (from !== 'compare') window.scrollTo(0, _viewScroll.compare || 0);
-      box().querySelector(`[data-side-title="${went}"]`)?.focus({ preventScroll: true });
-      return;
+      if (went) box().querySelector(`[data-side-title="${went}"]`)?.focus({ preventScroll: true });
+      went = 0;
+      return look();
     }
     shown = key;
     window.scrollTo(0, 0);
@@ -126,8 +127,31 @@ const Compare = (() => {
     }
     if (mine !== seq) return;
     const had = box().contains(document.activeElement);
+    known = JSON.stringify(got);
     box().innerHTML = _html(...got);
     if (had) _title().focus({ preventScroll: true });
+  }
+
+  /** Both asked again without a word: one may have been corrected meanwhile, or another person is here. Drawn anew only when something differs. */
+  async function look() {
+    const mine = ++seq;
+    let got;
+    try { got = await Promise.all(ids.map(id => apiGet(`/api/albums/${id}`))); } catch (e) { return; }  // what is there stays
+    const now = JSON.stringify(got);
+    if (mine !== seq || now === known) return;
+    known = now;
+    const stops = () => [...box().querySelectorAll('a, button, [tabindex]')], at = stops().indexOf(document.activeElement), y = window.scrollY;
+    box().innerHTML = _html(...got);
+    if (currentView !== 'compare') return;
+    window.scrollTo(0, y);
+    if (at >= 0) (stops()[at] || _title()).focus({ preventScroll: true });
+  }
+
+  /** Another person: the hearts and the plays are theirs (profiles.js). */
+  function otherPerson() {
+    if (currentView !== 'compare') shown = '';
+    else if (shown && box().querySelector('table')) look();
+    else if (ids.length) again();
   }
   const again = () => show(...ids);
   const _title = () => box().querySelector('[data-page-name]');
@@ -140,7 +164,7 @@ const Compare = (() => {
   const SIDES = ['left', 'right'];
   const _chips = ['year', 'quality', 'tracks', 'length', 'genre', 'plays'];
   const _hidden = words => `<span class="sr-only">${esc(words)}</span>`;
-  const _nameOf = key => say({ tracks: 'compare.track_name', plays: 'compare.play_name' }[key] || `compare.${key}`);
+  const _nameOf = key => say({ tracks: 'compare.track_name', plays: 'compare.play_name', year: 'album.year' }[key] || `compare.${key}`);
   const _unknown = v => v || say('compare.unknown');
 
   /** A round fact. One that differs says the other side's value too, for who does not see the two beside each other. */
@@ -158,7 +182,7 @@ const Compare = (() => {
           <span class="cmp-names"><span class="cmp-title font-headline font-bold text-on-surface">${esc(a.title)}</span><span class="cmp-artist text-on-surface-v">${esc(a.artist)}</span></span>
         </a>${otherCover ? _hidden(say('compare.other_cover')) : ''}
         <div class="flex flex-wrap items-center gap-2">
-          <button class="btn-primary-new" data-on-click="playAlbum(${a.id}, 0)" aria-label="${esc(say(`compare.play_${side}`, { title: a.title }))}"><i class="bi bi-play-fill text-lg"></i><span>${esc(say('compare.play'))}</span></button>
+          <button class="btn-primary-new" data-on-click="playAlbum(${a.id}, 0)" aria-label="${esc(say(`compare.play_${side}`, { title: a.title }))}"><i class="bi bi-play-fill text-lg"></i><span>${esc(say('queue.play'))}</span></button>
           ${heartButton('album', a.id, a.liked, 'text-xl', say(`compare.${side}_name`, { title: a.title }))}
         </div>
       </div>
@@ -183,7 +207,7 @@ const Compare = (() => {
   function _html(a, b) {
     const rows = pairs(a.tracks, b.tracks), all = facts(a, b), other = all.filter(f => !f.same), otherCover = (a.art_hash || '') !== (b.art_hash || '');
     const discs = [...a.tracks, ...b.tracks].some(t => t.disc_no > 1), about = [a, b].some(x => x.info?.status === 'found');
-    const names = [...other.map(f => _nameOf(f.key).toLowerCase()), ...(otherCover ? [say('compare.cover').toLowerCase()] : [])];
+    const names = [...other.map(f => _nameOf(f.key)), ...(otherCover ? [say('compare.cover')] : [])];
     const tracks = ['length', 'quality', 'place'].map(d => [d, rows.filter(r => r.differs.includes(d)).length]).filter(([, n]) => n).map(([d, n]) => say(`compare.tracks_${d}`, { n }));
     const more = [...tracks, ...(names.length ? [say('compare.also', { names: names.join(', ') })] : [])];  // for who does not see the marks
     return `${_headHtml()}
@@ -204,7 +228,7 @@ const Compare = (() => {
     if (currentView === 'compare' && e.key === 'Escape' && !AppModal.top() && !queueIsOpen() && !NowPlaying.isOpen()) close();
   });
 
-  return { open, close, show, again, album, pairs, facts, sum };
+  return { open, close, show, again, album, otherPerson, pairs, facts, sum };
 })();
 
 Acts.of('Compare', Compare, 'again album close');

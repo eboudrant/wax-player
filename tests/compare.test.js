@@ -45,6 +45,11 @@ test('other songs in the same places are not taken for each other', () => {
   assert.equal(Compare.sum(Compare.pairs([], [])), 'No track is the same.');
 });
 
+test('files without a number are not taken for each other', () => {
+  const rows = Compare.pairs([track(0, 'Apple', 200), track(0, 'Berry', 241)], [track(0, 'Zebra', 201), track(0, 'Yak', 240), track(0, 'Berry', 241)]);
+  assert.equal(Compare.sum(rows), '1 track is the same. 1 only on the left, 2 only on the right.');
+});
+
 test('the facts are compared as they are shown', () => {
   const one = { year: 1994, format: 'FLAC 16/44.1', track_count: 16, duration: 3165.7, genre: 'Rock', plays: 0, labels: [{ name: 'Moth' }], tags: [], path: '/music/a', added_at: 1714700000 };
   const facts = Compare.facts(one, { ...one, duration: 3166.4, genre: 'rock', plays: 1, path: '/music/b', labels: [] });

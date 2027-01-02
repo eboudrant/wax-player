@@ -1947,7 +1947,7 @@ test.describe('Browse', () => {
     fails = false;
     await page.getByRole('button', { name: 'Try again' }).click();
     const body = page.locator('#compare-body');
-    await expect(body.locator('.cmp-sum')).toHaveText('The same 8 tracks, one with another title. The right one has 1 more: Nets and Lamps (Remix). Also different: tracks, length, genre, plays, folder, added, cover.');
+    await expect(body.locator('.cmp-sum')).toHaveText('The same 8 tracks, one with another title. The right one has 1 more: Nets and Lamps (Remix). Also different: Tracks, Length, Genre, Plays, Folder, Added, Cover.');
     await expect(body.locator('h2')).toBeFocused();
     await expect(page).toHaveTitle(/Compare/);
     await expect(body.locator('.cmp-chip.cmp-other').first()).toHaveText('8 tracks, the right one: 9 tracks');
@@ -1984,7 +1984,9 @@ test.describe('Browse', () => {
 
     await body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' }).click();
     await expect(page).toHaveURL(/#album\/2$/);
+    two.year = 2021;  // corrected meanwhile
     await page.goBack();
+    await expect(body.locator('.cmp-chip').filter({ hasText: '2021' }).first()).toBeVisible();
     await expect(body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/#library$/);

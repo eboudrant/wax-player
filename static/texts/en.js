@@ -1,6 +1,7 @@
 // The page's texts in English, the language that the others are made from. Keys by the part of the page; how they are used: static/js/texts.js.
 // A text is a whole sentence. The exceptions are {when} of the sleep timer and of Wax Everywhere, {weekdays} and {slot} of the
-// statistics, {detail} of the timing and {first} of the device test, pieces that French and Spanish can put there as they are: do not copy them.
+// statistics, {detail} of the timing and {first} of the device test, and sets.can_compare, compare.the_left and compare.the_right, pieces that French and
+// Spanish can put there as they are: do not copy them.
 // A note for who translates stands above a text that needs one: where it is, what a value is, whether it is only spoken by a screen reader.
 Texts.add('en', {
   // ── the sleep timer, in the device picker and in the ... menu (static/js/sleep.js) ──
@@ -841,13 +842,11 @@ Texts.add('en', {
   // {title}: an album
   'compare.left_name': 'Left: {title}',
   'compare.right_name': 'Right: {title}',
-  'compare.play': 'Play',
   'compare.play_left': 'Play, left: {title}',
   'compare.play_right': 'Play, right: {title}',
   'compare.about_left': 'About the left album: {title}',
   'compare.about_right': 'About the right album: {title}',
   // the names of facts
-  'compare.year': 'Year',
   'compare.quality': 'Quality',
   'compare.length': 'Length',
   'compare.genre': 'Genre',
@@ -856,7 +855,6 @@ Texts.add('en', {
   'compare.folder': 'Folder',
   'compare.added': 'Added',
   'compare.cover': 'Cover',
-  'compare.tracks': { one: '{n} track', other: '{n} tracks' },
   'compare.plays': { one: '{n} play', other: '{n} plays' },
   'compare.track_name': 'Tracks',
   // spoken only, the name of the table with the label, the tags, the folder
@@ -872,7 +870,7 @@ Texts.add('en', {
   'compare.tracks_length': { one: '{n} track has another length.', other: '{n} tracks have another length.' },
   'compare.tracks_quality': { one: '{n} track has another quality.', other: '{n} tracks have another quality.' },
   'compare.tracks_place': { one: '{n} track is at another place.', other: '{n} tracks are at another place.' },
-  // {names}: names of facts, as "length, genre"
+  // {names}: names of facts, as "Length, Genre"
   'compare.also': 'Also different: {names}.',
   // the sentence at the top
   'compare.none': 'No track is the same.',
