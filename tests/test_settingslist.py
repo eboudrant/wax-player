@@ -3,9 +3,10 @@
 import http.client
 import json
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from server import autoupdate, backup, history, player, renderers, scanner, settingslist, streamed, updates
+from server import autoupdate, backup, config, history, player, renderers, scanner, settingslist, streamed, updates
 from tests import test_shared
 
 DEVICE = {
@@ -116,7 +117,10 @@ class SettingsValuesTest(unittest.TestCase):
     def test_why_there_is_no_look_for_new_versions(self):
         self.assertIn("UPDATE_CHECK=0", self.listed(check={"locked": True, "offline": True})["update_check"]["off"])
         s = self.listed(check={"offline": True})["update_check"]
-        self.assertEqual((s["value"], s["off"]), (False, "This server does not go online."))
+        self.assertEqual((s["value"], s["off"]), (False, config.stays_offline("To look for new versions")))
+        for docker, how in ((True, "set METADATA_ONLINE=1 in its project file."), (False, "start it without --offline, and without METADATA_ONLINE=0.")):
+            with mock.patch.object(Path, "exists", lambda path, docker=docker: docker):
+                self.assertEqual(config.stays_offline("To use podcasts"), f"This server is set to stay offline. To use podcasts, {how}")
         self.assertFalse(self.listed(check={"on": False})["update_check"]["value"])
 
     def test_who_is_no_admin_reads_that_first(self):

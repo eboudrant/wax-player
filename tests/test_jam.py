@@ -89,7 +89,7 @@ class JamTest(Jams):
         self.assertIn("jam", hello.answer()["can"])
         self.outside = False
         self.assertFalse(jam.ready())
-        self.assertEqual(jam.public(), {"on": False, "off": "Needs Wax Everywhere", "built": True})
+        self.assertEqual(jam.public(), {"on": False, "off": "Turn on Wax Everywhere first.", "built": True})
         self.refuses("off", jam.start, self.pl)
 
     def test_it_starts(self):
@@ -318,7 +318,7 @@ class JamTest(Jams):
 
     def test_a_switch_that_was_shut_can_be_turned_off(self):
         self.outside = False
-        self.assertEqual(jam.turn_on(False), {"on": False, "off": "Needs Wax Everywhere", "built": True})
+        self.assertEqual(jam.turn_on(False), {"on": False, "off": "Turn on Wax Everywhere first.", "built": True})
         self.outside = True
         self.assertFalse(jam.public()["on"])
 

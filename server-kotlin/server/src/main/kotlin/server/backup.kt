@@ -387,7 +387,7 @@ object backup {
     /** Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local), and the ids to `spare`, as in `prune`. */
     fun pruneDrive(keep: Int, spare: List<Any?> = listOf()): Int {
         val found = gdrive.listBackups().filter { f -> truthy(NAME.match(f.str("name"))) && f.str("name").startsWith(PREFIX) }
-        val old = _old(found.map { f -> f.str("name") }, keep).map { i -> found[i] }.filter { f -> f["id"] !in spare }
+        val old = _old(found.map { f -> f.str("name") }, keep).map { i -> found[i] }.filter { f -> f.getValue("id") !in spare }
         for (f in old) {
             gdrive.delete(f.str("id"))
         }

@@ -170,7 +170,7 @@ object jam {
         if (!BUILT) {
             return "This is not ready yet."
         }
-        return if (signin.isOn()) "" else "Needs Wax Everywhere"
+        return if (signin.isOn()) "" else "Turn on Wax Everywhere first."
     }
 
     fun ready(): Boolean {
