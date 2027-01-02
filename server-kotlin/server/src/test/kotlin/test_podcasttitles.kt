@@ -100,7 +100,7 @@ class Titles : TestCase() {
                 }
             }
         }
-        assertLess(time.monotonic() - began, 60)  // 84 podcasts of 1000 episodes: some seconds
+        assertLess(time.monotonic() - began, 150)  // 84 podcasts of 1000 episodes: some seconds. Python's limit is 60; 43 were seen in Java on a busy machine
     }
 
     @Test fun test_twice_as_many_take_twice_as_long() {
