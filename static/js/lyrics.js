@@ -20,9 +20,10 @@ const LyricLines = (() => {
     return from - 1;
   }
 
-  /** What is shown of the lines: the words, and a pause where it is long enough. `i`: its place among all of them. */
+  /** What is shown of the lines: the words, and a pause where it is long enough. */
   function shown(lines) {
-    return lines.map((l, i) => ({ ...l, i, end: lines[i + 1]?.at }))
+    return lines.filter((l, i) => l.text.trim() || !i || lines[i - 1].text.trim())  // several empty ones are one pause
+      .map((l, i, all) => ({ ...l, end: all[i + 1]?.at }))
       .filter(l => l.text.trim() || (l.end !== undefined && l.end - l.at >= BREAK))
       .map(l => ({ ...l, pause: !l.text.trim() }));
   }
@@ -41,7 +42,7 @@ const LyricLines = (() => {
 
 const Lyrics = typeof document === 'undefined' ? null : (() => {
   const KEY = 'wp.npLyrics';
-  const AGAIN = 5000;  // ms after an answer that did not come
+  const AGAIN = 5000, LATEST = 300000;  // ms after an answer that did not come: each time twice as long
   const $ = id => document.getElementById(id);
 
   let wanted = localStorage.getItem(KEY) === '1';
@@ -51,7 +52,8 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
   let sungAt = -2;      // the line that is marked
   let follows = true;
   let tapped = null;    // { at, i }: a line that was chosen, until the music is there (a device takes whole seconds)
-  let moved = false;    // a line is brought to its place by us
+  let again = 0, wait = AGAIN;
+  let keeps = false;    // the focus is put on a line by us: no reason to stop following
 
   const has = () => !!track && !(words?.id === track && words.none);
   /** Whether they are to show; the big meters may be in their place. */
@@ -69,7 +71,15 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     }
     if (track !== id) return;
     words = got;
-    if (got.failed) setTimeout(() => { if (track === id && words === got) { words = null; update(playerState); } }, AGAIN);
+    if (got.failed) {  // asked again only while somebody looks; else with the next look (update)
+      clearTimeout(again);
+      again = setTimeout(() => {
+        if (words !== got) return;
+        words = null;
+        if (NowPlaying.isOpen() && !document.hidden) update(playerState);
+      }, wait);
+      wait = Math.min(LATEST, 2 * wait);
+    } else wait = AGAIN;
     NowPlaying.lyricsChanged();
   }
 
@@ -82,8 +92,9 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
       words = null;
       follows = true;
       tapped = null;
+      wait = AGAIN;
     }
-    if (isOn() && !words) _load(id);
+    if (isOn() && !words && !document.hidden) _load(id);
   }
 
   /** The button: says whether they show. */
@@ -133,6 +144,7 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     drawn = words;
     sungAt = -2;
     const box = $('npf-ly-lines');
+    const held = box.contains(document.activeElement);
     box.replaceChildren();
     box.scrollTop = 0;
     const synced = words?.kind === 'synced';
@@ -142,12 +154,17 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     if (!words?.rows) { box.append(_el('p', 'ly-say', words?.failed ? 'The lyrics did not come. Trying again.' : '')); return; }
     if (synced) box.append(...words.rows.map(_line));
     else box.append(...words.rows.map(l => _el('p', 'ly-text', l.text || '\u00a0')));
+    if (held) _focus(synced ? _wordsAt(0) : box);  // the keyboard was in the track before
   }
 
   /** Where they stand, or how large, may have changed (nowplaying.js _fit). */
   function place(shows) {
     const box = $('npf-lyrics');
-    if (box.hidden === shows) box.hidden = !shows;
+    if (box.hidden === shows) {
+      const held = box.contains(document.activeElement);
+      box.hidden = !shows;
+      if (held) (has() ? $('npf-lyrics-btn') : $('npf-play')).focus({ preventScroll: true });
+    }
     if (!shows) return;
     _draw();
     const lines = $('npf-ly-lines');
@@ -156,7 +173,28 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     _edges();
   }
 
+  /** Put into another place on the page (`put`): what is scrolled, and what has the focus, stay. */
+  function moveTo(put) {
+    const box = $('npf-ly-lines'), at = box.scrollTop;
+    keeps = true;
+    put($('npf-lyrics'));
+    keeps = false;
+    if (box.scrollTop !== at) box.scrollTop = at;
+  }
+
   const _rowEl = i => $('npf-ly-lines').children[i];
+
+  /** The button of this line; in a pause of the one after it, or before. */
+  function _wordsAt(i) {
+    for (let d = 0; d < 3; d++) for (const n of [i + d, i - d]) { const b = _rowEl(n)?.querySelector('.ly-words'); if (b) return b; }
+    return null;
+  }
+
+  function _focus(el) {
+    keeps = true;
+    el?.focus({ preventScroll: true });
+    keeps = false;
+  }
 
   /** The sung line to its place: a short way glides, a long one fades. */
   function _bring(glide = true) {
@@ -167,7 +205,6 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     const to = Math.max(0, LyricLines.scroll(el.offsetTop, el.offsetHeight, box.clientHeight));
     const far = Math.abs(to - box.scrollTop);
     if (far < 1) return;
-    moved = true;
     const near = far <= box.clientHeight;
     box.scrollTo({ top: to, behavior: glide && near && motionOk() ? 'smooth' : 'instant' });
     if (glide && !near && motionOk()) box.animate([{ opacity: 0 }, { opacity: 1 }], 250);
@@ -178,7 +215,12 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     const box = $('npf-ly-lines');
     const from = box.scrollTop, to = from + box.clientHeight;
     const pad = 0.35 * parseFloat(getComputedStyle(box).fontSize);  // half the gap between two lines (styles.css --ly-gap): no word is cut there
-    const cut = edge => [...box.children].some(el => el.offsetTop + pad + 1 < edge && el.offsetTop + el.offsetHeight - pad - 1 > edge);
+    const cut = edge => {  // the last line that begins above the edge, found by halves: a file may have thousands
+      let a = 0, b = box.children.length;
+      while (a < b) { const mid = (a + b) >> 1; if (box.children[mid].offsetTop + pad + 1 < edge) a = mid + 1; else b = mid; }
+      const el = box.children[a - 1];
+      return !!el && el.offsetTop + el.offsetHeight - pad - 1 > edge;
+    };
     box.classList.toggle('cut-above', from > 0 && cut(from));
     box.classList.toggle('cut-below', to < box.scrollHeight && cut(to));
     _where();
@@ -198,7 +240,7 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
 
   function _byHand() {
     if (words?.kind !== 'synced' || !follows) return;
-    follows = moved = false;
+    follows = false;
     _edges();
   }
 
@@ -232,34 +274,40 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     if (!row || playerState?.track?.id !== words.id) return;
     tapped = { at: row.at, i };
     follows = true;
+    _edges();  // the lines have their whole height again
     _seekCommand(Math.floor(row.at));
     tick(row.at - 0.001);
     _bring();
-    _edges();
   }
 
   function now() {
+    const held = document.activeElement === $('npf-ly-now');
     follows = true;
     _edges();  // the lines have their whole height again
     _bring();
-    const el = _rowEl(Math.max(0, sungAt))?.querySelector('.ly-words');
-    if (document.activeElement === $('npf-ly-now') || document.activeElement === document.body) {
-      keeps = true;
-      (el || _rowEl(0)?.querySelector('.ly-words'))?.focus({ preventScroll: true });
-      keeps = false;
-    }
+    if (held) _focus(_wordsAt(Math.max(0, sungAt)));
   }
-  let keeps = false;  // the focus is put on the sung line by the button: that is no reason to stop following
+
+  const SCROLLS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
 
   function init() {
     const box = $('npf-ly-lines');
-    box.addEventListener('scroll', _edges, { passive: true });
+    let soon = 0;
+    box.addEventListener('scroll', () => { soon ||= requestAnimationFrame(() => { soon = 0; _edges(); }); }, { passive: true });
     box.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) _byHand(); }, { passive: true });
+    // beside the lines, on the button under them: the lines all the same, and never the volume
+    $('npf-lyrics').addEventListener('wheel', e => {
+      if (box.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      box.scrollTop += e.deltaY;
+    }, { passive: false });
+    box.addEventListener('keydown', e => { if (SCROLLS.includes(e.key)) _byHand(); });
     box.addEventListener('touchmove', _byHand, { passive: true });  // a tap does not move
     box.addEventListener('focusin', e => { if (!keeps && e.target.matches(':focus-visible')) _byHand(); });
   }
 
-  return { update, button, turn, place, tick, play, now, init, isOn, has };
+  return { update, button, turn, place, moveTo, tick, play, now, init, isOn, has };
 })();
 
 if (typeof module !== 'undefined') module.exports = LyricLines;

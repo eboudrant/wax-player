@@ -13,11 +13,15 @@ const L = (at, text) => ({ at, text });
 
 test('a pause is shown from five seconds on; in a shorter one the line before it stays', () => {
   const rows = LyricLines.shown([L(1, 'One'), L(4, ''), L(8.9, 'Two'), L(12, ''), L(17, 'Three'), L(20, '')]);
-  assert.deepEqual(rows.map(r => [r.text, r.pause, r.i]), [['One', false, 0], ['Two', false, 2], ['', true, 3], ['Three', false, 4]]);
+  assert.deepEqual(rows.map(r => [r.text, r.pause]), [['One', false], ['Two', false], ['', true], ['Three', false]]);
   assert.equal(LyricLines.sung(rows, 0.9), -1);
   assert.equal(LyricLines.sung(rows, 6), 0);
   assert.equal(LyricLines.sung(rows, 13), 2);
   assert.equal(LyricLines.sung(rows, 500), 3);
+});
+
+test('several empty lines are one pause', () => {
+  assert.deepEqual(LyricLines.shown([L(1, 'One'), L(10, ''), L(13, ''), L(16, ' '), L(19, 'Two')]).map(r => [r.at, r.pause]), [[1, false], [10, true], [19, false]]);
 });
 
 test('the dots are lit one after the other', () => {

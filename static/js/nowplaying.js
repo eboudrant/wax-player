@@ -721,8 +721,7 @@ const NowPlaying = (() => {
     full.classList.toggle('lyrics-beside', beside);
     full.classList.toggle('lyrics-here', lyricsHere);
     full.querySelector('.npf-body').style.setProperty('--npf-lyrics', beside ? `${r.room}px` : '');
-    if (lyricsHere) _put(box, $('npf-art'));
-    else _put(box, full.querySelector('.npf-panel'), $('npf-meters-slot'));
+    Lyrics.moveTo(el => (lyricsHere ? _put(el, $('npf-art')) : _put(el, full.querySelector('.npf-panel'), $('npf-meters-slot'))));
     Lyrics.button(on);
     Lyrics.place(on);
     _showSide();
@@ -796,6 +795,11 @@ const NowPlaying = (() => {
       side = 'details';
       localStorage.setItem(SIDE_KEY, side);
       _placeMeters();
+      _fit();
+      if (lyricsHere) {  // they have the same place: the details were asked for
+        Lyrics.turn(false);
+        _fit();
+      }
       _kick();
       return;
     }

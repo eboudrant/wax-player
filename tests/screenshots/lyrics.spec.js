@@ -94,17 +94,16 @@ test('by hand: it does not follow, "Current line" is under the lines and brings 
 test('a line that the edge cuts fades out, a whole one does not', async ({ page }) => {
   await openNow(page);
   for (let y = 0; y < 300; y += 23) {
-    const wrong = await page.locator('#npf-ly-lines').evaluate((el, y) => {
+    const wrong = await page.locator('#npf-ly-lines').evaluate(async (el, y) => {
       el.scrollTop = y;
-      el.dispatchEvent(new Event('scroll'));
-      const style = getComputedStyle(el), all = el.getBoundingClientRect();
-      const px = n => { const s = style.getPropertyValue(n); return s.endsWith('em') ? parseFloat(s) * parseFloat(style.fontSize) : parseFloat(s); };
-      const top = all.top + px('--ly-above'), foot = all.bottom - px('--ly-below');
+      await new Promise(done => setTimeout(done, 60));  // a scroll is looked at with the next picture
+      const all = el.getBoundingClientRect(), gap = 0.7 * parseFloat(getComputedStyle(el).fontSize);
+      const top = all.top + (el.classList.contains('cut-above') ? gap : 0), foot = all.bottom - (el.classList.contains('cut-below') ? gap : 0);
       const out = [];
       for (const w of el.querySelectorAll('.ly-words')) {
         const r = w.getBoundingClientRect(), pad = parseFloat(getComputedStyle(w).paddingTop), [a, b] = [r.top + pad, r.bottom - pad];
         const whole = a >= all.top && b <= all.bottom, cut = (a < all.top && b > all.top + 8) || (b > all.bottom && a < all.bottom - 8);
-        if (whole && (a < top - 1 || b > foot + 1)) out.push(['faded', w.textContent, y]);
+        if (whole && (a < top - 1 || b > foot + 1)) out.push(['faded', w.textContent, y, a - top, foot - b]);
         if (cut && top === all.top && foot === all.bottom) out.push(['not faded', w.textContent, y]);
       }
       return out;
@@ -177,6 +176,61 @@ test('the big meters: the button brings the cover and the lyrics; the details an
   await button.click();
   await expect(page.locator('#npf-details')).toHaveCSS('opacity', '0');
   await expect(lines(page).first()).toBeVisible();
+});
+
+test('the wheel under the lines scrolls them, and is never the volume', async ({ page }) => {
+  await openNow(page);
+  const volume = [];
+  page.on('request', r => { if (r.url().includes('/volume')) volume.push(r.url()); });
+  await page.locator('#npf-ly-lines').hover();
+  await page.mouse.wheel(0, 300);
+  await page.locator('#npf-ly-now').hover();
+  const at = () => page.locator('#npf-ly-lines').evaluate(el => el.scrollTop);
+  const before = await at();
+  await page.mouse.wheel(0, 120);
+  await expect.poll(at).toBeGreaterThan(before);
+  await page.waitForTimeout(300);
+  expect(volume).toEqual([]);
+});
+
+test('from the big meters the info button shows the details, also where the lyrics have their place', async ({ page }) => {
+  await openNow(page);
+  await page.locator('#npf-stage-btn').click();
+  await page.locator('#npf-details-btn').click();
+  await expect(page.locator('#npf-details')).toHaveCSS('opacity', '1');
+});
+
+test('an answer that does not come: asked again later, and not while the screen is closed', async ({ page }) => {
+  await page.clock.install();
+  await mockApi(page, { lyrics: 'synced', player: { playing: false, position: AT } });
+  let asked = 0;
+  await page.route('**/api/tracks/*/lyrics', r => { asked++; return r.fulfill({ status: 500, json: { error: 'x' } }); });
+  await page.addInitScript(() => localStorage.setItem('wp.npLyrics', '1'));
+  await page.goto('/?now');
+  await expect(page.locator('.ly-say')).toHaveText('The lyrics did not come. Trying again.');
+  expect(asked).toBe(1);
+  await page.clock.fastForward(5100);
+  await expect.poll(() => asked).toBe(2);
+  await page.clock.fastForward(5100);
+  expect(asked, 'twice as long each time').toBe(2);
+  await page.evaluate(() => closeNowPlaying());
+  await page.clock.fastForward(60000);
+  await page.clock.fastForward(60000);
+  expect(asked).toBe(2);
+});
+
+test('scrolled by hand, they stay there when the place on the page is another one', async ({ page }) => {
+  test.skip(page.viewportSize().width < 1000, 'one place only');
+  await openNow(page);
+  await page.locator('#npf-ly-lines').hover();
+  await page.mouse.wheel(0, 300);
+  const at = () => page.locator('#npf-ly-lines').evaluate(el => el.scrollTop);
+  await expect.poll(at).toBeGreaterThan(200);
+  await page.waitForTimeout(200);
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(page.locator('#npf-art > #npf-lyrics')).toBeVisible();
+  expect(await at()).toBeGreaterThan(200);
+  await expect(page.locator('#npf-ly-now')).toBeVisible();
 });
 
 test('settings: lyrics are off until they are turned on, and then it says how many there are', async ({ page }) => {
