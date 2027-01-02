@@ -155,6 +155,11 @@ Texts.add('en', {
   // {date} is the week's Monday
   'stats.week_of': 'Week of {date}',
   'stats.nothing_played': 'Nothing played',
+  // spoken only: the same numbers as a table, its columns' names, and a sentence under it
+  'stats.col_heard': 'Time heard',
+  'stats.col_tracks': 'Tracks',
+  'stats.col_weekday': 'Weekday',
+  'stats.empty_left_out': 'Times without music are left out.',
   // spoken only: what the chart is
   'stats.heatmap_about': 'Time heard by weekday and hour',
   // {weekdays} in the two below: every Monday, not one
