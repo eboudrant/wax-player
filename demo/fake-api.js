@@ -397,7 +397,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|labels\/hidden|order|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
+    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|order|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });

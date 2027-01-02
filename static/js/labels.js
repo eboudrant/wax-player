@@ -8,7 +8,7 @@
 const Labels = (() => {
   let list = null, old = false;  // old: another one is to be asked for
   let asking = null, asked = 0, failed = false, sought = {}, told = '';
-  let away = null, can = false, turn;  // away: those that are hidden, null: not asked yet; turn: the server's number for the labels
+  let away = null, awayOld = false, can = false, turn;  // away: those that are hidden, null: not asked yet; awayOld: another answer is to be asked for; turn: the server's number for the labels
 
   const labelHash = id => browseHash('labels', id);
   const count = (n, one = 'album') => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
@@ -79,6 +79,7 @@ const Labels = (() => {
   /** What is hidden now: the names on an album follow, and the page in Settings. */
   function _away(now) {
     away = now;
+    awayOld = false;
     for (const el of document.querySelectorAll('[data-label]')) {
       const html = _chip({ id: el.dataset.label, name: el.textContent });
       if (el.outerHTML !== html) el.outerHTML = html;
@@ -89,8 +90,8 @@ const Labels = (() => {
   /** Asked when it is needed and not known: by an album that names a label, and by Settings. */
   let looking = null;
   function look() {
-    if (away || asking) return;
-    looking ||= _hidden().then(now => { if (!away) _away(now); }).catch(() => { /* asked again by the next one */ }).finally(() => { looking = null; });
+    if ((away && !awayOld) || asking) return;
+    looking ||= _hidden().then(now => { if (!away || awayOld) _away(now); }).catch(() => { /* asked again by the next one */ }).finally(() => { looking = null; });
   }
 
   async function _put(id, hidden) {
@@ -173,7 +174,7 @@ const Labels = (() => {
     sought = s || {};
     const theirs = typeof playerState === 'undefined' ? undefined : playerState?.labels_turn;
     if (theirs !== undefined && theirs !== turn) {  // somebody hid one in another browser, perhaps
-      if (turn !== undefined && away) { away = null; if (list) stale(); else look(); }
+      if (turn !== undefined && away) { awayOld = true; if (list) stale(); else look(); }  // what was hidden stays so until the answer is here
       turn = theirs;
     }
     if (browseMode !== 'labels') failed = false;  // the next look at the tab asks anew
