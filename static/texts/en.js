@@ -1,6 +1,6 @@
 // The page's texts in English, the language that the others are made from. Keys by the part of the page; how they are used: static/js/texts.js.
 // A text is a whole sentence. The exceptions are {when} of the sleep timer and {weekdays} and {slot} of the
-// statistics, pieces that French and Spanish can put there as they are: do not copy them.
+// statistics and {detail} of the timing, pieces that French and Spanish can put there as they are: do not copy them.
 // A note for who translates stands above a text that needs one: where it is, what a value is, whether it is only spoken by a screen reader.
 Texts.add('en', {
   // ── the sleep timer, in the device picker and in the ... menu (static/js/sleep.js) ──
@@ -180,4 +180,85 @@ Texts.add('en', {
   'stats.skipped': 'Skipped',
   'stats.stopped': 'Stopped',
   'stats.with_share': '{what} {share}',
+
+  // ── for all parts: buttons ──
+  'common.close': 'Close',
+  'common.cancel': 'Cancel',
+  'common.save': 'Save',
+  'common.start': 'Start',
+  'common.stop': 'Stop',
+  'common.try_again': 'Try again',
+
+  // ── the jam: friends add songs to what plays at home (static/js/jam.js) ──
+  // the list of the songs to come
+  'queue.up_next': 'Up next',
+  // the button of that list while a jam runs: spoken, and shown when the pointer rests on it. {n} counts who started it, too
+  'jam.up_next': { one: 'Up next, a jam with one person', other: 'Up next, a jam with {n} people' },
+  'jam.start': 'Start a jam',
+  'jam.no_answer': 'No answer: try again',
+  // spoken only, at a song
+  'jam.added_by': 'Added by {name}',
+  // the line above the list: "Jam on Living Room · 3 people"
+  'jam.jam': 'Jam',
+  'jam.jam_on': 'Jam on {device}',
+  'jam.only_you': 'only you',
+  'jam.only_name': 'only {name}',
+  'jam.people': { one: '{n} person', other: '{n} people' },
+  'jam.show_code': 'Show code',
+  // the window
+  'jam.yours': 'Your jam',
+  // its name, as guests see it: {name} is who started it
+  'jam.title': '{name}\'s jam',
+  'jam.friends_see': 'Friends see: {title}',
+  'jam.change_name': 'Change the name',
+  'jam.your_name': 'Your name for your friends',
+  // spoken only: what the square code is
+  'jam.code_about': 'The code for your guests',
+  'jam.scan': 'Scan to add music',
+  'jam.minutes_left': { one: 'New guests for {n} more minute', other: 'New guests for {n} more minutes' },
+  'jam.last_minute': 'New guests for less than a minute',
+  'jam.closed': 'Nobody new can join now. Who is in stays in.',
+  'jam.new_code': 'Show a new code',
+  'jam.guests_about': 'Guests can search your music. They cannot play or download it on their phone.',
+  // a heading above the list of people
+  'jam.who': 'In the jam',
+  'jam.you': 'You',
+  // beside a guest's name: how many songs they added
+  'jam.added': 'added {n}',
+  'jam.just_joined': 'just joined',
+  'jam.remove': 'Remove',
+  'jam.remove_name': 'Remove {name}',
+  'jam.remove_ask': 'Remove {name}? Their waiting songs go too. For other guests, show a new code.',
+  'jam.may_skip': 'Guests may skip',
+  'jam.end': 'End the jam',
+  'jam.end_ask': 'End the jam? The songs that wait stay in your queue.',
+  'jam.ends_itself': 'It ends by itself after 6 hours',
+  'jam.over': 'The jam is over',
+
+  // ── the timing of the meters: clicks play, and somebody taps along (static/js/calibrate.js) ──
+  'time.milliseconds': '{n} ms',
+  'timing.title': 'Timing of {device}',
+  'timing.intro': 'A click plays on {device} for about 20 seconds: a few seconds of quiet, then one click a second. Tap along with the clicks, in rhythm, as you hear them.',
+  'timing.comes_back': 'What plays now stops and comes back afterwards, at the same place.',
+  // {source}: a radio station or another app, or the text below
+  'timing.stops': '{source} on {device} stops and does not come back by itself.',
+  'timing.another_source': 'Another source',
+  'timing.volume': 'The click plays at the volume set now: turn it down first if you need to.',
+  'timing.starting': 'Starting…',
+  // a countdown in seconds
+  'timing.get_ready': 'Get ready: the clicks start in {n}…',
+  'timing.tap_along': 'Tap along with the clicks',
+  // a very large button, to tap in time
+  'timing.tap': 'Tap',
+  'timing.about': 'about {ms}',
+  'timing.too_few': 'Not enough taps to measure.',
+  // {ms}: "40 ms". {detail}: the text in brackets below
+  'timing.after': '{device} plays the sound {ms} after its count {detail}.',
+  'timing.before': '{device} plays the sound {ms} before its count {detail}.',
+  'timing.detail': { one: '({n} tap, within {ms})', other: '({n} taps, within {ms})' },
+  'timing.every_click': 'Tap along with every click, from the first ones.',
+  'timing.irregular': 'The taps were irregular: try again, tapping steadily with the beat.',
+  'timing.save': 'Save as timing',
+  'timing.saved': 'Timing of {device} set to {ms}',
+  'timing.stopped': 'The calibration stopped',
 });

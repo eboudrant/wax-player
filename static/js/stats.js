@@ -21,7 +21,7 @@ function _ago(ts) {
   const s = Math.max(0, Date.now() / 1000 - ts);
   if (s < 3600) return say('time.minutes_ago', { n: Math.max(1, Math.round(s / 60)) });
   if (s < 86400) return say('time.hours_ago', { n: Math.round(s / 3600) });
-  return new Date(ts * 1000).toLocaleDateString(Texts.locale(), { day: 'numeric', month: 'short' });
+  return Texts.date(new Date(ts * 1000), 'day');
 }
 
 function _statTile(value, label) {
@@ -235,9 +235,9 @@ function _autoGrain(spanDays) {
 
 function _bucketLabel(d, grain, long = false) {
   if (grain === 'year') return String(d.getFullYear());
-  if (grain === 'month') return d.toLocaleDateString(Texts.locale(), { month: long ? 'long' : 'short', year: long || d.getMonth() === 0 ? 'numeric' : undefined });
-  const s = d.toLocaleDateString(Texts.locale(), { day: 'numeric', month: 'short', ...(long ? { year: 'numeric' } : {}) });
-  return grain === 'week' && long ? say('stats.week_of', { date: s }) : long && grain === 'day' ? d.toLocaleDateString(Texts.locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : s;
+  if (grain === 'month') return Texts.date(d, long ? 'month_long' : d.getMonth() === 0 ? 'month_year' : 'month');
+  if (!long) return Texts.date(d, 'day');
+  return grain === 'week' ? say('stats.week_of', { date: Texts.date(d, 'day_year') }) : Texts.date(d, 'day_long');
 }
 
 /** Every bucket from the start of the period (or the first listen) to today, empty ones included. */
@@ -301,9 +301,9 @@ function _overTimeHtml(s) {
     <div class="tl-x">${xlabels}</div>`;
 }
 
-const _weekday = d => new Date(2024, 0, 1 + d).toLocaleDateString(Texts.locale(), { weekday: 'short' });  // 0: Monday
+const _weekday = d => Texts.date(new Date(2024, 0, 1 + d), 'weekday');  // 0: Monday
 const _weekdays = d => say(['stats.mondays', 'stats.tuesdays', 'stats.wednesdays', 'stats.thursdays', 'stats.fridays', 'stats.saturdays', 'stats.sundays'][d]);
-const _hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString(Texts.locale(), { hour: 'numeric' });
+const _hourLabel = h => Texts.date(new Date(2000, 0, 1, h), 'hour');
 
 /** The step of a slot, 0 to 5, against the busiest one. */
 const _heatStep = (v, max) => (v ? Math.min(5, Math.ceil((v / max) * 5)) : 0);
@@ -346,13 +346,13 @@ function _shareBars(items, name = esc) {
 const _pct = v => (v == null ? '–' : Texts.percent(v));
 
 function _dateLong(day) {
-  return _localDay(day).toLocaleDateString(Texts.locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  return Texts.date(_localDay(day), 'weekday_day');
 }
 
 function _listeningDetailHtml(s) {
   const section = (title, body, note = '') => `<section><h3 class="font-headline font-bold text-2xl text-on-surface mb-3">${esc(title)}</h3>${body}${note ? `<p class="text-xs text-outline-v mt-2">${esc(note)}</p>` : ''}</section>`;
   const ls = s.longest_session;
-  const sessionTip = ls ? `${new Date(ls.start * 1000).toLocaleDateString(Texts.locale(), { day: 'numeric', month: 'short' })}, ${say('count.tracks', { n: ls.listens })}` : '';
+  const sessionTip = ls ? `${Texts.date(new Date(ls.start * 1000), 'day')}, ${say('count.tracks', { n: ls.listens })}` : '';
   const lib = s.library;
   const meter = (n, total, label) => _barRow(label, n, total, `${say('stats.of', { n, total })} · ${Texts.percent(total ? Math.max(n ? 0.01 : 0, n / total) : 0)}`);
   const skipped = s.most_skipped.map(tr => _statRow(0, _cover(tr.art_hash), tr.title, `${esc(tr.artist)} · ${esc(tr.album)}`,

@@ -27,10 +27,11 @@ const Jam = (() => {
     return `<span class="person ${cls}" data-person="${esc(p.color || 'host')}" aria-hidden="true">${esc(p.letter)}</span>`;
   }
   /** A name as somebody typed it: it turns nothing around it, and is cut by its width. */
-  const _name = (name, cls = '') => `<bdi class="jam-name ${cls}">${esc(name)}</bdi>`;
-  /** Whoever started it, for whoever looks: another person at home may. */
-  const _host = you => (!Profiles.several() || now.by === Profiles.me()?.id ? you : _name(now.name));
-  const _title = () => `${now.name}'s jam`;
+  const _around = (html, cls = '') => `<bdi class="jam-name ${cls}">${html}</bdi>`;
+  const _name = (name, cls = '') => _around(esc(name), cls);
+  /** Whoever looks started it: another person at home may have. */
+  const _mine = () => !Profiles.several() || now.by === Profiles.me()?.id;
+  const _title = () => say('jam.title', { name: now.name });
 
   // ── what the server says ─────────────────────────────────
 
@@ -74,7 +75,7 @@ const Jam = (() => {
       if (mine === asks) _take(answer);
       return true;
     } catch (e) {
-      toast(e instanceof TypeError ? 'No answer: try again' : e.message, 'error');  // TypeError: no answer at all
+      toast(e instanceof TypeError ? say('jam.no_answer') : e.message, 'error');  // TypeError: no answer at all
       return false;
     } finally {
       _look();
@@ -94,7 +95,7 @@ const Jam = (() => {
     if (other) return other;
     const who = it.guest ? now.guests.find(g => g.number === it.guest) : now;
     if (!who) return '<span class="person-by"></span>';  // who left while theirs plays
-    return `<span class="person-by">${_letter(who, 'small')}<span class="sr-only">Added by ${_name(who.name)}</span></span>`;
+    return `<span class="person-by">${_letter(who, 'small')}<span class="sr-only">${sayHtml('jam.added_by', { name: who.name }, { name: v => _around(v) })}</span></span>`;
   }
 
   /** Whether a song can go up or down: past the next one of the house's. null: no jam runs here. */
@@ -109,7 +110,7 @@ const Jam = (() => {
   /** How many take part, on the button of Up next: every page at home shows that one runs. */
   function _badge() {
     const n = running() ? now.guests.length + 1 : 0;
-    const title = !n ? 'Up next' : n === 1 ? 'Up next, a jam with one person' : `Up next, a jam with ${n} people`;
+    const title = n ? say('jam.up_next', { n }) : say('queue.up_next');
     for (const id of ['np-queue', 'npf-queue']) {
       const b = $(id);
       if (b.title === title) continue;
@@ -130,8 +131,9 @@ const Jam = (() => {
     line.classList.toggle('hidden', !(here && running()));
     if (here && running()) {
       const people = [now, ...now.guests], n = people.length, where = _elsewhere();
+      const who = n > 1 ? esc(say('jam.people', { n })) : _mine() ? esc(say('jam.only_you')) : sayHtml('jam.only_name', { name: now.name }, { name: v => _around(v) });
       const html = `<span class="jam-letters">${people.slice(0, 5).map(p => _letter(p)).join('')}</span>
-        <span class="jam-says">Jam${where ? ` on ${esc(where)}` : ''} · ${n === 1 ? `only ${_host('you')}` : `${n} people`}</span><span class="jam-show">Show code</span>`;
+        <span class="jam-says">${esc(where ? say('jam.jam_on', { device: where }) : say('jam.jam'))} · ${who}</span><span class="jam-show">${esc(say('jam.show_code'))}</span>`;
       if (line.dataset.html !== html) line.innerHTML = line.dataset.html = html;  // only when it changed: a press and its release stay on one thing
     }
   }
@@ -165,22 +167,22 @@ const Jam = (() => {
       <div class="app-modal-dialog jam-dialog">
         <div class="app-modal-content bg-surface rounded-xl overflow-y-auto p-5">
           <div class="flex items-center justify-between gap-3">
-            <h3 class="font-headline font-bold text-2xl text-on-surface outline-none" tabindex="-1">Your jam</h3>
-            <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+            <h3 class="font-headline font-bold text-2xl text-on-surface outline-none" tabindex="-1">${esc(say('jam.yours'))}</h3>
+            <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="${esc(say('common.close'))}"><i class="bi bi-x-lg text-sm"></i></button>
           </div>
           <div id="jam-called" class="jam-called"></div>
           <div class="jam-halves"><div>
           <div id="jam-code" class="mt-5"></div>
           <p id="jam-scan" class="text-lg font-semibold text-on-surface text-center mt-4 empty:hidden"></p>
           <p id="jam-minutes" class="text-sm text-on-surface-v text-center mt-1"></p>
-          <div class="flex justify-center mt-3"><button class="btn-ghost-new" data-on-click="Jam.newCode()">Show a new code</button></div>
-          <p class="text-sm text-on-surface-v text-center mt-5">Guests can search your music. They cannot play or download it on their phone.</p>
+          <div class="flex justify-center mt-3"><button class="btn-ghost-new" data-on-click="Jam.newCode()">${esc(say('jam.new_code'))}</button></div>
+          <p class="text-sm text-on-surface-v text-center mt-5">${esc(say('jam.guests_about'))}</p>
           </div><div>
-          <h4 class="jam-in">In the jam</h4>
+          <h4 class="jam-in">${esc(say('jam.who'))}</h4>
           <ul id="jam-people"></ul>
-          <label class="jam-skip"><span>Guests may skip</span><input id="jam-may-skip" type="checkbox" role="switch" class="wx-switch" data-on-change="Jam.skip(this)"></label>
-          <button class="btn-ghost-new btn-danger jam-end" data-on-click="Jam.end()">End the jam</button>
-          <p class="text-sm text-on-surface-v text-center mt-3">It ends by itself after 6 hours</p>
+          <label class="jam-skip"><span>${esc(say('jam.may_skip'))}</span><input id="jam-may-skip" type="checkbox" role="switch" class="wx-switch" data-on-change="Jam.skip(this)"></label>
+          <button class="btn-ghost-new btn-danger jam-end" data-on-click="Jam.end()">${esc(say('jam.end'))}</button>
+          <p class="text-sm text-on-surface-v text-center mt-3">${esc(say('jam.ends_itself'))}</p>
           </div></div>
         </div>
       </div>`;
@@ -205,14 +207,14 @@ const Jam = (() => {
     const left = now.code_seconds - (Date.now() - at) / 1000, address = left > 0 ? now.address : '';
     if (shown !== (address || 'none')) {
       shown = address || 'none';
-      $('jam-code').innerHTML = address ? QR.svg(address, 'The code for your guests') : '<div class="invite-square"><i class="bi bi-door-closed" aria-hidden="true"></i></div>';
-      $('jam-scan').textContent = address ? 'Scan to add music' : '';
+      $('jam-code').innerHTML = address ? QR.svg(address, say('jam.code_about')) : '<div class="invite-square"><i class="bi bi-door-closed" aria-hidden="true"></i></div>';
+      $('jam-scan').textContent = address ? say('jam.scan') : '';
     }
     const minutes = Math.ceil(left / 60);
-    _say('jam-minutes', address ? `New guests for ${minutes > 1 ? `${minutes} more minutes` : 'less than a minute'}` : 'Nobody new can join now. Who is in stays in.');
-    const html = `<li class="jam-person">${_letter(now)}${_host('') ? _name(now.name, 'flex-1 min-w-0') : '<span class="flex-1 min-w-0">You</span>'}<span class="jam-much">${esc(now.player?.name || '')}</span><span class="jam-no-x"></span></li>${
-      now.guests.map(g => `<li class="jam-person">${_letter(g)}${_name(g.name, 'flex-1 min-w-0')}<span class="jam-much">${g.added ? `added ${g.added}` : 'just joined'}</span>
-        <button class="track-action" data-guest="${g.number}" data-on-click="Jam.away(this.dataset.guest)" title="Remove" aria-label="Remove ${esc(g.name)}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>`).join('')}`;
+    _say('jam-minutes', address ? minutes > 1 ? say('jam.minutes_left', { n: minutes }) : say('jam.last_minute') : say('jam.closed'));
+    const html = `<li class="jam-person">${_letter(now)}${_mine() ? `<span class="flex-1 min-w-0">${esc(say('jam.you'))}</span>` : _name(now.name, 'flex-1 min-w-0')}<span class="jam-much">${esc(now.player?.name || '')}</span><span class="jam-no-x"></span></li>${
+      now.guests.map(g => `<li class="jam-person">${_letter(g)}${_name(g.name, 'flex-1 min-w-0')}<span class="jam-much">${esc(g.added ? say('jam.added', { n: g.added }) : say('jam.just_joined'))}</span>
+        <button class="track-action" data-guest="${g.number}" data-on-click="Jam.away(this.dataset.guest)" title="${esc(say('jam.remove'))}" aria-label="${esc(say('jam.remove_name', { name: g.name }))}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>`).join('')}`;
     const list = $('jam-people');
     if (list.dataset.html !== html) {
       const at = list.contains(document.activeElement) ? document.activeElement.dataset.guest : '';
@@ -226,12 +228,13 @@ const Jam = (() => {
 
   function _ended() {
     AppModal.hide(MODAL);
-    toast('The jam is over');
+    toast(say('jam.over'));
   }
 
   /** What guests see as its name, and the field to change it. */
   function _called() {
-    const html = `<span>Friends see: ${_name(_title())}</span><button class="track-action" data-on-click="Jam.rename()" title="Change the name" aria-label="Change the name"><i class="bi bi-pencil" aria-hidden="true"></i></button>`;
+    const change = esc(say('jam.change_name'));
+    const html = `<span>${sayHtml('jam.friends_see', { title: _title() }, { title: v => _around(v) })}</span><button class="track-action" data-on-click="Jam.rename()" title="${change}" aria-label="${change}"><i class="bi bi-pencil" aria-hidden="true"></i></button>`;
     const el = $('jam-called');
     if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
   }
@@ -241,8 +244,8 @@ const Jam = (() => {
     naming = true;
     const el = $('jam-called');
     el.dataset.html = '';
-    el.innerHTML = `<input id="jam-name" class="jam-field" type="text" maxlength="20" autocomplete="off" spellcheck="false" aria-label="Your name for your friends" data-on-keydown="Jam.typed(event)">
-      <button class="btn-primary-new" data-on-click="Jam.named()">Save</button>`;
+    el.innerHTML = `<input id="jam-name" class="jam-field" type="text" maxlength="20" autocomplete="off" spellcheck="false" aria-label="${esc(say('jam.your_name'))}" data-on-keydown="Jam.typed(event)">
+      <button class="btn-primary-new" data-on-click="Jam.named()">${esc(say('common.save'))}</button>`;
     $('jam-name').value = now.name;
     $('jam-name').select();
   }
@@ -276,11 +279,11 @@ const Jam = (() => {
 
   function away(number) {
     const g = now?.guests.find(x => x.number === Number(number));
-    if (g && confirm(`Remove ${g.name}? Their waiting songs go too. For other guests, show a new code.`)) _tell('away', { guest: g.number });
+    if (g && confirm(say('jam.remove_ask', { name: g.name }))) _tell('away', { guest: g.number });
   }
 
   function end() {
-    if (confirm('End the jam? The songs that wait stay in your queue.')) _tell('end');
+    if (confirm(say('jam.end_ask'))) _tell('end');
   }
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) _look(); });

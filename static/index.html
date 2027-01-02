@@ -878,7 +878,7 @@
       <div class="p-5 space-y-4">
         <div class="flex items-center justify-between gap-3">
           <h3 id="calibrate-title" class="font-headline font-bold text-2xl text-on-surface">Timing</h3>
-          <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+          <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
         </div>
         <div id="calibrate-body"></div>
       </div>
@@ -1061,10 +1061,10 @@
     <nav class="flex items-baseline gap-4 sm:gap-5 min-w-0" role="tablist" aria-label="Timeline">
       <button id="drawer-tab-history" class="drawer-tab" role="tab" data-on-click="setDrawerTab('history')">History</button>
       <button id="drawer-tab-album" class="drawer-tab" role="tab" data-on-click="setDrawerTab('album')">Album</button>
-      <button id="drawer-tab-queue" class="drawer-tab active" role="tab" data-on-click="setDrawerTab('queue')">Up next</button>
+      <button id="drawer-tab-queue" class="drawer-tab active" role="tab" data-on-click="setDrawerTab('queue')" data-say="queue.up_next">Up next</button>
     </nav>
     <div class="flex items-center gap-1 shrink-0">
-      <button id="jam-start" data-home class="jam-start hidden" data-on-click="Jam.start()" title="Start a jam" aria-label="Start a jam"><i class="bi bi-people-fill" aria-hidden="true"></i><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+      <button id="jam-start" data-home class="jam-start hidden" data-on-click="Jam.start()" title="Start a jam" aria-label="Start a jam" data-say-label="jam.start"><i class="bi bi-people-fill" aria-hidden="true"></i><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
       <button class="detail-overlay-btn shrink-0" data-on-click="closeQueue()" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
     </div>
   </div>
