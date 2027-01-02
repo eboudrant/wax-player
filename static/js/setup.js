@@ -38,7 +38,7 @@ function _setupRender() {
 function _setupButtons(nextLabel, nextEnabled, hint = '') {
   const next = document.getElementById('setup-next');
   next.innerHTML = nextLabel;
-  next.disabled = !nextEnabled;
+  Locked.set(next, nextEnabled ? '' : 'Add the folder of your music first.');
   document.getElementById('setup-hint').textContent = hint;
 }
 
@@ -111,6 +111,7 @@ async function _setupDeviceStep() {
   let r = { renderers: [], searching: false };
   try {
     r = await apiGet('/api/renderers');
+    r.renderers = r.renderers.filter(d => !d.udn?.startsWith('browser:'));  // where else than here
   } catch (e) { /* shown as none found */ }
   if (SETUP_STEPS[_setup.step] !== 'device') return;
   const selected = r.renderers.find(d => d.selected);
@@ -130,7 +131,7 @@ async function _setupDeviceStep() {
       some speakers and TVs. The music goes straight from Wax Player to the device, without transcoding.</p>
     <div class="space-y-2">${list || `<p class="text-sm text-outline bg-surface-low rounded-lg px-4 py-4">
       ${r.searching ? 'Searching your network…' : `No device found yet. Check that it is on and on the same network as Wax Player.
-        <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: finish these steps, then choose “This browser” with the speaker button at the top.</span>`}</p>`}</div>
+        <span class="block mt-2 text-on-surface-v">Meanwhile you can listen in this browser: “This browser”, with the speaker button at the top.</span>`}</p>`}</div>
     <div class="flex justify-center pt-4">
       <button class="btn-ghost-new" data-on-click="setupSearchDevices()" ${r.searching ? 'disabled' : ''}>
         ${r.searching ? '<span class="inline-block w-3 h-3 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></span> Searching…'
@@ -170,7 +171,7 @@ function _setupOnlineStep() {
   const locked = _setup.state.metadata_online_locked;
   const card = (value, icon, title, text) => `
     <button class="w-full flex items-start gap-4 rounded-lg px-4 py-4 text-left transition-colors ${_setup.online === value ? 'bg-primary/15 ring-1 ring-primary/50' : 'bg-surface-low hover:bg-surface-high'}"
-            data-on-click="setupChooseOnline(${value})" ${locked ? 'disabled' : ''} aria-pressed="${_setup.online === value}">
+            data-on-click="setupChooseOnline(${value})" ${Locked.html(locked && _setup.online !== value && 'The project file of this server says so, with METADATA_ONLINE.')} aria-pressed="${_setup.online === value}">
       <i class="bi ${icon} text-xl ${_setup.online === value ? 'text-primary' : 'text-outline'} mt-0.5"></i>
       <span class="flex-1">
         <span class="block text-sm text-on-surface font-medium">${title}</span>

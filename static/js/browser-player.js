@@ -33,6 +33,7 @@ const BrowserPlayer = (() => {
 
   const probe = new Audio();
   const nativeAiff = !!(probe.canPlayType('audio/aiff') || probe.canPlayType('audio/x-aiff'));
+  const can = !!(probe.canPlayType('audio/mpeg') || probe.canPlayType('audio/flac'));
   const needsPcm = uri => !!uri && !nativeAiff && /\.aiff?\?/i.test(uri);
   let compressed = false;  // the server says so
   const asItIs = new Set();  // tracks that could not be had compressed
@@ -551,7 +552,7 @@ const BrowserPlayer = (() => {
   const started = sync();  // done once the server has said whether music goes on here
 
   return {
-    udn, name, select, comeHere, onState, syncSoon, started, press, tell,
+    udn, name, can, select, comeHere, onState, syncSoon, started, meet: sync, press, tell,
     playing: () => active && want === 'PLAYING',
     /** Pause or Play was pressed here, and the server does not know yet. */
     untold: () => !!held,

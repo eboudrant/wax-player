@@ -34,7 +34,7 @@ async function renderDiscogsSettings(again = false) {
     return;
   }
   if (again && _discogsInUse()) return _discogsLater();
-  const off = d.local ? '' : 'disabled';
+  const locked = Locked.html(!d.local && 'You can do this only on your local network.'), off = d.local ? '' : 'disabled aria-describedby="discogs-lan"';
   const s = d.search || {};
   const looking = s.running ? `Looking for missing links: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} albums, ${s.found.toLocaleString()} found`
     : s.total ? `Last search: ${s.found.toLocaleString()} link${s.found === 1 ? '' : 's'} found for ${s.done.toLocaleString()} album${s.done === 1 ? '' : 's'}` : '';
@@ -49,8 +49,8 @@ async function renderDiscogsSettings(again = false) {
           <p class="text-sm text-on-surface">${d.configured ? (d.username ? `Connected as ${esc(d.username)}` : 'Connected') : 'No token yet'}</p>
           ${looking && d.configured ? `<p id="discogs-search" class="text-xs text-outline">${looking}</p>` : ''}
         </div>
-        ${d.configured ? `${field ? '' : `<button class="btn-ghost-new" ${off} data-on-click="changeDiscogsToken()">Change token</button>`}
-          <button id="discogs-forget" class="btn-ghost-new" ${off} data-on-click="forgetDiscogsToken()">Remove</button>` : ''}
+        ${d.configured ? `${field ? '' : `<button class="btn-ghost-new" ${locked} data-on-click="changeDiscogsToken()">Change token</button>`}
+          <button id="discogs-forget" class="btn-ghost-new" ${locked} data-on-click="forgetDiscogsToken()">Remove</button>` : ''}
       </div>
       ${d.error ? `<p class="text-xs text-danger"><i class="bi bi-exclamation-triangle"></i> ${esc(d.error)}</p>` : ''}
       ${d.configured && !d.online ? '<p class="text-xs text-amber">Online lookups are off for this server: Discogs is not asked anything.</p>' : ''}
@@ -61,9 +61,9 @@ async function renderDiscogsSettings(again = false) {
       <form class="flex flex-wrap items-center gap-2" data-on-submit="event.preventDefault(); saveDiscogsToken()">
         <input id="discogs-token" type="password" placeholder="Personal access token" aria-label="Discogs personal access token" ${off} autocomplete="off" spellcheck="false"
                class="flex-1 min-w-[14rem] bg-surface border border-outline-v/40 rounded-md text-sm text-on-surface py-1.5 px-3 font-mono">
-        <button id="discogs-save" class="btn-ghost-new" type="submit" ${off}>Save</button>
+        <button id="discogs-save" class="btn-ghost-new" type="submit" ${locked}>Save</button>
       </form>` : ''}
-      ${d.local ? '' : '<p class="text-xs text-amber">The token can only be changed from your local network.</p>'}
+      ${d.local ? '' : '<p id="discogs-lan" class="text-xs text-amber">The token can only be changed from your local network.</p>'}
     </div>`;
   if (s.running) _discogsLater();
 }

@@ -372,7 +372,7 @@ object backup {
     fun pruneDrive(keep: Int, spare: List<Any?> = listOf()): Int {
         val found = gdrive.listBackups().filter { f -> truthy(NAME.match(f.str("name"))) && f.str("name").startsWith(PREFIX) }.sortedBy { f -> f.str("name") }
         var old = if (keep > 0) found.cut(0, -keep) else listOf()
-        old = old.filter { f -> f["id"] !in spare }
+        old = old.filter { f -> f.getValue("id") !in spare }
         for (f in old) {
             gdrive.delete(f.str("id"))
         }
