@@ -244,11 +244,21 @@ test('scrolled by hand, they stay there when the place on the page is another on
 });
 
 test('settings: lyrics are off until they are turned on, and then it says how many there are', async ({ page }) => {
-  await mockApi(page, { lyrics: '' });
+  const server = { lyrics: '', status: { scan: { running: false, finished_at: 100 } } };
+  await mockApi(page, server);
   await page.goto('/#settings/experimental');
-  const lyrics = page.getByRole('switch', { name: 'Lyrics' });
+  const lyrics = page.getByRole('switch', { name: 'Lyrics' }), told = page.locator('#settings-lyrics-says');
   await expect(lyrics).not.toBeChecked();
-  await lyrics.click();
+  await expect(told).toHaveText('');  // nothing is said when the page is opened
+  await lyrics.focus();
+  await page.keyboard.press('Space');
+  await expect(told).toHaveText('Looking for lyrics files');
+  await expect(page.locator('#settings-lyrics')).toContainText('Looking for lyrics files');
+  server.lyrics = 'synced';
+  server.status.scan = { running: false, finished_at: 200 };  // over between two looks
   await expect(page.locator('#settings-lyrics')).toContainText('1,200 of 12,000 tracks have lyrics');
+  await expect(told).toHaveText('1,200 of 12,000 tracks have lyrics');
+  await expect(lyrics).toBeFocused();
+  await lyrics.blur();
   await expect(page.locator('#settings-lyrics')).toHaveScreenshot('settings-lyrics.png');
 });

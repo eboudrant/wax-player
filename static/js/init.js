@@ -13,7 +13,7 @@ function _renderStatus(s) {
   ScanSays.seenStatus(s);
   badge.textContent = ScanSays.badge(s) || `${s.albums} album${s.albums === 1 ? '' : 's'}`;
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
-  lyricsScanned(!!scan.running);
+  lyricsScanned(!!scan.running, scan.finished_at);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
     const left = leftOutText(scan);

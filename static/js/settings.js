@@ -468,22 +468,49 @@ const EXPERIMENTS = [
   { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. The server downloads new episodes once before anybody plays them, for their waveform. The publisher counts that as a download.', done: s => Podcasts.chosen(s.on && !s.off) },
   { path: 'jam', box: 'settings-jam', name: 'A jam with friends', says: 'Guests scan a code and add songs from their browser, with no account. They can search your music, not play or download it. They see what plays and who added it.', done: () => pollStatus() },
   // only some servers have it: its box stays hidden on the others
-  { path: 'lyrics', box: 'settings-lyrics', name: 'Lyrics', says: 'Lyrics provided in the library.', more: _lyricsFound, maybe: true, done: () => { pollStatus(); _schedulePoll(0); } },
+  { path: 'lyrics', box: 'settings-lyrics', name: 'Lyrics', says: 'Lyrics provided in the library.', more: _lyricsFound, maybe: true, done: s => { _lyricsAsked(s.on); pollStatus(); _schedulePoll(0); } },
 ];
 /** "1,200 of 12,000 tracks have lyrics" */
 function _lyricsFound(s) {
   if (!s.on) return '';
   const n = (s.synced || 0) + (s.plain || 0);
   if (n) return `${n.toLocaleString()} of ${s.tracks.toLocaleString()} tracks ${n === 1 ? 'has' : 'have'} lyrics`;
-  return _scanRuns ? 'Looking for lyrics files' : 'No lyrics files found';
+  return _scanRuns || _lyricsWait ? LOOKING : 'No lyrics files found';
 }
+const LOOKING = 'Looking for lyrics files';
 let _scanRuns = false;
-/** A scan began or ended (init.js): how many have lyrics is another number now. */
-async function lyricsScanned(runs) {
-  if (_scanRuns === runs) return;
+let _lyricsWait = null;  // somebody turned them on, and the scan for it has not ended: {finished: when the one before did, at, ran}
+/** Turned on or off: a screen reader is told that they are looked for, and once how many there are. Never when the page is opened. */
+function _lyricsAsked(on) {
+  _lyricsWait = on ? { finished: _lastScanFinished, at: Date.now(), ran: false } : null;
+  _lyricsTell(on ? LOOKING : '');
+  if (!on) return;
+  _lyricsLine(LOOKING);
+  _syncAskedAt = Date.now();  // the scan begins in a moment: the status is asked for more often until then
+}
+const _lyricsTell = words => { document.getElementById('settings-lyrics-says').textContent = words; };
+/** Only the line changes: the switch beside it may have the focus. */
+function _lyricsLine(words) {
+  const line = document.querySelector('#settings-lyrics [data-more]');
+  if (line) line.textContent = words;
+}
+/** A scan began or ended (init.js): how many have lyrics is another number now. `finished`: when the last one ended. */
+async function lyricsScanned(runs, finished) {
+  const wait = _lyricsWait;
+  if (wait) wait.ran ||= runs;
+  // a short scan is over between two looks; and one that never comes is not waited for
+  const over = wait && !runs && (wait.ran || (finished || 0) !== wait.finished || Date.now() - wait.at > 20000);
+  if (_scanRuns === runs && !over) return;
   _scanRuns = runs;
-  if (!_experimentsOn.lyrics || !location.hash.startsWith('#settings')) return;
-  try { _showExperiment(EXPERIMENTS.find(x => x.path === 'lyrics'), await apiGet('/api/settings/lyrics')); } catch (e) { /* the line stays as it was */ }
+  if (over) _lyricsWait = null;
+  if (!_experimentsOn.lyrics || (!over && !location.hash.startsWith('#settings'))) return;
+  try {
+    const words = _lyricsFound(await apiGet('/api/settings/lyrics'));
+    _lyricsLine(words);
+    if (over && !_lyricsWait && _experimentsOn.lyrics) _lyricsTell(words);
+  } catch (e) {  // the line stays as it was, and what is waited for is asked at the next look
+    if (over && !_lyricsWait && _experimentsOn.lyrics) _lyricsWait = wait;
+  }
 }
 /** Settings > Wax Everywhere: off until it is turned on, as those above, but here to stay. */
 const SMALL_STREAM = { path: 'small_stream', box: 'settings-small-stream', name: 'Compressed music away from home', says: 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.' };
@@ -506,12 +533,14 @@ const _whyOff = off => esc(off).replace('Wax Everywhere', '<a class="update-link
 
 function _showExperiment(x, s) {
   if (s.built === false) return;  // not even named: its box stays hidden
-  document.getElementById(x.box).classList.remove('hidden');
-  document.getElementById(x.box).innerHTML = `
+  const box = document.getElementById(x.box), focused = box.contains(document.activeElement);
+  box.classList.remove('hidden');
+  box.innerHTML = `
     <label class="flex items-center gap-4">
-      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${x.says}</span>${s.off ? `<span class="block text-xs text-on-surface mt-1">${_whyOff(s.off)}</span>` : ''}${x.more?.(s) ? `<span class="block text-xs text-on-surface mt-1.5">${x.more(s)}</span>` : ''}</span>
+      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${x.says}</span>${s.off ? `<span class="block text-xs text-on-surface mt-1">${_whyOff(s.off)}</span>` : ''}${x.more?.(s) ? `<span class="block text-xs text-on-surface mt-1.5" data-more>${x.more(s)}</span>` : ''}</span>
       <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${Locked.html(!s.on && s.off)} data-on-change="setExperiment(this, '${x.path}')">
     </label>`;
+  if (focused) box.querySelector('input').focus();
   if (!EXPERIMENTS.includes(x)) return;
   _experimentsOn[x.path] = s.on;
   const n = Object.values(_experimentsOn).filter(Boolean).length;
