@@ -31,6 +31,7 @@ object datafolder {
             "signed-in.json",
             "devices.json",
             "episode-news.json",  // not in Python (server/tell.kt)
+            "memory.txt",  // not in Python (server/memory.kt)
             "update-check.json"))
     }
 

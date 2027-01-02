@@ -122,6 +122,7 @@ object server {
             httpd = Server(Pair("0.0.0.0", config.HTTP_PORT), ::Handler)
         } catch (e: OSError) {
             print("\n  cannot listen on port ${s(config.HTTP_PORT)}: ${s(e.strerror)}. Try another one with --port.\n")
+            memory.end()
             sys.exit(1)
         }
         val ip = lanIp()
