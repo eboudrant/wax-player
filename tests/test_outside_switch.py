@@ -155,8 +155,19 @@ class SwitchTest(test_door.Doors):
 
     def test_switched_on_again_while_it_waits_is_open_at_once(self):
         p = self.waits()
-        p.stop()
         looker = door._looker
+
+        def still_taken(*a, **kw):  # for the one that waits: else it may open the port a moment before the switch does
+            if threading.current_thread().name == "door-look":
+                raise OSError(48, "taken")
+            return real(*a, **kw)
+
+        again = mock.patch.object(door, "DoorServer", still_taken)
+        with door._following:  # it does not try meanwhile
+            p.stop()
+            real = door.DoorServer
+            again.start()
+        self.addCleanup(again.stop)
         with mock.patch.object(door, "_look"):
             self.assertEqual(self.turn(True)[1]["open"], True)
         self.assertIsNot(door._looker, looker)

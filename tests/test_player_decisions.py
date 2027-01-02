@@ -100,7 +100,7 @@ class Listening(logic.PlayerLogicTest):
     def setUp(self):
         self.now, self.later = time.time(), []
         self.own, self.asleep, self.wakes = None, False, None  # what its own API says plays, its standby, and what is pressed while it wakes up
-        for name, stand_in in (("time", lambda: self.now), ("monotonic", lambda: self.now), ("sleep", self.passes)):
+        for name, stand_in in (("time", lambda: self.now), ("monotonic", lambda: self.now), ("sleep", self.waits_for)):
             self.patch(time, name, stand_in)
         self.patch(threading, "Thread", lambda target, args=(), **_: mock.Mock(start=lambda: self.later.append(lambda: target(*args))))
         self.patch(streammagic, "now_playing", lambda dev: self.own)
@@ -143,6 +143,13 @@ class Listening(logic.PlayerLogicTest):
 
     def passes(self, seconds):
         self.now += seconds
+
+    def waits_for(self, seconds, really=time.sleep):
+        """Only this test's own sleep moves its clock: a thread that an earlier test left behind waits for real."""
+        if threading.current_thread() is threading.main_thread():
+            self.passes(seconds)
+        else:
+            really(seconds)
 
     def power(self, dev, on):
         if on and self.wakes:
