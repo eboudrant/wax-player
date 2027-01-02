@@ -6,14 +6,16 @@
 
 const Order = (() => {
   const MOST = 200;  // tags that the server keeps
-  let now = null;    // { tabs, tags, changed }, null: the usual order
-  let can = false, asked = 0, usual = null;
+  let now = null;    // what is shown: { tabs, tags, changed }, null: the usual order
+  let sure = null;   // the same as the server has said it last. null: it is not known whose order this is, so nothing can be moved: it would be written over
+  let usual = null, whose = 0;            // whose: another number with each person
+  let waiting = {}, sending = false;      // what was moved and not sent yet: one request after the other, the last order of each counts
 
   const box = what => document.getElementById(what === 'tabs' ? 'browse-tabs' : 'library-chips');
   const ITEM = { tabs: '[data-mode]', tags: '[data-tag]' };
   const keyOf = el => el.dataset.mode || el.dataset.tag;
   const nameOf = el => el.dataset.tag || el.textContent.trim();
-  const may = () => can && !OUTSIDE;
+  const may = () => !!sure && !OUTSIDE;
 
   /** `own` with the others of `usual` at its end, and without what there is no more (server/orders.kt). */
   const tagsLike = (own, all) => [...new Set([...own.filter(t => all.includes(t)), ...all])];
@@ -53,34 +55,58 @@ const Order = (() => {
     }
   }
 
-  /** Whose order it is may have changed: read again (profiles.js). */
-  async function load() {
-    const mine = ++asked;
-    let got = null;
-    try {
-      can = !!await Hello.can('order');
-      if (can) got = await apiGet('/api/order');
-    } catch (e) { /* the usual order */ }
-    if (mine !== asked) return;
-    now = got;
+  function _shown() {
     place('tabs');
     if (allTags.length) renderChips();  // drawn anew only when something is another
     _describe();
   }
 
-  async function _save(what, keys) {
-    const mine = ++asked, was = now;
-    now = { ...now, [what]: keys.length ? keys : what === 'tabs' ? usual : allTags.map(t => t.tag), changed: [...(now?.changed || []).filter(w => w !== what), ...(keys.length ? [what] : [])] };
-    place(what);
+  /** Whose order it is may have changed: read again (profiles.js). Not answered: the usual order, and nothing can be moved. */
+  async function load() {
+    const mine = ++whose;
+    let got = null;
+    sure = null;
+    waiting = {};
     try {
-      const got = await apiPost('/api/order', { [what]: what === 'tags' ? keys.slice(0, MOST) : keys });
-      if (mine === asked) now = got;
+      if (await Hello.can('order')) got = await apiGet('/api/order');
+    } catch (e) { /* the usual order */ }
+    if (mine !== whose) return;
+    now = sure = got;
+    _shown();
+  }
+
+  function _save(what, keys) {
+    now = { ...now, [what]: keys.length ? keys : what === 'tabs' ? usual : allTags.map(t => t.tag), changed: [...now.changed.filter(w => w !== what), ...(keys.length ? [what] : [])] };
+    waiting[what] = what === 'tags' ? keys.slice(0, MOST) : keys;
+    place(what);
+    _send();
+  }
+
+  /** One after the other. When one fails, all that is not saved goes back to what the server has. */
+  async function _send() {
+    if (sending) return;
+    sending = true;
+    const mine = whose;
+    try {
+      while (mine === whose && Object.keys(waiting).length) {
+        const said = waiting;
+        waiting = {};
+        const got = await apiPost('/api/order', said);
+        if (mine !== whose) break;
+        sure = got;
+        if (!Object.keys(waiting).length) now = got;
+      }
     } catch (e) {
-      if (mine !== asked) return;
-      now = was;
-      toast(say('order.not_saved'), 'error');
+      if (mine === whose) {
+        waiting = {};
+        now = sure;
+        PopMenu.close();
+        toast(say('order.not_saved'), 'error');
+      }
     }
-    if (mine === asked) place(what);
+    sending = false;
+    if (mine === whose) _shown();
+    else if (Object.keys(waiting).length) _send();  // the next person's, moved while the last one's was on its way
   }
 
   const _seen = what => [...box(what).querySelectorAll(ITEM[what])].filter(el => el.getClientRects().length);
@@ -95,28 +121,29 @@ const Order = (() => {
     const seen = _seen(what);
     if (to < 0 || to >= seen.length) return _say(what, el);  // at an end: it stays, and says where it is
     const all = [...box(what).querySelectorAll(ITEM[what])].map(keyOf);
-    const saved = _save(what, moved(all, seen.map(keyOf), keyOf(el), to));
+    _save(what, moved(all, seen.map(keyOf), keyOf(el), to));
     el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     _say(what, el);
-    return saved;
   }
 
   function menu(what, first) {
     const key = keyOf(first), again = () => [...box(what).querySelectorAll(ITEM[what])].find(el => keyOf(el) === key);  // the tags may be drawn again meanwhile
     PopMenu.toggle(first, `order:${key}`, () => {
       const el = again(), seen = _seen(what), at = seen.indexOf(el);  // -1: the tag went while its menu was open
-      const go = to => { if (again()) move(what, again(), to); };
+      const go = to => (again() ? move(what, again(), to) : PopMenu.close());
       return [
         { name: say('order.left'), icon: 'bi-arrow-left', stays: true, off: at <= 0, run: () => go(at - 1) },
         { name: say('order.right'), icon: 'bi-arrow-right', stays: true, off: at < 0 || at === seen.length - 1, run: () => go(at + 1) },
-        ...(now?.changed?.includes(what) ? [{ name: say('order.usual'), icon: 'bi-arrow-counterclockwise', run: () => _save(what, []) }] : []),
+        ...(now?.changed?.includes(what) ? [{ name: say('order.usual'), icon: 'bi-arrow-counterclockwise', run: () => { _save(what, []); if (again()) _say(what, again()); } }] : []),
       ];
     }, { again });
   }
 
-  /** Where the web app opens without a place in its address: '' for the albums. */
-  function start() {
-    const first = can && now ? tabsLike(now.tabs, usual).find(m => !document.querySelector(`#browse-tabs [data-mode="${m}"]`).classList.contains('hidden')) : 'albums';
+  /** Where the web app opens without a place in its address: '' for the albums. Podcasts count also while their tab is hidden: only the first status says
+   *  whether there are any, and with `but` they are passed over (init.js). */
+  function start(but = '') {
+    const there = m => m !== but && (m === 'podcasts' || !document.querySelector(`#browse-tabs [data-mode="${m}"]`).classList.contains('hidden'));
+    const first = now ? tabsLike(now.tabs, usual).find(there) : 'albums';
     return first === 'albums' ? '' : browseHash(first, '');
   }
 
