@@ -1922,6 +1922,57 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
   });
 
+  test('two albums are compared: whole, side by side, what differs marked; and back to the selection', async ({ page }) => {
+    await openLibrary(page);
+    const song = (n, title, duration) => ({ id: 100 + n, title, artist: 'The Quiet Harbour', track_no: n, disc_no: 0, duration, codec: 'flac', sample_rate: 44100, bits: 16, liked: false, plays: 0 });
+    const names = ['Harbour Lights Out', 'The Long Way Round', 'Lantern Weather', 'Kettle Song', 'Northern Window', 'A Map of the Cellar', 'Ferry Timetable', 'Good Night, Boathouse'];
+    const one = { id: 1, title: 'Paper Lanterns', artist: 'The Quiet Harbour', year: 2019, genre: 'Alternative', format: 'FLAC 16/44.1', track_count: 8, duration: 1800, plays: 0, liked: false, tags: ['late night'],
+      labels: [{ id: 'x', name: 'Kettledrum & Moth' }], added_at: 1714737600, path: '/music/The Quiet Harbour/Paper Lanterns', art_hash: 'fake1', tracks: names.map((t, i) => song(i + 1, t, 190 + i * 9)), info: null };
+    const two = { ...one, id: 2, genre: 'Rock', track_count: 9, duration: 2110, plays: 1, added_at: 1798459200, path: '/music/The Quiet Harbour/Paper Lanterns [CD]', art_hash: 'fake2',
+      tracks: [...one.tracks.map((t, i) => (i === 3 ? { ...t, title: 'Kettle Song (with Mara Lindqvist)' } : { ...t, duration: t.duration + 0.6 })), song(9, 'Nets and Lamps (Remix)', 310)] };
+    let fails = true;
+    for (const a of [one, two]) await page.route(`**/api/albums/${a.id}`, r => (fails ? r.abort() : r.fulfill({ json: a })));
+    const compare = page.locator('#select-compare');
+    await page.evaluate(() => Selection.start());
+    await expect(compare).toBeHidden();
+    for (const id of [1, 2]) await page.locator(`#library-grid [data-album-id="${id}"] [data-act]`).click();
+    await expect(page.locator('#select-count').locator('..')).toHaveText('2 selected, you can compare them');
+    await expect(page).toHaveScreenshot('compare-select.png');
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await expect(compare).toBeHidden();  // three are too many
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await compare.click();
+    await expect(page).toHaveURL(/#compare\/1,2$/);
+    await expect(page.locator('#compare-body [role="alert"]')).toHaveText('The albums could not be loaded');
+    fails = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    const body = page.locator('#compare-body');
+    await expect(body.locator('.cmp-sum')).toHaveText('The same 8 tracks, one with another title. The right one has 1 more: Nets and Lamps (Remix). Also different: tracks, length, genre, plays, folder, added, cover.');
+    await expect(body.locator('h2')).toBeFocused();
+    await expect(page).toHaveTitle(/Compare/);
+    await expect(body.locator('.cmp-chip.cmp-other').first()).toHaveText('8 tracks, the right one: 9 tracks');
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    await expect(body.locator('.cmp-tracks td.cmp-other')).toHaveText([/Kettle Song\s*Other title/, /Lindqvist\)\s*Other title/, /Remix\)\s*Only here/]);
+    await expect(body.locator('.cmp-not')).toHaveText('Not on this one');
+    await expect(body.getByRole('button', { name: 'Play, left: Paper Lanterns' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page).toHaveScreenshot('compare.png', { fullPage: true });
+
+    await body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' }).click();
+    await expect(page).toHaveURL(/#album\/2$/);
+    await page.goBack();
+    await expect(body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#select-count')).toHaveText('2 selected');  // as it was
+    await expect(compare).toBeFocused();
+    await page.goto('about:blank');
+    await page.goto('/#compare/1,2');  // an address of its own
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    await body.getByRole('button', { name: 'Close' }).click();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
   const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'], TAGS = ['late night', 'rain', 'sea'];
   const withOrder = (more = {}) => ({ can: ['order'], tags: TAGS, order: { tabs: [...TABS], tags: [...TAGS], changed: [], usual: { tabs: TABS, tags: TAGS }, ...more } });
   const tabsSeen = page => page.locator('#browse-tabs [data-mode]:not(.hidden)'), tagsSeen = page => page.locator('#library-chips [data-tag]');

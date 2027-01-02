@@ -668,6 +668,8 @@ const Selection = (() => {
     document.body.classList.toggle('selecting', active());
     if (!active()) return;
     document.getElementById('select-count').textContent = ids.length ? say('sets.selected', { n: ids.length }) : say('sets.tap_covers');
+    document.getElementById('select-compare').classList.toggle('hidden', ids.length !== 2);
+    document.getElementById('select-can').textContent = ids.length === 2 ? say('sets.can_compare') : '';
     Locked.set(document.getElementById('select-group'), ids.length < 2 ? say('sets.select_two') : '');
   }
 
@@ -751,8 +753,8 @@ const Selection = (() => {
     });
   }
 
-  return { active, start, stop, tap, mark, refresh, init, toggleMode: () => (active() ? stop() : start()), group: () => AlbumSets.open(ids) };
+  return { active, start, stop, tap, mark, refresh, init, toggleMode: () => (active() ? stop() : start()), group: () => AlbumSets.open(ids), compare: () => Compare.open(...ids) };
 })();
 
-Acts.of('Selection', Selection, 'group stop tap');
+Acts.of('Selection', Selection, 'compare group stop tap');
 Acts.of('AlbumSets', AlbumSets, 'open openSuggestion pickOrder refuse refuseSuggestion save search toggleCovers ungroup');

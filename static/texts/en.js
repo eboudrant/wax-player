@@ -829,6 +829,63 @@ Texts.add('en', {
   // a line of a list: one place up or down
   'common.move_up': 'Move up',
   'common.move_down': 'Move down',
+  // ── two albums side by side (static/js/compare.js) ──
+  // the button, and the page's title
+  'compare.title': 'Compare',
+  // spoken behind '{n} selected'
+  'sets.can_compare': ', you can compare them',
+  'compare.loading': 'Loading',
+  'compare.failed': 'The albums could not be loaded',
+  // {title}: an album
+  'compare.left_name': 'Left: {title}',
+  'compare.right_name': 'Right: {title}',
+  'compare.play': 'Play',
+  'compare.play_left': 'Play, left: {title}',
+  'compare.play_right': 'Play, right: {title}',
+  'compare.about_left': 'About the left album: {title}',
+  'compare.about_right': 'About the right album: {title}',
+  // the names of facts
+  'compare.year': 'Year',
+  'compare.quality': 'Quality',
+  'compare.length': 'Length',
+  'compare.genre': 'Genre',
+  'compare.label': 'Record label',
+  'compare.tags': 'Tags',
+  'compare.folder': 'Folder',
+  'compare.added': 'Added',
+  'compare.cover': 'Cover',
+  'compare.tracks': { one: '{n} track', other: '{n} tracks' },
+  'compare.plays': { one: '{n} play', other: '{n} plays' },
+  'compare.track_name': 'Tracks',
+  'compare.play_name': 'Plays',
+  'compare.unknown': 'Not known',
+  // spoken behind the name of a fact that differs, and behind a value: {value} is the other album's
+  'compare.different': 'different',
+  'compare.the_left': ', the left one: {value}',
+  'compare.the_right': ', the right one: {value}',
+  'compare.other_cover': 'Other cover',
+  // {names}: names of facts, as "length, genre"
+  'compare.also': 'Also different: {names}.',
+  // the sentence at the top
+  'compare.none': 'No track is the same.',
+  'compare.some': { one: '{n} track is the same.', other: '{n} tracks are the same.' },
+  'compare.only_each': '{left} only on the left, {right} only on the right.',
+  'compare.same': { one: 'The same {n} track.', other: 'The same {n} tracks.' },
+  'compare.same_one_title': { one: 'The same {n} track, with another title.', other: 'The same {n} tracks, one with another title.' },
+  'compare.same_titles': { one: 'The same {n} track, with another title.', other: 'The same {n} tracks, {titles} with another title.' },
+  // {title}: a track
+  'compare.more_one_left': 'The left one has 1 more: {title}.',
+  'compare.more_one_right': 'The right one has 1 more: {title}.',
+  'compare.more_left': { one: 'The left one has {n} more.', other: 'The left one has {n} more.' },
+  'compare.more_right': { one: 'The right one has {n} more.', other: 'The right one has {n} more.' },
+  // a row of the tracks
+  'compare.row': 'Row {n}',
+  'compare.only_here': 'Only here',
+  'compare.not_here': 'Not on this one',
+  'compare.other_title': 'Other title',
+  'compare.other_length': 'Other length',
+  'compare.other_quality': 'Other quality',
+  'compare.other_place': 'Other place',
   // the library's tabs and tags in an order of one's own. {name}: a tab or a tag, {n}, {of}: its place
   'order.how': 'Hold or right-click to change the order',
   'order.left': 'Move left',
