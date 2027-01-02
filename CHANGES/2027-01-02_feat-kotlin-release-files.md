@@ -20,7 +20,8 @@ Prompts summary: what is missing for a release on the Kotlin server, and what of
 - `tests/test_release_programs.py`: another program, a cut list, a missing file, another notice: refused, each one.
 - A made-up next version packed as today: all 331 files of the image are those of the commit.
 - The same with two real programs: 231 files, a zip of 18.4 MB (20 MB is the most an image takes).
-- Not yet: a whole run of `release.yml`. An automatic night with the Kotlin server is tried by hand: the test shortens two waits in Python files.
+- The whole way up to the signature on GitHub, on amd64 and arm64: both programs built there, packed, the image made and its tests run.
+- Not yet: a dry run of `release.yml` itself, which comes before its first use. An automatic night with the Kotlin server is tried by hand: the test shortens two waits in Python files.
 
 ## Files modified
 - `.github/workflows/release.yml`, `tools/make_release.py`, `tools/pack_release.sh`
