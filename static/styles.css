@@ -1289,6 +1289,7 @@ body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: 
 .cmp-table td { min-width: 0; padding: 0.55rem 0.75rem; border-left: 3px solid transparent; color: rgb(var(--wx-on-surface)); }
 .cmp-tracks td { background: rgb(var(--wx-surface-low)); }
 .cmp-table :is(tr.cmp-other > td, td.cmp-other) { font-weight: 700; background: rgb(var(--cmp) / 0.16); border-left-color: rgb(var(--cmp)); }
+@media (forced-colors: active) { .cmp-table :is(tr:not(.cmp-other) > td:not(.cmp-other)), .cmp-chip:not(.cmp-other) { border-color: Canvas; } }  /* there every border gets a color: only what differs keeps its mark */
 .cmp-fact { display: flex; flex-wrap: wrap; column-gap: 1rem; }
 .cmp-name { flex: 0 0 7.5rem; font-weight: 400; color: rgb(var(--wx-on-surface-v)); }
 .cmp-value { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }

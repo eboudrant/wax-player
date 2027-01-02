@@ -859,6 +859,8 @@ Texts.add('en', {
   'compare.tracks': { one: '{n} track', other: '{n} tracks' },
   'compare.plays': { one: '{n} play', other: '{n} plays' },
   'compare.track_name': 'Tracks',
+  // spoken only, the name of the table with the label, the tags, the folder
+  'compare.facts_name': 'Facts',
   'compare.play_name': 'Plays',
   'compare.unknown': 'Not known',
   // spoken behind the name of a fact that differs, and behind a value: {value} is the other album's
@@ -866,6 +868,10 @@ Texts.add('en', {
   'compare.the_left': ', the left one: {value}',
   'compare.the_right': ', the right one: {value}',
   'compare.other_cover': 'Other cover',
+  // spoken only, after the sentence at the top
+  'compare.tracks_length': { one: '{n} track has another length.', other: '{n} tracks have another length.' },
+  'compare.tracks_quality': { one: '{n} track has another quality.', other: '{n} tracks have another quality.' },
+  'compare.tracks_place': { one: '{n} track is at another place.', other: '{n} tracks are at another place.' },
   // {names}: names of facts, as "length, genre"
   'compare.also': 'Also different: {names}.',
   // the sentence at the top

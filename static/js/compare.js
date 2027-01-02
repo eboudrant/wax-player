@@ -28,10 +28,10 @@ const Compare = (() => {
     const free = new Set(right.map((t, i) => i)), of = left.map(() => -1);
     const take = same => left.forEach((l, i) => {
       if (of[i] >= 0) return;
-      const r = [...free].find(n => same(l, right[n]));
-      if (r !== undefined) { of[i] = r; free.delete(r); }
+      for (const r of free) if (same(l, right[r])) { of[i] = r; free.delete(r); return; }
     });
-    const title = (l, r) => foldText(l.title).trim() === foldText(r.title).trim();
+    const names = new Map([...left, ...right].map(t => [t, foldText(t.title).trim()]));  // once each: a box can have hundreds
+    const title = (l, r) => names.get(l) === names.get(r);
     take((l, r) => title(l, r) && _place(l) === _place(r));
     take((l, r) => title(l, r) && _about(l, r));
     take(title);
@@ -93,7 +93,10 @@ const Compare = (() => {
       fromApp = false;
       window.addEventListener('hashchange', () => setTimeout(() => document.getElementById('select-compare')?.focus({ preventScroll: true })), { once: true });
       history.back();
-    } else location.hash = '#library';
+    } else {  // opened by its address: there is no selection to go back to
+      window.addEventListener('hashchange', () => setTimeout(() => document.querySelector('#browse-tabs .active')?.focus({ preventScroll: true })), { once: true });
+      location.hash = '#library';
+    }
   }
 
   async function show(a, b) {
@@ -163,16 +166,17 @@ const Compare = (() => {
     </section>`;
   }
 
-  const _headings = (a, b) => `<thead class="sr-only"><tr><td></td>${[a, b].map((x, i) => `<th scope="col">${esc(say(`compare.${SIDES[i]}_name`, { title: x.title }))}</th>`).join('')}</tr></thead>`;
+  // the roles are written out: a row that is a grid is no row of a table any more for some browsers, and its cells then belong to nothing
+  const _headings = (a, b) => `<thead role="rowgroup" class="sr-only"><tr role="row"><td role="cell"></td>${[a, b].map((x, i) => `<th role="columnheader" scope="col">${esc(say(`compare.${SIDES[i]}_name`, { title: x.title }))}</th>`).join('')}</tr></thead>`;
 
-  const _factRow = f => `<tr class="${f.same ? '' : 'cmp-other'}"><th scope="row" class="sr-only">${esc(say(`compare.${f.key}`))}${f.same ? '' : `, ${esc(say('compare.different'))}`}</th>
-      ${SIDES.map(side => `<td><span class="cmp-fact"><span class="cmp-name" aria-hidden="true">${esc(say(`compare.${f.key}`))}</span><span class="cmp-value">${esc(_unknown(f[side]))}</span></span></td>`).join('')}</tr>`;
+  const _factRow = f => `<tr role="row" class="${f.same ? '' : 'cmp-other'}"><th role="rowheader" scope="row" class="sr-only">${esc(say(`compare.${f.key}`))}${f.same ? '' : `, ${esc(say('compare.different'))}`}</th>
+      ${SIDES.map(side => `<td role="cell"><span class="cmp-fact"><span class="cmp-name" aria-hidden="true">${esc(say(`compare.${f.key}`))}</span><span class="cmp-value">${esc(_unknown(f[side]))}</span></span></td>`).join('')}</tr>`;
 
   function _trackCell(t, row, side, discs) {
-    if (!t) return `<td class="cmp-not"><span class="cmp-track"><span></span><span>${esc(say('compare.not_here'))}</span></span></td>`;
+    if (!t) return `<td role="cell" class="cmp-not"><span class="cmp-track"><span></span><span>${esc(say('compare.not_here'))}</span></span></td>`;
     const words = !row.left || !row.right ? [say('compare.only_here')] : row.differs.map(d => say(`compare.other_${d}`));
     const quality = row.differs.includes('quality') ? ` · ${_quality(t)}` : '';
-    return `<td class="${words.length ? 'cmp-other' : ''}"><span class="cmp-track"><span class="cmp-no">${discs ? `${t.disc_no || 1}.` : ''}${t.track_no || ''}</span>
+    return `<td role="cell" class="${words.length ? 'cmp-other' : ''}"><span class="cmp-track"><span class="cmp-no">${discs ? `${t.disc_no || 1}.` : ''}${t.track_no || ''}</span>
       <span class="cmp-song">${esc(t.title)}</span><span class="cmp-words">${esc(words.join(', '))}${esc(quality)}</span><span class="cmp-time">${esc(fmtDuration(t.duration))}</span></span></td>`;
   }
 
@@ -180,11 +184,13 @@ const Compare = (() => {
     const rows = pairs(a.tracks, b.tracks), all = facts(a, b), other = all.filter(f => !f.same), otherCover = (a.art_hash || '') !== (b.art_hash || '');
     const discs = [...a.tracks, ...b.tracks].some(t => t.disc_no > 1), about = [a, b].some(x => x.info?.status === 'found');
     const names = [...other.map(f => _nameOf(f.key).toLowerCase()), ...(otherCover ? [say('compare.cover').toLowerCase()] : [])];
+    const tracks = ['length', 'quality', 'place'].map(d => [d, rows.filter(r => r.differs.includes(d)).length]).filter(([, n]) => n).map(([d, n]) => say(`compare.tracks_${d}`, { n }));
+    const more = [...tracks, ...(names.length ? [say('compare.also', { names: names.join(', ') })] : [])];  // for who does not see the marks
     return `${_headHtml()}
-      <p class="cmp-sum text-on-surface">${esc(sum(rows))}${names.length ? _hidden(` ${say('compare.also', { names: names.join(', ') })}`) : ''}</p>
+      <p class="cmp-sum text-on-surface">${esc(sum(rows))}${more.length ? _hidden(` ${more.join(' ')}`) : ''}</p>
       <div class="cmp-two">${_albumHtml(a, 'left', all, otherCover)}${_albumHtml(b, 'right', all, otherCover)}</div>
-      <table class="cmp-table cmp-facts">${_headings(a, b)}<tbody>${all.filter(f => !_chips.includes(f.key)).map(_factRow).join('')}</tbody></table>
-      <table class="cmp-table cmp-tracks">${_headings(a, b)}<tbody>${rows.map((r, i) => `<tr><th scope="row" class="sr-only">${esc(say('compare.row', { n: i + 1 }))}</th>${_trackCell(r.left, r, 'left', discs)}${_trackCell(r.right, r, 'right', discs)}</tr>`).join('')}</tbody></table>
+      <table role="table" class="cmp-table cmp-facts" aria-label="${esc(say('compare.facts_name'))}">${_headings(a, b)}<tbody role="rowgroup">${all.filter(f => !_chips.includes(f.key)).map(_factRow).join('')}</tbody></table>
+      <table role="table" class="cmp-table cmp-tracks" aria-label="${esc(say('compare.track_name'))}">${_headings(a, b)}<tbody role="rowgroup">${rows.map((r, i) => `<tr role="row"><th role="rowheader" scope="row" class="sr-only">${esc(say('compare.row', { n: i + 1 }))}</th>${_trackCell(r.left, r, 'left', discs)}${_trackCell(r.right, r, 'right', discs)}</tr>`).join('')}</tbody></table>
       ${about ? `<div class="cmp-two cmp-about">${[a, b].map((x, i) => `<section aria-label="${esc(say(`compare.about_${SIDES[i]}`, { title: x.title }))}">${x.info?.status === 'found' ? _albumInfoHtml(x, true) : ''}</section>`).join('')}</div>` : ''}`;
   }
 

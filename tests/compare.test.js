@@ -53,3 +53,10 @@ test('the facts are compared as they are shown', () => {
   assert.deepEqual([of('plays').left, of('plays').right, of('label').right], ['0 plays', '1 play', '']);
   assert.equal(of('tags'), undefined, 'neither has one');
 });
+
+test('two boxes of a thousand tracks are paired at once', () => {
+  const box = Array.from({ length: 1000 }, (_, i) => track(i % 20 + 1, `Song ${i}`, 200 + i % 7, { disc_no: Math.floor(i / 20) + 1 }));
+  const from = process.hrtime.bigint();
+  assert.equal(Compare.pairs(box, [...box].reverse()).filter(r => r.left && r.right).length, 1000);
+  assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 1500);
+});

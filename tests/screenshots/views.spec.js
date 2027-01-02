@@ -1954,6 +1954,11 @@ test.describe('Browse', () => {
     await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
     await expect(body.locator('.cmp-tracks td.cmp-other')).toHaveText([/Kettle Song\s*Other title/, /Lindqvist\)\s*Other title/, /Remix\)\s*Only here/]);
     await expect(body.locator('.cmp-not')).toHaveText('Not on this one');
+    const tracks = body.getByRole('table', { name: 'Tracks' });
+    await expect(tracks.getByRole('columnheader')).toHaveText(['Left: Paper Lanterns', 'Right: Paper Lanterns']);
+    await expect(tracks.getByRole('row')).toHaveCount(10);
+    await expect(tracks.getByRole('row', { name: 'Row 4' }).getByRole('cell')).toHaveCount(2);
+    await expect(body.getByRole('table', { name: 'Facts' }).getByRole('rowheader').first()).toHaveText('Record label');
     await expect(body.getByRole('button', { name: 'Play, left: Paper Lanterns' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.mouse.move(0, 0);  // it lay on a title, which has another color then
@@ -1990,6 +1995,7 @@ test.describe('Browse', () => {
     await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
     await body.getByRole('button', { name: 'Close' }).click();
     await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#browse-tabs .active')).toBeFocused();
   });
 
   const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'], TAGS = ['late night', 'rain', 'sea'];
