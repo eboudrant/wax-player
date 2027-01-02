@@ -1230,6 +1230,7 @@ const SettingsNav = (() => {
     ['Compressed music away from home', 'outside', '#settings-small-stream', 'data mobile smaller compress mp3 stream lossless bandwidth slow'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
     ['Server log', 'updates', '#updates-log', 'logs save download error debug'],
+    ['Server memory', 'updates', '#updates-memory', 'ram usage megabytes chart graph grows restart start'],
     ['App', 'updates', '#updates-version', 'version update release about running number'],
     ['Latest release', 'updates', '#updates-latest', 'new version release notes whats new github'],
     ['Tell me about new versions', 'updates', '#updates-check', 'update notice popup card check github offline online'],
