@@ -308,7 +308,7 @@ class DriveTest : TestCase() {
 
     /** Kotlin only: a list with a file that has no id makes no sense, and then nothing is removed, also not what comes before it. */
     @Test fun test_a_file_without_an_id_and_none_is_removed() {
-        val listed = (1 until 10).map { n -> dictOf("id" to "i$n", "name" to "wax-player-backup-2030010$n-030000.zip") }
+        val listed = (1 until 10).map { n -> dictOf("id" to "i$n", "name" to "wax-player-backup-2020010$n-030000.zip") }
         listed[2].remove("id")
         patch(gdrive, "listBackups", { wait: Any? -> listed }) { _ -> patch(gdrive, "delete") { gone ->
             assertRaises<KeyError> { backup.pruneDrive(5) }
