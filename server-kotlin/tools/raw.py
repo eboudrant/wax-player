@@ -279,6 +279,12 @@ def _a_second_later(one: bytes, two: bytes) -> bytes | None:
 AGAIN: collections.Counter = collections.Counter()  # the routes that were asked once more, and how often
 
 
+def looked(answer: bytes) -> tuple[bool, bool]:
+    """What a player has seen of its browser until now: that it is there, and that it does not answer."""
+    body = unpacked(answer)
+    return b'"connected": true' in body, b"is not answering" in body
+
+
 def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, str, str] | None:
     """Asks both, and says where they differ. A route of new.txt is asked of Kotlin's server alone: it has to answer, and not with an error inside."""
     if feature := new_features.asked(data):
@@ -296,9 +302,9 @@ def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, 
             one, two = both(servers, door, data, whole)
             found = difference(servers, _a_second_later(one, two) or one, two, data, door)
     chosen = found and found[0] == "body" and b" /api/browser/select " in data.partition(b"\r\n")[0]
-    if chosen and (b"is not answering" in unpacked(one)) != (b"is not answering" in unpacked(two)):
-        # one of them alone says so, and status and headers are the same. These words stay until a player asks its device again, each in its own
-        # moment. Choosing it makes both ask at once: after that they agree
+    if chosen and looked(one) != looked(two):  # status and headers are the same
+        # Its player looks at the browser in its own moment, and this answer is made before that or after: "connected" is then true or false, and a browser that
+        # has left "is not answering" until the next look. In both servers, each alone as well. Choosing it makes both look at once: after that they agree
         AGAIN["/api/browser/select"] += 1
         time.sleep(0.5)
         one, two = both(servers, door, data, whole)
