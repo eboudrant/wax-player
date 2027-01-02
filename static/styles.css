@@ -110,7 +110,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-status-band: var(--wx-walnut-800);
 }
 [data-theme="silver-hifi"], [data-theme="silver-hifi"] [data-wx-part] {
-  --wx-grade-hires: var(--wx-cobalt-600);
+  --wx-grade-hires: var(--wx-cobalt-700);
   --wx-grade-compressed: var(--wx-ochre-700);
   --wx-mark-edge: 1px;
   --wx-chart-finished: var(--wx-ochre-600);   /* deeper on a light page */
