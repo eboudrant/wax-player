@@ -10409,13 +10409,20 @@ test.describe('playlists', () => {
     await expect(page.locator('#playlist-lines .pl-line')).toHaveCount(count);
     await expect(page.locator('#playlist-lines .pl-line').first()).toContainText(String(said.slice(0, 3)));
     expect(await page.locator('#playlist-lines .pl-text').first().evaluate(el => el.offsetWidth / el.closest('.pl-line').offsetWidth)).toBeGreaterThan(0.5);  // the title has the room
-    await page.evaluate(() => Toasts.clear());
-    await page.mouse.move(0, 0);
-    await expect(page).toHaveScreenshot('decade-page.png');
     await page.locator('#playlist-body').getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => page.evaluate(() => playerState.playing)).toBe(true);
     await page.goBack();
     await expect(cards).toHaveCount(some.length);
+  });
+
+  test('the page of a decade, before anything was played', async ({ page }) => {
+    await openTab(page, { live: 'podcasts', can: ['decades'] });
+    await page.locator('.dec-card .dec-name').last().click();
+    await expect(page.locator('#playlist-title')).toHaveText('2020s');
+    await expect(page.locator('#playlist-lines .pl-line').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('decade-page.png');
   });
 
   test('a server without decades: no row, and no heading', async ({ page }) => {
