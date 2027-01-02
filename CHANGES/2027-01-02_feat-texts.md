@@ -9,6 +9,7 @@ The owner wants Wax Player in French and Spanish, the web app first: first its t
 - A whole sentence is one text, as another language has another order.
 - `<html lang>` follows the language: a screen reader takes its voice from it.
 - `?texts=long` shows a made-up language, longer and with accents: what stays plain English is still in the code, what is cut off has too little room.
+- What the server says stays in English for now: its errors and the list of settings.
 - No setting and no choice yet: the page is in English, word for word as before. No server file is changed.
 
 ## Changes

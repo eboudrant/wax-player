@@ -1,4 +1,5 @@
 // The page's texts in English, the language that the others are made from. Keys by the part of the page; how they are used: static/js/texts.js.
+// A text is a whole sentence. The one exception is {when} of the sleep timer, a piece that French and Spanish can put there as it is: do not copy it.
 // A note for who translates stands above a text that needs one: where it is, what a value is, whether it is only spoken by a screen reader.
 Texts.add('en', {
   // ── the sleep timer, in the device picker and in the ... menu (static/js/sleep.js) ──

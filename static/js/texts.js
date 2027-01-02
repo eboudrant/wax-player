@@ -9,6 +9,7 @@
 const Texts = (() => {
   const LONG = 'en-XA';  // the made-up one: the usual name for it
   const words = {};  // language: { key: a text, or its forms }
+  const rules = {};  // language: its plurals and its numbers, made once: a list says a text for each of its lines
   let language = 'en';
 
   const add = (name, texts) => { words[name] = { ...words[name], ...texts }; };
@@ -21,10 +22,12 @@ const Texts = (() => {
     return `[${text.replace(/\{\w+\}|[a-zA-Z]/g, c => accents[c] || c)}${more}]`;
   }
 
+  const rulesOf = lang => (rules[lang] ||= { plural: new Intl.PluralRules(lang), number: new Intl.NumberFormat(lang) });
+
   /** The form for `n`, by the rules of the language: English has two, others one or up to six. */
   function formOf(text, n, lang) {
     if (typeof text !== 'object') return text;
-    return text[new Intl.PluralRules(lang).select(Number(n))] ?? text.other;
+    return text[rulesOf(lang).plural.select(Number(n))] ?? text.other;
   }
 
   function say(key, values = {}) {
@@ -32,10 +35,9 @@ const Texts = (() => {
     let text = formOf(own ?? words.en?.[key], values.n, lang);
     if (text === undefined) return key;  // tests/texts.test.js finds it before anybody reads it
     if (language === LONG) text = longer(text);
-    const number = new Intl.NumberFormat(language === LONG ? 'en' : lang);
     return text.replace(/\{(\w+)\}/g, (as, name) => {
       const value = values[name];
-      return value === undefined ? as : typeof value === 'number' ? number.format(value) : String(value);
+      return value === undefined ? as : typeof value === 'number' ? rulesOf(lang).number.format(value) : String(value);
     });
   }
 

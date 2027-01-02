@@ -69,6 +69,15 @@ test('values, numbers, plurals', () => {
   assert.equal(say('no.such'), 'no.such');
 });
 
+test('the rules of a language are made once, not for each text', () => {
+  const box = page();
+  let made = 0;
+  const counted = Kind => class extends Kind { constructor(...a) { super(...a); made++; } };
+  box.Intl = { PluralRules: counted(Intl.PluralRules), NumberFormat: counted(Intl.NumberFormat) };
+  for (let n = 0; n < 1000; n++) box.say('sleep.in_minutes_long', { n });
+  assert.equal(made, 2);
+});
+
 test('the made-up language: longer, its values whole, and the page says which language it is', () => {
   const box = page('en-XA');
   assert.equal(box.document.documentElement.lang, 'en-XA');
