@@ -210,15 +210,18 @@ internal object sysfiles {
             }
     }
 
-    fun open(path: String, read: Boolean, write: Boolean, create: Boolean, excl: Boolean, trunc: Boolean, append: Boolean, mode: Int): FileHandle {
-        val how = mutableSetOf<StandardOpenOption>()
+    fun open(path: String, read: Boolean, write: Boolean, create: Boolean, excl: Boolean, trunc: Boolean, append: Boolean, mode: Int, noLink: Boolean = false, noWait: Boolean = false): FileHandle {
+        val how = mutableSetOf<java.nio.file.OpenOption>()
         if (read) how.add(StandardOpenOption.READ)
         if (write || append) how.add(StandardOpenOption.WRITE)
         if (excl) how.add(StandardOpenOption.CREATE_NEW) else if (create) how.add(StandardOpenOption.CREATE)
         if (trunc) how.add(StandardOpenOption.TRUNCATE_EXISTING)
         if (append) how.add(StandardOpenOption.APPEND)
+        if (noLink) how.add(LinkOption.NOFOLLOW_LINKS)
         val at = nio(path)
         if ((write || append) && Files.isDirectory(at)) throw errno.error(errno.EISDIR, path)
+        // Java can only wait for a pipe: what is there and no plain file is not opened
+        if (noWait && Files.exists(at, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(at, LinkOption.NOFOLLOW_LINKS)) throw errno.error(errno.EINVAL, path)
         return OfChannel(safely(path) { FileChannel.open(at, how, asAttribute(mode)) }, path)
     }
 

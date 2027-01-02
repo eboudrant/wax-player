@@ -71,7 +71,7 @@ val layOut by tasks.registering {
             })
         }
         copy(from, to, setOf(".git", ".claude", ".venv", "node_modules", "data", "kotlin", ours.fileName.toString()))
-        for (part in listOf("base/src", "server/src", "launcher/src")) copy(ours.resolve(part), to.resolve("kotlin").resolve(part), emptySet())
+        for (part in listOf("base/src", "server/src", "launcher/src", "shared")) copy(ours.resolve(part), to.resolve("kotlin").resolve(part), emptySet())
     }
 }
 

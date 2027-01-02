@@ -834,7 +834,7 @@ class NewMusicTest : TestCase() {
         _tone(new, "One", "New", 1)
         _age(new, 600.0)
 
-        val timesOut = { libs: Any?, missing: Any?, folders: Set<String>, unread: MutableSet<String>, cues: Any? ->
+        val timesOut = { libs: Any?, missing: Any?, folders: Set<String>, unread: MutableSet<String>, cues: Any?, words: Any? ->
             unread.addAll(folders)
             mutableMapOf<String, Any?>()
         }
@@ -953,9 +953,9 @@ class VanishingShareTest : TestCase() {
     @Test fun test_gone_while_the_folder_check_reads_it() {
         val real = original(scanner, "_listFolders")
 
-        val unmountedMeanwhile = { a: Any?, b: Any?, c: Any?, d: Any?, e: Any? ->
+        val unmountedMeanwhile = { a: Any?, b: Any?, c: Any?, d: Any?, e: Any?, words: Any? ->
             music.rename(away)
-            real(a, b, c, d, e)
+            real(a, b, c, d, e, words)
         }
 
         val folderDates = original(scanner, "_folderDates")
