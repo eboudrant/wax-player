@@ -9,8 +9,8 @@ somebody built it by hand.
 - **Kotlin program beside Python** then tries it with the quick parts of `tools/proof.sh`, in a network that ends at the machine. The longest, `pair`, is shared out to five
   machines: `SHARE=2/5` is every fifth of its made-up paths, and the five together are all of them, each once. The program is handed on in the run's cache, and its SHA-256 is compared before it starts.
 - The compiler and the C sources come from the addresses in `tools/sources.txt`, and each is compared with its sum there before it is opened. They are not kept: they are here in 20 seconds.
-- A browser that comes back is "not answering" until its player asks it again, and each server's player asks in its own moment. So `raw.py` asks once more after half a second
-  when `/api/browser/select` differs: a real difference stays.
+- A browser that comes back is "not answering" until its player asks it again, and each server's player asks in its own moment. So when one
+  of them alone says that for `/api/browser/select`, and status and headers are the same, `raw.py` asks once more after half a second. It tells how often: "asked once more: 1".
 - A pull request ends within 15 minutes: `tests/test_workflows.py` adds up the time limits of jobs that wait for each other.
 - No secret. Nothing is published; the program's SHA-256 is in the run's summary.
 

@@ -371,11 +371,13 @@ def requests(keys: dict[str, str], song: int, album: int, size: int, tag: str, w
     return out
 
 
-def compare(places: list[tuple[int, int, str]], some: list[tuple[str, bool, bytes]]) -> tuple[list[tuple[str, str, str, str]], dict[str, int]]:
-    """In a program of its own: asks for these, and gives back what differs, and which fields of new.txt came how often."""
+def compare(places: list[tuple[int, int, str]], some: list[tuple[str, bool, bytes]]) -> tuple[list[tuple[str, str, str, str]], dict[str, int], dict[str, int]]:
+    """In a program of its own: asks for these, and gives back what differs, which fields of new.txt came how often, and what was asked once more."""
     new_features.TAKEN.clear()
+    raw.AGAIN.clear()
     servers = [raw.Server(*place) for place in places]
-    return [(name, *told) for name, door, data in some if (told := raw.differs(servers, door, data))], dict(new_features.TAKEN)
+    found = [(name, *told) for name, door, data in some if (told := raw.differs(servers, door, data))]
+    return found, dict(new_features.TAKEN), dict(raw.AGAIN)
 
 
 def share(of: list, said: str) -> list:
@@ -397,8 +399,9 @@ def main() -> int:
     places = [(s.home, s.door, s.folder) for s in servers]
     with concurrent.futures.ProcessPoolExecutor(WORKERS) as pool:
         parts = [everything[n : n + AT_ONCE] for n in range(0, len(everything), AT_ONCE)]
-        for differences, taken in pool.map(compare, [places] * len(parts), parts):
+        for differences, taken, again in pool.map(compare, [places] * len(parts), parts):
             new_features.TAKEN.update(taken)
+            raw.AGAIN.update(again)
             for difference in differences:
                 found.note(*difference)
     return found.tell()
