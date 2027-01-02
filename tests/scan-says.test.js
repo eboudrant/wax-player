@@ -7,7 +7,7 @@ const S = require('../static/js/scan-says.js');
 test('each part in words', () => {
   const says = (phase, more) => S.goes({ phase, total: 0, done: 0, ...more }, more?.time);
   assert.equal(says('walking'), 'Looking for new music');
-  assert.equal(says('reading tags', { done: 2668, total: 15325 }), `Reading your music: ${(2668).toLocaleString()} of ${(15325).toLocaleString()} files`);
+  assert.equal(says('reading tags', { done: 2400, total: 12000 }), `Reading your music: ${(2400).toLocaleString()} of ${(12000).toLocaleString()} files`);
   assert.equal(says('reading tags', { done: 0, total: 1, time: 'less than a minute left' }), 'Reading your music: 0 of 1 file, less than a minute left');
   assert.equal(says('grouping albums'), 'Sorting the albums');
   assert.equal(says('cover art'), 'Getting the covers');

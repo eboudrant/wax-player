@@ -4,7 +4,7 @@
 Prompts summary: a thin line under the logo shows that a scan goes on, and nothing said so: "we need a status message to know what it's doing".
 
 ## Design
-- Four parts in plain words: "Looking for new music", "Reading your music: 2,668 of 15,325 files", "Sorting the albums", "Getting the covers". They stand in the badge of the top bar, where the server's own words
+- Four parts in plain words: "Looking for new music", "Reading your music: 2,400 of 12,000 files", "Sorting the albums", "Getting the covers". They stand in the badge of the top bar, where the server's own words
   were; where the bar has no room for them (narrower than 960) in a small line under it; and in the middle of an empty library, with the time, and only there.
 - With the mouse on the thin line, a tap or the keyboard's focus it also says about how long the reading still takes. The line itself stays 2 pixels high; the place to touch is 24 at least, where nothing else lies.
 - The time is measured in the page, from the files it saw being read: none in the first 10 seconds. Nothing new from the server, and no more questions to it.
