@@ -246,6 +246,7 @@ open class OutsideTest : test_door.Doors() {
                 "/api/backup/download/x.zip",
                 "/api/log",
                 "/api/log/file",
+                "/api/log/memory",  // not in Python
                 "/api/labels/hidden",
                 "/calibration/clicks.wav",
                 "/api/outside",
