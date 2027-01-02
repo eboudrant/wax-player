@@ -51,6 +51,22 @@ class ClicksTest(unittest.TestCase):
         self.assertTrue(any(samples[(calibrate.LEAD + 15) * calibrate.RATE : (calibrate.LEAD + 15) * calibrate.RATE + 100]), "the last click")
         self.assertEqual(calibrate.click_file(), f, "made once")
 
+    def test_some_that_want_it_at_once(self):
+        made, got, real = [], [], calibrate._make_clicks
+
+        def make(dest):
+            made.append(dest)
+            time.sleep(0.05)  # the others are here by now
+            real(dest)
+
+        with mock.patch.object(calibrate, "_make_clicks", make), mock.patch.object(calibrate, "LENGTH", 1):
+            threads = [threading.Thread(target=lambda: got.append(calibrate.click_file().exists())) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual((len(made), got), (1, [True] * 4))
+
 
 class DelayTest(unittest.TestCase):
     def test_taps_along_the_beat_give_the_delay(self):
