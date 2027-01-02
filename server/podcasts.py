@@ -168,7 +168,7 @@ def ready() -> bool:
 
 def public() -> dict:
     """For Settings. `off`: why it cannot be turned on, "" when it can."""
-    return {"on": is_on(), "off": "" if config.METADATA_ONLINE else "This server does not go online."}
+    return {"on": is_on(), "off": "" if config.METADATA_ONLINE else config.stays_offline("To use podcasts")}
 
 
 def turn_on(on: bool) -> None:

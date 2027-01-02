@@ -2,7 +2,7 @@
 
 > **The first plan, of 2026-12-03, kept for its history.** Phases 0 to 4 are done and wax-player runs on the NAS; what it does
 > today is in the [README](../README.md). The facts of Phase 0 are as found then. Still open below: GENA events (players are polled),
-> a Home view, playlists. It plays on any UPnP / DLNA player, not only the Evo it was planned for.
+> a Home view. Since 2027 the server is being moved from Python to Kotlin ([`server-kotlin/`](../server-kotlin)). It plays on any UPnP / DLNA player, not only the Evo it was planned for.
 
 A self-hosted music library and player. Files live on the Synology DS1621+, playback goes to the
 Cambridge Evo 150 SE over UPnP, and the UI uses the More'Wax look and feel.

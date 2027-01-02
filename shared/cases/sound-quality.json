@@ -1,0 +1,20 @@
+{
+  "about": "What the player says of the file that plays, from `track.codec`, `track.sample_rate` (Hz) and `track.bits` of the player's state: how good it is, and its format. Shown only with `as_it_is`. Hi-res: lossless, with more than 16 bits or more than 48,000 a second. null: something of it is not known, then nothing is shown.",
+  "cases": [
+    {"name": "more bits and a higher rate", "track": {"codec": "flac", "sample_rate": 96000, "bits": 24}, "grade": "hires", "format": "FLAC 24/96"},
+    {"name": "more bits only", "track": {"codec": "flac", "sample_rate": 44100, "bits": 24}, "grade": "hires", "format": "FLAC 24/44.1"},
+    {"name": "a higher rate only", "track": {"codec": "flac", "sample_rate": 88200, "bits": 16}, "grade": "hires", "format": "FLAC 16/88.2"},
+    {"name": "as a CD", "track": {"codec": "flac", "sample_rate": 44100, "bits": 16}, "grade": "cd", "format": "FLAC 16/44.1"},
+    {"name": "48,000 is not more than a CD's here", "track": {"codec": "alac", "sample_rate": 48000, "bits": 16}, "grade": "cd", "format": "ALAC 16/48"},
+    {"name": "WAV", "track": {"codec": "pcm_s16le", "sample_rate": 44100, "bits": 16}, "grade": "cd", "format": "WAV 16/44.1"},
+    {"name": "AIFF", "track": {"codec": "pcm_s24be", "sample_rate": 192000, "bits": 24}, "grade": "hires", "format": "AIFF 24/192"},
+    {"name": "less than a CD, and nothing lost of it", "track": {"codec": "flac", "sample_rate": 22050, "bits": 16}, "grade": "cd", "format": "FLAC 16/22.05"},
+    {"name": "MP3 has no bits", "track": {"codec": "mp3", "sample_rate": 44100, "bits": 0}, "grade": "compressed", "format": "MP3 44.1"},
+    {"name": "AAC, and its rate says nothing of its quality", "track": {"codec": "aac", "sample_rate": 96000, "bits": 0}, "grade": "compressed", "format": "AAC 96"},
+    {"name": "nothing is known", "track": {"codec": "", "sample_rate": 0, "bits": 0}, "grade": null, "format": null},
+    {"name": "the rate is not known", "track": {"codec": "flac", "sample_rate": 0, "bits": 16}, "grade": null, "format": null},
+    {"name": "the bits are not known", "track": {"codec": "flac", "sample_rate": 44100, "bits": 0}, "grade": null, "format": null},
+    {"name": "a word that is no format", "track": {"codec": "constructor", "sample_rate": 44100, "bits": 16}, "grade": null, "format": null},
+    {"name": "an older server", "track": {}, "grade": null, "format": null}
+  ]
+}

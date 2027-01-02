@@ -10,6 +10,7 @@ You cannot ask the owner yourself when another session called you: when a decisi
 
 ## Decided by the owner
 
+- **Two servers**: the Python one in `server/`, which every release runs, and the same in Kotlin in `server-kotlin/`, in no release yet. A fix goes into both, in Python first, with its test in both. A new feature of the server goes into Kotlin only (a word in `/api/hello`, a page in `server-kotlin/shared/`, a line in `server-kotlin/tools/new.txt`). The web app is one for both: what only Kotlin can is shown only when the server says so.
 - **Standard library only** in `server/`. ffmpeg and ffprobe do the audio and the pictures. The other packages are for `tools/` and the checks.
 - **No build step for the page**: plain JavaScript files, read as they are. Nothing asked of another site for its look: that is in `static/vendor/`.
 - **The browser only talks to wax-player**, and wax-player to the devices. The rules are in the server, the page shows and asks.
@@ -28,6 +29,7 @@ You cannot ask the owner yourself when another session called you: when a decisi
 | `server/player.py`, `renderers.py`, `upnp/`, `browser.py` | What plays, and on what |
 | `server/scanner.py`, then `moved.py`, `spelling.py`, `albumsets.py`, `albumedits.py` | From the files to the albums, and what people added following them |
 | `static/js/` | The page, a file for each part; `static/index.html` loads them. `static/lab/` shows the components without a server |
+| `server-kotlin/` | The server in Kotlin. `README.md` has the rules of its language, `BUILD.md` how it is built and tested |
 | `shared/` | What every client of the API has in common: the shapes, examples, cases. `shared/README.md` |
 | `demo/` | The page with a pretend API (`fake-api.js`), also used for the examples of `shared/` |
 | `tests/` | `test_*.py` for the server, `*.test.js` for the page's own code, `screenshots/` for the page in a browser |
@@ -43,7 +45,6 @@ You cannot ask the owner yourself when another session called you: when a decisi
 | A query on likes, plays or listens | it names the profile, or says `/* every profile */` |
 | A setting | `INDEX` in `static/js/settings.js`, and when it is a simple one: `server/settingslist.json`, its value in `settingslist.py` and in `tools/fake_settings.js` (left out there, it is missing from the examples and no test says so), then `node tools/shared_files.js` |
 | A new style name of Tailwind's | written whole, then `npm run style` (`static/page-style.css`) |
-| A `tests/*.test.js` | its name in the JavaScript check of `.github/workflows/ci.yml`: GitHub runs only those listed there |
 
 A thread, a request and the player may all be in the database at once, on one connection. Read with `database.query()`, write inside `with database.lock():` and `commit()` before you leave it.
 Never ask a device or the internet with a lock held.
