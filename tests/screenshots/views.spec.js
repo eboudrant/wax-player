@@ -2,13 +2,14 @@
 const { test, expect } = require('@playwright/test');
 const { mockApi, updateState } = require('./fixtures');
 const FAKE = require('../../demo/fake-data.js');
-const { watch, missed, dead } = require('./page-style');
+const { watch, missed, dead, unexplained } = require('./page-style');
 
 // every place that a test opens: is each of its style names in static/page-style.css?
 test.beforeEach(({ page }) => watch(page));
 test.afterEach(async ({ page, browser }) => {
   expect(await missed(page, browser), 'names that Tailwind knows and static/page-style.css lacks: write them whole, then npm run style').toEqual([]);
   expect(await dead(page), 'what a button says and static/js/acts.js cannot do: Acts.add in the file it comes from').toEqual([]);
+  expect(await unexplained(page), 'a locked control says why: Locked.html or Locked.set (static/js/locked.js)').toEqual([]);
 });
 
 const isDesktop = page => page.viewportSize().width >= 768;
@@ -2410,6 +2411,25 @@ test.describe('Album', () => {
     expect(sent.length, 'each once').toBe(3);
   });
 
+  test('opened for the first time a browser is on itself, and where it was used before it stays', async ({ page }) => {
+    const asked = [];
+    let met = 0;
+    page.on('request', r => {
+      const p = new URL(r.url()).pathname;
+      if (p === '/api/player') asked.push(r.headers()['x-wax-zone'] || '');
+      if (p === '/api/browser/sync' && !asked.length) met += 1;
+    });
+    await openLibrary(page);
+    const id = await page.evaluate(() => localStorage.getItem('wp.browserId'));
+    expect(asked[0]).toBe(`browser:${id}`);
+    expect(met, 'the server meets it first').toBe(1);
+    await page.evaluate(() => { localStorage.removeItem('wp.zone'); localStorage.removeItem('wp.zoneBegan'); });  // as one was before that never chose
+    asked.length = 0;
+    await page.reload();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect(asked[0]).toBe('');
+  });
+
   test('compilation shows track artists', async ({ page }) => {
     await openAlbum(page, 8);
     await expect(page.locator('#detail-body')).toContainText('Nell Arbor');
@@ -3732,10 +3752,76 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await other.close();
   });
 
-  test('Settings: a jam with friends needs Wax Everywhere', async ({ page }) => {
-    await mockApi(page, { jamOff: 'Needs Wax Everywhere' });
+  test('Settings: a jam with friends needs Wax Everywhere, and its switch says so', async ({ page }, info) => {
+    const sent = [];
+    await mockApi(page, { jamOff: 'Turn on Wax Everywhere first.' });
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/settings/')) sent.push(r.url()); });
     await page.goto('/#settings/experimental');
-    await expect(page.locator('#settings-jam')).toContainText('Needs Wax Everywhere');
+    const box = page.locator('#settings-jam'), input = box.locator('input'), bubble = page.locator('#why-say');
+    await expect(input).toBeDisabled();
+    await expect(bubble).not.toHaveClass(/on/);
+    await input.click({ force: true });  // a finger or the mouse: the reason, and nothing else
+    await expect(bubble).toHaveClass(/on/);
+    await expect(bubble).toHaveText('Turn on Wax Everywhere first.');
+    await expect(input).not.toBeChecked();
+    await expect(bubble).toBeInViewport({ ratio: 1 });
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('locked-says-why.png');
+    await page.keyboard.press('Escape');
+    await expect(bubble).not.toHaveClass(/on/);
+    await box.locator('label').click({ position: { x: 20, y: 10 }, force: true });  // its name belongs to it
+    await expect(bubble).toHaveClass(/on/);
+    await page.mouse.click(6, 300);  // somewhere else
+    await expect(bubble).not.toHaveClass(/on/);
+    await input.focus();
+    await expect(bubble).toHaveClass(/on/);
+    await expect(input).toHaveAttribute('aria-description', 'Turn on Wax Everywhere first.');
+    await page.keyboard.press('Space');
+    await expect(input).not.toBeChecked();
+    if (info.project.name === 'desktop') {
+      await page.mouse.click(6, 300);
+      await input.hover({ force: true });
+      await expect(bubble).toHaveClass(/on/);
+      await page.mouse.move(0, 0);
+      await expect(bubble).not.toHaveClass(/on/);
+    }
+    expect(sent).toEqual([]);
+    await box.getByRole('link', { name: 'Wax Everywhere' }).click();
+    await expect(page).toHaveURL(/#settings\/outside$/);
+  });
+
+  test('why a button is locked is seen above its dialog, and goes when the keyboard goes on', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.locator('#browse-tabs [data-mode="playlists"]').click();
+    const names = async name => {
+      await expect(page).toHaveURL(/#library\/playlists$/);
+      await expect(page.locator('#browse-body [data-playlist]').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => { Playlists.make(); });
+      await expect(page.locator('#playlist-name')).toHaveClass(/active/);
+      const save = page.locator('#playlist-name-save'), bubble = page.locator('#why-say');
+      await page.locator('#playlist-name-field').fill('');
+      await save.click({ force: true });
+      await expect(bubble).toHaveText('Type a name first.');
+      expect(await bubble.evaluate(b => {  // nothing lies over it
+        b.style.pointerEvents = 'auto';
+        const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        b.style.pointerEvents = '';
+        return top === b;
+      })).toBe(true);
+      await page.locator('#playlist-name-field').focus();
+      await expect(bubble).not.toHaveClass(/on/);
+      await page.keyboard.press('Enter');  // the form's button is locked: nothing is sent
+      await expect(bubble).toHaveClass(/on/);
+      await page.locator('#playlist-name-field').fill(name);
+      await expect(bubble).not.toHaveClass(/on/);
+      await save.click();
+      await expect(page.locator('#playlist-name')).not.toHaveClass(/active/);
+    };
+    await names('For the harbour');
+    await expect(page).toHaveURL(/#playlist\//);  // it opens
+    await page.goto('/#library/playlists');
+    await names('For the night');  // the same button once more
   });
 
   test('Up next: the length of a track is whole, whatever its names', async ({ page }) => {
@@ -5209,6 +5295,7 @@ test.describe('Pages', () => {
     const zones = [];
     page.on('request', r => { if (r.url().endsWith('/api/player')) zones.push(r.headers()['x-wax-zone']); });
     await mockApi(page, { playing: KITCHEN_PLAYS });
+    await page.addInitScript(() => localStorage.setItem('wp.browserId', 'used-before-today'));  // a new one begins with itself
     await page.addInitScript(at => localStorage.setItem('wp.playedHere', String(at)), FAKE.NOW * 1000 - 5 * 60000);
     await page.goto('/');
     await expect.poll(() => zones.length).toBeGreaterThan(0);
@@ -5577,7 +5664,8 @@ test.describe('Pages', () => {
   test('text size: this browser only, every text bigger, the spacing kept', async ({ page }) => {
     const sent = [];
     await mockApi(page);
-    page.on('request', r => { if (r.method() === 'POST' && !r.url().endsWith('/api/update/check')) sent.push(r.url()); });  // Settings looks for a new version
+    // Settings looks for a new version, and a new browser says that it is there
+    page.on('request', r => { if (r.method() === 'POST' && !/\/api\/(update\/check|browser\/sync)$/.test(r.url())) sent.push(r.url()); });
     await page.goto('/#settings/appearance');
     await expect(page.locator('#text-size-select option')).toHaveText(['Small', 'Default', 'Large', 'Larger']);
     await expect(page.locator('#text-size-select')).toHaveValue('default');
@@ -5649,6 +5737,181 @@ test.describe('Pages', () => {
     await expect.poll(() => sent).toEqual({ minutes: 15 });
     await page.locator('#scan-check').selectOption('0');
     await expect.poll(() => sent).toEqual({ minutes: 0 });
+  });
+
+  test('the line under the top bar says what a scan does', async ({ page }) => {
+    const idle = FAKE.LIBRARIES.scan;
+    const scan = { ...idle, running: true, phase: 'walking', total: 0, done: 0, started_at: idle.started_at + 500 };
+    const status = { albums: 1200, tracks: 12000, scan };
+    await page.clock.install();
+    await mockApi(page);
+    await page.route('**/api/status', r => r.fulfill({ json: { music_dir: '/music', version: '1.2.3', ...status } }));
+    await page.goto('/');
+    const line = page.locator('#scan-progress'), says = line.locator('.scan-say');
+    const badge = page.locator('#nav-badge'), small = line.locator('.scan-now');
+    await expect(badge).toHaveText('1200 albums');
+    await page.clock.runFor(1600);
+    await expect(line).toBeHidden();  // nothing of a scan that is over in a moment
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', 'Looking for new music');
+    await expect(badge).toHaveText('Looking for new music');
+    await expect(says).toBeHidden();
+    Object.assign(scan, { phase: 'reading tags', total: 12000, done: 1000 });
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', 'Reading your music: 1,000 of 12,000 files');
+    scan.done = 2400;
+    await page.clock.fastForward(90000);
+    await page.clock.runFor(2000);
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', /^Reading your music: 2,400 of 12,000 files, about \d+ minutes left$/);
+    await expect(badge).toHaveText('Reading your music: 2,400 of 12,000 files');
+    await expect(small).toHaveText('Reading your music: 2,400 of 12,000 files');
+    await expect(isDesktop(page) ? badge : small).toBeVisible();
+    await expect(isDesktop(page) ? small : badge).toBeHidden();
+    expect(await (isDesktop(page) ? badge : small).evaluate(el => el.scrollWidth <= el.clientWidth && el.getClientRects().length === 1), 'whole, on one line').toBe(true);
+    expect((await line.boundingBox()).height).toBeGreaterThanOrEqual(isDesktop(page) ? 16 : 24);
+    const top = await page.locator('#app-name').boundingBox(), at = await line.boundingBox();
+    expect(at.y, 'nothing of the top bar lies under it').toBeGreaterThanOrEqual(top.y + top.height - 1);
+
+    if (!isDesktop(page)) {  // nothing moves for the small line, and what stays at the top goes on behind it
+      const tabs = page.locator('#view-library section.sticky'), y = async () => (await tabs.locator('> *').first().boundingBox()).y;
+      const shown = await y();
+      expect(await page.evaluate(() => { const l = document.getElementById('scan-progress'); l.classList.add('hidden'); const at = document.querySelector('#view-library section.sticky > *').getBoundingClientRect().y; l.classList.remove('hidden'); return at; })).toBe(shown);
+      await page.evaluate(() => scrollTo(0, 400));
+      expect(await y()).toBeGreaterThanOrEqual((await small.boundingBox()).y + (await small.boundingBox()).height - 1);
+      await page.evaluate(() => scrollTo(0, 0));
+    }
+    await line.click();  // a tap, or with the mouse
+    await expect(says).toBeVisible();
+    await expect(says).toHaveText(/^Reading your music: 2,400 of/);
+    await expect(small).toBeHidden();  // not both at one place
+    const box = await says.boundingBox(), width = page.viewportSize().width;
+    expect(box.x >= 0 && box.x + box.width <= width, `inside the window: ${JSON.stringify(box)}`).toBe(true);
+    expect(await says.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.mouse.move(width / 2, 500);
+    await expect(says).toBeVisible();  // it stays until a tap elsewhere
+    await page.keyboard.press('Escape');
+    await expect(says).toBeHidden();
+
+    Object.assign(scan, { phase: 'grouping albums' });  // done and total are still those of the reading
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', 'Sorting the albums');
+    await expect(badge).toHaveText('Sorting the albums');
+    await line.click();
+
+    Object.assign(scan, { running: false, phase: 'idle', finished_at: scan.started_at + 900 });
+    await page.clock.runFor(2000);
+    await expect(says).toBeVisible();
+    await expect(says).toHaveText('Your music is up to date: 1,200 albums');
+    await expect(page.locator('#scan-over')).toHaveText('Your music is up to date: 1,200 albums');
+    await expect(badge).toHaveText('1200 albums');
+    await page.clock.runFor(7000);
+    await expect(line).toBeHidden();
+  });
+
+  test('the words of a scan have room at every width', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan, running: true, phase: 'reading tags', total: 112000, done: 102400 };
+    await page.clock.install();
+    await mockApi(page, { status: { albums: 1200, scan } });
+    await page.goto('/');
+    await page.clock.runFor(4000);
+    await expect(page.locator('#nav-badge')).toHaveText(/^Reading your music/);
+    for (const width of [1100, 960, 959, 820, 768, 767, 640, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      const badge = page.locator('#nav-badge'), small = page.locator('.scan-now'), one = width >= 960 ? badge : small;
+      await expect(one).toBeVisible();
+      await expect(width >= 960 ? small : badge).toBeHidden();
+      expect(await one.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 30), `${width}: whole, on one line`).toBe(true);
+    }
+  });
+
+  test('a scan that stops at once says why, and a server that is gone says nothing', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan };
+    let gone = false, asked = 0;
+    await page.clock.install();
+    await mockApi(page);
+    await page.route('**/api/status', r => { asked++; return gone ? r.abort() : r.fulfill({ json: { music_dir: '/music', version: '1.2.3', albums: 90, tracks: 900, scan } }); });
+    await page.goto('/');
+    const line = page.locator('#scan-progress'), says = line.locator('.scan-say'), badge = page.locator('#nav-badge');
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await page.clock.runFor(500);
+    const fails = async () => { Object.assign(scan, { phase: 'error', error: 'music folder not found: /music', finished_at: scan.finished_at + 60 }); await page.clock.fastForward(16000); await page.clock.runFor(500); };
+    await fails();  // nobody saw it go on
+    await expect(says).toBeVisible();
+    await expect(says).toHaveText('The scan stopped: music folder not found: /music');
+    await page.clock.runFor(7000);
+    await expect(line).toBeHidden();
+    await fails();
+    await expect(line).toBeHidden();  // the same once more, each hour
+    await page.evaluate(() => startScan());
+    await page.clock.runFor(1000);
+    await fails();
+    await expect(says).toBeVisible();  // asked for: told again
+    await page.clock.runFor(7000);
+
+    Object.assign(scan, { running: true, phase: 'walking', error: '', started_at: scan.finished_at + 60 });
+    await page.clock.fastForward(16000);
+    await page.clock.runFor(4000);
+    await expect(line).toBeVisible();
+    gone = true;
+    await page.clock.runFor(2500);
+    await expect(line).toBeHidden();
+    await expect(badge).toHaveText('Offline');
+    gone = false;
+    await page.clock.runFor(5500);
+    await expect(line).toBeVisible();
+    await line.focus();
+    await page.keyboard.press('Enter');
+    await expect(says).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(says).toBeHidden();
+  });
+
+  test('an empty library says what the first scan does, once and with the time', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan, running: true, phase: 'reading tags', total: 12000, done: 1000 };
+    await page.clock.install();
+    await mockApi(page, { albums: [], status: { albums: 0, tracks: 0, scan } });
+    await page.goto('/');
+    const middle = page.locator('#library-empty-subtitle');
+    await expect(middle).toHaveText('Reading your music: 1,000 of 12,000 files');
+    await page.clock.runFor(4000);
+    scan.done = 2400;
+    await page.clock.fastForward(95000);
+    await page.clock.runFor(2000);
+    await expect(middle).toHaveText(/^Reading your music: 2,400 of 12,000 files\nAbout \d+ minutes left$/, { useInnerText: true });
+    await expect(page.locator('#nav-badge')).toBeHidden();
+    await expect(page.locator('.scan-now')).toBeHidden();
+    await expect(page.locator('#scan-progress')).toBeVisible();  // the line itself stays
+  });
+
+  test('a short scan that nobody looked at ends without a word, one that broke off tells it once', async ({ page }) => {
+    const idle = FAKE.LIBRARIES.scan;
+    const scan = { ...idle };
+    let n = 0;
+    await page.clock.install();
+    await mockApi(page);
+    await page.route('**/api/status', r => r.fulfill({ json: { music_dir: '/music', version: '1.2.3', albums: 90, tracks: 900, scan } }));
+    await page.goto('/');
+    const line = page.locator('#scan-progress');
+    const goes = async end => {
+      const began = idle.finished_at + 1000 * ++n;
+      Object.assign(scan, { running: true, phase: 'walking', started_at: began, error: '' });
+      await page.clock.fastForward(16000);
+      await page.clock.runFor(4000);
+      await expect(line).toBeVisible();
+      Object.assign(scan, { running: false, phase: 'idle', finished_at: began + 5, ...end });
+      await page.clock.runFor(1600);
+    };
+    await expect(line).toBeHidden();
+    await goes({});
+    await expect(line).toBeHidden();
+    const broken = { phase: 'error', error: 'music folder not found: /music' };
+    await goes(broken);
+    await expect(line.locator('.scan-say')).toHaveText('The scan stopped: music folder not found: /music');
+    await line.click();  // a tap closes it
+    await expect(line).toBeHidden();
+    await goes(broken);
+    await expect(line).toBeHidden();
   });
 
   test('settings: the music files that a scan left out, by kind', async ({ page }) => {
@@ -5912,7 +6175,7 @@ test.describe('Pages', () => {
       const input = document.getElementById('remove-typed');
       input.value = v;
       input.dispatchEvent(new Event('input'));
-      return !document.getElementById('remove-go').disabled;
+      return !Locked.is(document.getElementById('remove-go'));
     }, title);
     expect(await typed('don\u2019t look')).toBe(true);
     expect(await typed("Don't Look ")).toBe(true);
@@ -8184,7 +8447,7 @@ test.describe('new versions (updates.js)', () => {
     await say({ ...SELF, can_update: false, auto: { ...AUTO, available: false } });
     await page.goto('/#settings/updates');
     await expect(page.locator('#updates-auto input')).toBeDisabled();
-    await expect(page.locator('#updates-auto')).toContainText('Needs "Tell me about new versions"');
+    await expect(page.locator('#updates-auto')).toContainText('Turn on "Tell me about new versions" first.');
   });
 
   test('a page left open over an update takes the new files, not while somebody types', async ({ page }) => {
@@ -8246,7 +8509,7 @@ test.describe('new versions (updates.js)', () => {
     await page.goto('/#settings/updates');
     await expect(page.locator('#updates-check input')).toBeDisabled();
     await expect(page.locator('#updates-check input')).not.toBeChecked();
-    await expect(page.locator('#updates-check')).toContainText('Offline mode');
+    await expect(page.locator('#updates-check')).toContainText('This server is set to stay offline. To look for new versions, set METADATA_ONLINE=1 in its project file.');
     await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · not checked');
   });
 
@@ -8441,6 +8704,60 @@ test.describe('new versions (updates.js)', () => {
   });
 });
 
+test.describe('what file plays', () => {
+  const plays = (track, more = {}) => ({ track: { ...FAKE.player().track, ...track }, as_it_is: true, ...more });
+  const open = async (page, player) => {
+    await openLibrary(page, { player });
+    await page.evaluate(() => openNowPlaying());
+    await landed(page);
+  };
+  const q = page => page.locator('#npf-quality');
+
+  test('between the two times, and a tap explains it', async ({ page }) => {
+    await open(page, plays({ codec: 'flac', sample_rate: 96000, bits: 24 }));
+    await expect(q(page)).toHaveText('Hi-resFLAC 24/96');
+    await expect(q(page)).toHaveAttribute('aria-label', 'Hi-res, FLAC 24/96: about the sound');
+    const at = await page.locator('.npf-times').evaluate(row => {
+      const [a, b, c] = ['#npf-pos', '#npf-quality', '#npf-dur'].map(s => row.querySelector(s).getBoundingClientRect());
+      return a.right < b.left && b.right < c.left && b.height >= 44 && Math.abs(a.top - row.querySelector('#npf-quality > span').getBoundingClientRect().top) < 2;
+    });
+    expect(at).toBe(true);
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#npf-scrub')).toHaveScreenshot('quality-times.png', { mask: [page.locator('#npf-wave')] });
+    await q(page).click();
+    await expect(page.locator('#quality-info')).toContainText('Living Room gets your file as it is.');
+    await expect(page.locator('#quality-colors li')).toHaveText(['Hi-resmore than a CD', 'CD qualitynothing lost', 'CompressedMP3, AAC']);
+    await expect(page.locator('#quality-info .app-modal-content')).toHaveScreenshot('quality-info.png');
+    const head = s => page.evaluate(x => { SoundQuality.onState({ ...playerState, ...x }); return [document.getElementById('quality-head').textContent, document.getElementById('npf-quality').getAttribute('aria-label')]; }, s);
+    expect(await head({ track: { id: 2, codec: 'mp3', sample_rate: 44100, bits: 0 } })).toEqual(['CompressedMP3 44.1', 'Compressed, MP3 44.1: about the sound']);  // the next track, with the card open
+    expect((await head({ track: { id: 100000001001, kind: 'episode', codec: 'aac', sample_rate: 48000, bits: 0 } }))[1]).toBe('Compressed, AAC 48: about the sound');
+  });
+
+  test('too narrow: the format gives way, the grade stays', async ({ page }) => {
+    await open(page, plays({ codec: 'flac', sample_rate: 44100, bits: 16 }));
+    const seen = () => page.locator('.npf-times').evaluate(row => {
+      const box = row.querySelector('#npf-quality > span').getBoundingClientRect(), inside = s => row.querySelector(s).getBoundingClientRect().top < box.bottom - 2;
+      return [inside('.npf-grade'), inside('.npf-format')];
+    });
+    expect(await seen()).toEqual([true, true]);
+    await page.locator('.npf-times').evaluate(row => { row.style.width = '170px'; });
+    expect(await seen()).toEqual([true, false]);
+    expect(await page.locator('.npf-grade').evaluate(g => g.getBoundingClientRect().right <= document.getElementById('npf-quality').getBoundingClientRect().right + 1)).toBe(true);
+  });
+
+  test('nothing where it is not known, not so, or an older server does not say it', async ({ page }) => {
+    await openLibrary(page, { player: plays({ codec: 'mp3', sample_rate: 44100, bits: 0 }) });
+    const said = await page.evaluate(() => {  // in one go: the player's own state comes each second. With the screen closed nothing fades
+      const el = document.getElementById('npf-quality'), mp3 = { id: 1, codec: 'mp3', sample_rate: 44100, bits: 0 };
+      const now = s => { SoundQuality.onState({ ...playerState, as_it_is: true, external: false, track: mp3, ...s }); return el.hidden ? '' : el.textContent; };
+      return [now({}), now({ as_it_is: false }), now({}), now({ as_it_is: undefined }), now({}), now({ external: true, track: null }), now({}), now({ track: { id: 1, codec: '', sample_rate: 0, bits: 0 } }),
+        now({ track: { id: 1, codec: '<b>x</b>', sample_rate: 44100, bits: 16 } }), now({ track: { ...mp3, id: 100000001001, kind: 'episode', bitrate: 128 } }), now(null), (SoundQuality.onState(null), el.hidden)];
+    });
+    const mp3 = 'CompressedMP3 44.1';
+    expect(said).toEqual([mp3, '', mp3, '', mp3, '', mp3, '', '', 'Compressed', mp3, true]);  // an episode: its format stands under its title
+  });
+});
+
 test.describe('podcasts', () => {
   const openTab = async (page, opts = {}) => {
     await openLibrary(page, { live: 'podcasts', ...opts });
@@ -8497,7 +8814,7 @@ test.describe('podcasts', () => {
   test('the tab: going on, the podcasts, the search', async ({ page }) => {
     await openTab(page);
     await expect(page.locator('.pod-go-on')).toContainText(/Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left/);
-    await expect(page.locator('[data-podcast] h3')).toHaveText(['Night Drive', 'Small Rooms', 'The Harbour Hour', 'Two Turntables, One Kitchen']);
+    await expect(page.locator('[data-podcast] h3')).toHaveText(['The Harbour Hour', 'Night Drive', 'Small Rooms', 'Two Turntables, One Kitchen']);  // the newest episode first
     await expect(page.locator('.pod-news').first()).toHaveText('1 new');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('podcasts.png');
@@ -8533,7 +8850,8 @@ test.describe('podcasts', () => {
 
   test('its page: new, begun and played, by hand and by the page', async ({ page }) => {
     await openOne(page);
-    expect(await says(page)).toEqual([expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 2 h 40$/), expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left$/), expect.stringMatching(/^Played, [A-Z][a-z]+ \d+(, \d{4})? · 2 h 37$/)]);
+    expect(await says(page)).toEqual([expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})?$/), expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left$/), expect.stringMatching(/^Played, [A-Z][a-z]+ \d+(, \d{4})?$/)]);
+    expect((await page.locator('.pod-length').allTextContents()).slice(0, 3)).toEqual(['Length 2 h 40', 'Length 2 h 31', 'Length 2 h 37']);
     await expect(page.locator('#podcast-play')).toHaveText('Go on · 1 h 12 left');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('podcast.png');
@@ -8664,7 +8982,9 @@ test.describe('podcasts', () => {
     const id = await page.locator('.pod-line').last().getAttribute('data-episode'), last = page.locator(`.pod-line[data-episode="${id}"]`);  // more may come below it
     await last.locator('.pod-more').click();
     await expect(page.getByRole('menuitem', { name: 'Go to the podcast' })).toHaveCount(0);  // this is its page
-    await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Like', exact: true })).toHaveCount(0);  // its heart is on the line
+    await page.keyboard.press('Escape');
+    await last.locator('.heart-btn').click();
     await last.click();
     await expect(page.locator('body')).toHaveClass(/plays-episode/);
     await page.evaluate(() => { location.hash = '#library/podcasts'; });
@@ -8705,16 +9025,14 @@ test.describe('podcasts', () => {
     await expect(page.getByRole('menuitem', { name: 'Go to the album' })).toHaveCount(0);
   });
 
-  test('an episode is liked: from its three dots, while it plays, and all of them on the tab', async ({ page }) => {
+  test('an episode is liked: on its line, while it plays, and all of them on the tab', async ({ page }) => {
     await openOne(page);
     const row = n => page.locator('.pod-line').nth(n), heart = '[data-like^="episode:"]';
-    await expect(page.locator(`.pod-line ${heart}`)).toHaveCount(0);
-    await row(2).locator('.pod-more').click();
-    await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    await expect(page.locator(`.pod-line ${heart}`)).toHaveCount(await page.locator('.pod-line').count());
+    await expect(page.locator(`.pod-line ${heart}.liked`)).toHaveCount(0);
+    await row(2).locator(heart).click();
     await expect(row(2).locator(heart)).toHaveClass(/liked/);
-    await row(2).locator('.pod-more').click();
-    await expect(page.getByRole('menuitem', { name: 'Liked', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).not.toHaveClass(/plays-episode/);  // a heart plays nothing
     await row(1).click();
     await expect(page.locator('#np-heart button')).toHaveAttribute('aria-pressed', 'false');
     await page.locator('#np-heart button').click();
@@ -9008,15 +9326,12 @@ test.describe('podcasts', () => {
     expect(asked).toHaveLength(1);
     await page.unroute('**/api/podcasts/liked*');
     await page.goto('/#podcast/1');
-    const row = n => page.locator('#podcast-body .pod-line').nth(n), like = async n => {
-      await row(n).locator('.pod-more').click();
-      await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
-    };
+    const row = n => page.locator('#podcast-body .pod-line').nth(n), like = n => row(n).locator('.heart-btn').click();
     await row(3).locator('.heart-btn').click();
     await expect(row(3).locator('.heart-btn')).not.toHaveClass(/liked/);
     await page.locator('#podcast-body .filter-chip').last().click();
     await page.locator('#podcast-body .filter-chip').first().click();
-    await expect(row(3).locator('.heart-btn')).toHaveCount(0);
+    await expect(row(3).locator('.heart-btn')).not.toHaveClass(/liked/);
     await like(3);
     await expect(row(3).locator('.heart-btn')).toHaveClass(/liked/);
     let late = 0;
@@ -9324,6 +9639,178 @@ test.describe('podcasts', () => {
       return said;
     });
     expect(seen).toEqual({ inside: true, cut: true, words: ' · Nov 14, 2023 · 1 h left', lines: true, undated: 'Short · 1 h left', narrow: true });
+  });
+
+  /** Bookmarks of this person, the first one given made last: [podcast, episode from its newest on, seconds, color, text]. */
+  const marked = (page, list) => page.evaluate(async all => {
+    for (const [podcast, n, position, color, comment] of all.reverse()) {
+      const { items } = await apiGet(`/api/podcasts/${podcast}?start=0`), id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+      const r = await Podcasts.post('bookmark', { id, episode: items[n].id, position, color, comment });
+      if (!r) throw new Error('not saved');
+    }
+    YourBookmarks.changed();
+  }, list);
+  const MARKS = [[1, 1, 3486, 'yellow', 'The song from the harbour'], [2, 0, 750, 'green', 'Ask Ida about this book'], [3, 1, 3850, '', 'The ferry that never came'], [1, 3, 1360, 'blue', ''], [2, 1, 1905, 'pink', 'Recipe for the soup']];
+
+  test('your bookmarks: the last three, all of them, played, changed and removed', async ({ page }) => {
+    await openTab(page, { can: ['bookmarks_all'] });
+    const names = page.locator('#browse-body .mark-name'), pill = page.locator('.pod-which-tab .filter-chip', { hasText: 'Bookmarks' });
+    await expect(pill).toHaveCount(0);  // none yet
+    await marked(page, MARKS);
+    await expect(names).toHaveText(['The song from the harbour', 'Ask Ida about this book', 'The ferry that never came']);
+    await expect(page.locator('.mark-says').first()).toHaveText(/^58:06 · Night Drive 211: Rain/);
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText(['Go on', 'Your podcasts', 'Your bookmarks']);
+    await page.mouse.move(0, 0);
+    await page.locator('.mark-section').scrollIntoViewIfNeeded();
+    await expect(page.locator('.mark-section')).toHaveScreenshot('bookmarks-last.png');
+    await page.locator('.mark-section .btn-ghost-new').click();
+    await expect(pill).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText('Your bookmarks 5');
+    await expect(names).toHaveText(['The song from the harbour', 'Ask Ida about this book', 'The ferry that never came', /^Night Drive 209/, 'Recipe for the soup']);
+    await expect(page.locator('.mark-says').nth(3)).toHaveText('22:40 · Night Drive');  // no text: the episode is the title, its podcast below
+    await page.mouse.move(0, 0);
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('bookmarks-all.png');
+    // the button plays from there, in another episode than the one that plays
+    const sent = page.waitForRequest(r => r.url().endsWith('/api/player/play'));
+    await page.locator('.mark-line .mark-play').nth(1).click();
+    expect((await sent).postDataJSON().at).toBe(750);
+    await expect(page.locator('#bookmark-edit')).toBeHidden();
+    // the line opens it
+    await names.nth(3).click();
+    await expect(page.locator('#bookmark-title')).toHaveText('Bookmark at 22:40');
+    await page.locator('#bookmark-text').fill('The petrol station');
+    await page.locator('#bookmark-save').click();
+    await expect(names.nth(3)).toHaveText('The petrol station');
+    await names.nth(0).click();
+    await page.locator('#bookmark-edit .mark-remove').click();
+    await expect(names).toHaveCount(4);
+    await expect(page.locator('#browse-body .pod-count')).toHaveText('4');
+    await expect.poll(() => page.evaluate(() => document.activeElement.closest('.mark-line')?.querySelector('.mark-name').textContent)).toBe('Ask Ida about this book');  // the one that took its place
+    await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
+    await expect(names).toHaveCount(5);
+    // the search looks at texts, episodes and podcasts; Liked and Bookmarks take turns
+    await page.locator('#filter-input').fill('petrol');
+    await expect(names).toHaveText(['The petrol station']);
+    await page.locator('#filter-input').fill('nothing like it');
+    await expect(page.locator('#browse-body')).toContainText('Nothing matches.');
+    await page.locator('#filter-input').fill('');
+    await page.locator('.pod-which-tab .filter-chip', { hasText: 'Liked' }).click();
+    await expect(pill).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText('Liked episodes');
+    await pill.click();
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText('Your bookmarks 5');
+    await pill.click();
+    await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
+  });
+
+  test('your bookmarks: an episode that is gone, more than one page, a text that is no HTML', async ({ page }) => {
+    await openTab(page, { can: ['bookmarks_all'] });
+    const item = { id: 100000001001, podcast: 1, title: 'Night Drive 1', short_title: 'Night Drive 1', podcast_title: 'Night Drive', art_hash: '', gone: false };
+    const mark = n => ({ id: String(n).padStart(32, '0'), episode: item.id, position: 60 * n, color: '', comment: n === 1 ? '<b>1</b>' : '', added: 1000 - n, item: { ...item, gone: n === 2 } });
+    const asked = [];
+    await page.route('**/api/podcasts/bookmarks?*', r => {
+      const start = Number(new URL(r.request().url()).searchParams.get('start')), next = start ? start - 1 : 0;  // another device made one meanwhile
+      asked.push(start);
+      return r.fulfill({ json: { total: 120, more: next + 50 < 120, items: Array.from({ length: Math.min(50, 120 - next) }, (_, i) => mark(next + i + 1)) } });
+    });
+    await page.evaluate(() => YourBookmarks.changed());
+    await page.locator('.pod-which-tab .filter-chip', { hasText: 'Bookmarks' }).click();
+    const lines = page.locator('.mark-line');
+    await expect(lines.first().locator('.mark-name')).toHaveText('<b>1</b>');
+    await expect(lines.nth(1)).toHaveClass(/gone/);
+    await expect(lines.nth(1)).toContainText('No longer available');
+    await expect(lines.nth(1).locator('.mark-play')).toHaveCount(0);
+    await lines.nth(1).click();
+    await expect(page.locator('#bookmark-title')).toBeVisible();
+    await expect(page.locator('#bookmark-play')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#bookmark-edit')).toBeHidden();
+    await expect(lines).toHaveCount(50);
+    await lines.last().scrollIntoViewIfNeeded();
+    await expect(lines).toHaveCount(99);  // not the one that came twice
+    await lines.last().scrollIntoViewIfNeeded();
+    await expect(lines).toHaveCount(120);
+    expect(await lines.evaluateAll(all => new Set(all.map(l => l.dataset.mark)).size)).toBe(120);
+  });
+
+  /** So many bookmarks as the server would answer them, 50 at a time; `state`: { total, slow (ms), fails, gone, asked }. */
+  const manyMarks = (page, state) => page.route('**/api/podcasts/bookmarks?*', async r => {
+    const start = Number(new URL(r.request().url()).searchParams.get('start'));
+    state.asked.push(start);
+    if (state.slow) await new Promise(done => setTimeout(done, state.slow));
+    if (state.fails) return r.abort();
+    const mark = n => ({ id: String(n).padStart(32, '0'), episode: 100000001001, position: 60 * n, color: '', comment: `Mark ${n}`, added: 9000 - n,
+      item: { id: 100000001001, podcast: 1, title: 'Night Drive 1', short_title: 'Night Drive 1', podcast_title: 'Night Drive', art_hash: '', gone: n === state.gone } });
+    return r.fulfill({ json: { total: state.total, more: start + 50 < state.total, items: Array.from({ length: Math.max(0, Math.min(50, state.total - start)) }, (_, i) => mark(start + i + 1)) } });
+  });
+  const allMarks = async (page, state) => {
+    await openTab(page, { can: ['bookmarks_all'] });
+    await manyMarks(page, state);
+    await page.evaluate(() => YourBookmarks.changed());
+    await page.locator('.pod-which-tab .filter-chip', { hasText: 'Bookmarks' }).click();
+    await expect(page.locator('#browse-body .pod-count')).toBeVisible();
+  };
+
+  test('your bookmarks: the focus stays on its line while more come, and a search reads to the end', async ({ page }) => {
+    const state = { total: 230, slow: 150, asked: [] }, lines = page.locator('.mark-line');
+    await allMarks(page, state);
+    await expect(lines).toHaveCount(50);
+    await lines.nth(44).locator('.mark-name').focus();
+    await lines.last().scrollIntoViewIfNeeded();
+    await expect.poll(() => lines.count()).toBeGreaterThan(50);
+    expect(await page.evaluate(() => document.activeElement.closest('.mark-line')?.querySelector('.mark-name').textContent)).toBe('Mark 45');
+    // typed for longer than the two seconds after which the list is read anew
+    await page.locator('#filter-input').pressSequentially('mark 229', { delay: 320 });
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toContainText('Mark 229');
+    await page.waitForTimeout(700);
+    const asked = state.asked.length;
+    await page.waitForTimeout(700);
+    expect(state.asked.length, 'it has come to rest').toBe(asked);
+    expect(asked).toBeLessThan(20);
+  });
+
+  test('your bookmarks: a server away for a moment closes nothing, and the next page is tried again by hand', async ({ page }) => {
+    const state = { total: 120, asked: [] }, lines = page.locator('.mark-line');
+    await allMarks(page, state);
+    await page.route('**/api/hello', r => r.abort());
+    state.fails = true;
+    await page.evaluate(async () => { Hello.forget(); await YourBookmarks.load(); await YourBookmarks.load(); });
+    await expect(lines).toHaveCount(50);
+    await lines.last().scrollIntoViewIfNeeded();
+    const again = page.locator('#browse-body').getByRole('button', { name: /again/i });
+    await expect(again).toBeVisible();
+    const asked = state.asked.length;
+    await page.waitForTimeout(500);
+    expect(state.asked.length).toBe(asked);
+    state.fails = false;
+    await page.unroute('**/api/hello');
+    await again.click();
+    await expect.poll(() => lines.count()).toBeGreaterThan(50);
+  });
+
+  test('your bookmarks: Undo brings back one of an episode that is gone', async ({ page }) => {
+    await allMarks(page, { total: 3, gone: 2, asked: [] });
+    const sent = [];
+    await page.route('**/api/podcasts/bookmark', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ...sent.at(-1) } }); });
+    await page.locator('.mark-line').nth(1).click();
+    await page.locator('#bookmark-edit .mark-remove').click();
+    await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[0].gone).toBe(true);
+    expect(sent[1]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), episode: 100000001001, position: 120, color: '', comment: 'Mark 2', podcast: 1, title: 'Night Drive 1' });  // not `gone`: that takes it away
+  });
+
+  test('a server without the answer for all bookmarks: nothing of it, and it is not asked', async ({ page }) => {
+    const asked = [];
+    page.on('request', r => { if (r.url().includes('/api/podcasts/bookmarks')) asked.push(r.url()); });
+    await openTab(page);
+    await marked(page, MARKS);
+    await page.evaluate(() => YourBookmarks.load());
+    await expect(page.locator('.mark-section, .mark-line')).toHaveCount(0);
+    await expect(page.locator('.pod-which-tab .filter-chip')).toHaveCount(1);
+    expect(asked).toEqual([]);
   });
 
   test('no longer followed, and back', async ({ page }) => {

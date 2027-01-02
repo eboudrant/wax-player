@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -729,6 +730,26 @@ class UpdatesEdgesTest(unittest.TestCase):
             loop()
         self.assertEqual((slept, check.call_count), ([updates.FIRST_DELAY, 3600, 3600], 2))
         self.assertIn("new versions: disk full", out.getvalue())
+
+
+class PlaceTest(unittest.TestCase):
+    def test_where_versions_come_from_is_what_the_launcher_goes_by(self):
+        """The environment of the container, which both have: the launcher does not know data/.env."""
+        usual, one, other = f"{updates.RELEASES}/download", "http://10.0.0.5", "http://10.0.0.6"
+        for given, file, place in (("", "", usual), (one, "", one), ("", other, usual), (one, other, one)):
+            with self.subTest(given=given, file=file), tempfile.TemporaryDirectory() as data:
+                if file:
+                    (Path(data) / ".env").write_text(f"WAX_RELEASES_URL={file}\n")
+                env = {k: v for k, v in os.environ.items() if k != "WAX_RELEASES_URL"} | {"DATA_DIR": data} | ({"WAX_RELEASES_URL": given} if given else {})
+                said = subprocess.run(
+                    [sys.executable, "-c", "from server import updates; print(updates.DOWNLOADS)"],
+                    cwd=Path(__file__).parent.parent,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(said.stdout.strip(), place, said.stderr)
 
 
 if __name__ == "__main__":

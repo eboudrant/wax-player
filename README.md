@@ -64,14 +64,14 @@ Then open the address of your server in a browser. A short wizard asks where you
 Wax Player never changes your music files. If you have an album twice, it can remove the copy you don't want, but only when you ask, and it goes to a
 trash folder first.
 
-**Good to know before you start:** it does not read AAC, Apple Lossless, OGG or DSD files, and it does not play the same music in several rooms in step.
+**Good to know before you start:** it does not read Apple Lossless, OGG or DSD files, and it does not play the same music in several rooms in step.
 [Everything it does](docs/using.md#everything-it-does), and [what it does not do](docs/using.md#what-it-does-not-do)
 
 ## Away from home
 
 At home there is no login, so **never open Wax Player's port 8780 to the internet**. Two ways to listen elsewhere:
 
-- **Only you:** Tailscale or a VPN, with nothing open.
+- **Only you:** [Tailscale](docs/listen-from-outside.md#only-you-listen-tailscale) or a VPN, with nothing open.
 - **Others too, or any browser:** Wax Everywhere, a second door where people sign in with Google and only those on your list get in. It is off until you
   turn it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
 
@@ -86,6 +86,9 @@ At home there is no login, so **never open Wax Player's port 8780 to the interne
 | Listen away from home | [Wax Everywhere](docs/listen-from-outside.md) |
 | Change what the page does not offer | [Configuration](docs/configuration.md) |
 | See how it is made, or change it | [Development](docs/development.md), [all technical pages](docs/README.md) |
+
+**For developers:** the server that everybody runs is written in Python. The same server in Kotlin is in [`server-kotlin/`](server-kotlin/): one program without
+Python, in no release yet.
 
 ## Help
 

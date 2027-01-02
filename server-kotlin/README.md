@@ -7,6 +7,7 @@ see the [README](../README.md) of the repository.
 
 - **It follows the Python server**: `follows.txt` names the commit. One line of Python is one line of Kotlin, wherever the language lets it be.
 - **Build and test it**: [BUILD.md](BUILD.md). In short, with Java 21 or newer: `./gradlew assemble`, `./gradlew test --continue`.
+  GitHub's check **Kotlin** does both for each pull request that changes this folder or `shared/`.
 - **Found a weakness?** In either server: please don't open an issue, [SECURITY.md](../SECURITY.md) says how to report it.
 
 | | |

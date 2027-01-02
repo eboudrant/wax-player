@@ -16,6 +16,7 @@
 - [Configuration](configuration.md): every setting that is not in the page, and where the data is
 - [Let an AI agent look for a fault](debug-mcp.md)
 - [How it is made, and how to work on it](development.md)
+- [The server in Kotlin](../server-kotlin/README.md), which no release has yet
 - [Credits and licenses](credits.md)
 
 ## Notes of the project
