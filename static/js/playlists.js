@@ -109,7 +109,7 @@ const Playlists = (() => {
       return;
     }
     const q = foldText(_filterText()), decades = Decades.html(q);
-    const own = decades || Decades.any() ? lists.playlists.filter(p => p.decade === undefined) : lists.playlists;  // those of a decade have their tile
+    const own = lists.playlists.filter(p => p.decade === undefined);  // those of a decade have their tile
     const list = own.filter(p => !q || foldText(p.name).includes(q));
     if (sort === 'name') list.sort((x, y) => _cmp(x.name, y.name));
     const gone = lists.deleted && !q ? `
@@ -120,7 +120,7 @@ const Playlists = (() => {
       Decades.mark();
     };
     if (!own.length) {
-      if (decades && q) return set(`<p class="text-sm text-outline">${esc(say('common.nothing_matches'))}</p>${gone}`);
+      if (q && Decades.any()) return set(`<p class="text-sm text-outline">${esc(say('common.nothing_matches'))}</p>${gone}`);
       return set(`<div class="text-center py-16"><i class="bi ${ICON} text-5xl text-outline block mb-5"></i>
         <h4 class="text-on-surface font-medium text-lg">${esc(say('playlists.none'))}</h4>
         <p class="text-sm text-on-surface-v mt-2 mb-6">${esc(say('playlists.none_about'))}</p>
@@ -302,6 +302,7 @@ const Playlists = (() => {
 
   function _facts() {
     const { items } = page;
+    if (page.decade !== undefined && page.tracks > items.length) { $('playlist-facts').innerHTML = _chip(inIt(page.tracks)) + _chip(fmtLength(page.duration)); return; }  // only its first ones are here
     $('playlist-facts').innerHTML = items.length ? _chip(inIt(items.length, items.filter(isEpisode).length)) + _chip(fmtLength(items.reduce((sum, i) => sum + (i.can_play === false ? 0 : i.duration), 0))) : _chip(say(page.decade === undefined ? 'playlists.no_tracks_yet' : 'decades.none'));
   }
 
@@ -347,7 +348,7 @@ const Playlists = (() => {
           <span class="flex-1">${esc(say('playlists.lost', { n: gone }))}</span>
           <button data-on-click="Playlists.removeGone()">${esc(say('playlists.lost_remove', { n: gone }))}</button></div>` : ''}
         <div data-rows class="pl-lines bg-surface-low rounded-lg px-3 py-1">${page.items.slice(0, shown).map(_lineHtml).join('')}</div>
-        ${shown < page.items.length ? '<div id="playlist-more" class="h-12"></div>' : ''}`;
+        ${shown < page.items.length ? '<div id="playlist-more" class="h-12"></div>' : page.decade !== undefined && page.tracks > page.items.length ? `<p class="mt-4 text-sm text-on-surface-v">${esc(say('decades.first', { shown: page.items.length, total: page.tracks }))}</p>` : ''}`;
     });
     mark();
     const end = $('playlist-more');
@@ -395,7 +396,7 @@ const Playlists = (() => {
     _drawLines();
   }
 
-  const play = (how = {}) => page && (page.decade === undefined ? playerCommand('play', { playlist: page.id, ...how }) : Decades.begin(page.id, page.decade, how));
+  const play = (how = {}) => page && playerCommand('play', { playlist: page.id, ...how });
   const queue = () => page && _queueAdd({ playlist: page.id }, 'end');
 
   /** A change of the open playlist: `apply` makes the new lines of the old ones. Shown at once; what was not done goes back when all have their answer. */
@@ -764,7 +765,7 @@ const Playlists = (() => {
 
   if ($('playlist-body')) _listen();  // the lab has the buttons of a track, not the page
   return {
-    draw, decadesCame, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
+    draw, decadesCame, started: (body, state) => Decades.begun(body, state), open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
     nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || Decades.playlistName(id),
     trackButtons, lineButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, sort: () => sort,
     get SORTS() { return [['changed', esc(say('playlists.sort_changed'))], ['name', esc(say('playlists.sort_name'))]]; },  // for HTML (browse.js)

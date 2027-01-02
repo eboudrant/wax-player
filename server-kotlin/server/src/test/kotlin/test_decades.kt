@@ -63,7 +63,7 @@ class DecadesTest : TestCase() {
         val id = decades.idOf(1990)
         assertEqual(id, "decade-1990-main")
         val page = playlists.get(id)
-        assertEqual(listOf(page["name"], page.int("tracks"), page["decade"], page["covers"]), listOf("1990s", 14, 1990, listOf("cover3", "cover2", "cover1")))
+        assertEqual(listOf(page["name"], page.int("tracks"), page["decade"], page["covers"]), listOf("1990s", 14, 1990, listOf("cover2", "cover3", "cover1")))
         assertEqual(page.list<Dict>("items").map { i -> i.int("album_id") }.distinct(), listOf(3, 2, 1))  // by year, then by artist
         assertEqual(page.list<Dict>("items")[0]["year"], 1991)
         assertEqual(playlists.listing()["playlists"], listOf<Any?>())
@@ -109,6 +109,29 @@ class DecadesTest : TestCase() {
         assertEqual(playlists.listing().list<Dict>("playlists").map { p -> p["name"] }, listOf("1990s"))
         assertEqual(playlists.change(id, "delete", dictOf()).int("tracks"), 12)
         assertEqual(playlists.change(id, "restore", dictOf())["decade"], 1990)
+    }
+
+    @Test fun test_incognito_it_plays_and_nothing_is_kept_and_a_fault_is_not_heard_of() {
+        album(1, 1994, 12)
+        val id = decades.idOf(1990)
+        decades.played(id, true)
+        assertEqual(playlists.listing()["playlists"], listOf<Any?>())
+        assertEqual(shown()[0]["made"], false)
+        c.execute("ALTER TABLE u.playlists RENAME TO away")
+        decades.played(id, false)
+        c.execute("ALTER TABLE u.away RENAME TO playlists")
+        decades.played(id, false)
+        assertEqual(shown()[0]["made"], true)
+    }
+
+    @Test fun test_a_large_one() {
+        for (n in 1..3) album(n, 1990 + n, 2000)
+        val id = decades.idOf(1990)
+        val page = playlists.get(id)
+        assertEqual(listOf(page.int("tracks"), page.list<Dict>("items").size), listOf(6000, decades.MOST_LINES))
+        assertEqual(playlists.toPlay(id).first.size, 6000)
+        refused(409) { playlists.toPlay(id, most = 5999) }
+        assertEqual(playlists.toPlay(id, most = 6000).first.size, 6000)
     }
 
     @Test fun test_each_profile_has_its_own() {

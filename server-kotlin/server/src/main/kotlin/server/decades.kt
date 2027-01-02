@@ -8,11 +8,18 @@ import base.*
  * is a playlist like the others, without lines; what is in it is read from the library each time it is asked for, by the year that its albums show.
  * It is made by playing it (`made`), and comes among the playlists then. Before that its page can be looked at all the same. */
 object decades {
+    val log = logging.getLogger("wax-player")
+
     val EARLY = 1950  // all before it stand in one, whose number is 0
     val LEAST = 10  // tracks, before a decade is offered; one that was made stays
     val _ID = re.compile("decade-([0-9]{4})-(.+)")
     val FOLLOWS = "this playlist follows your library by itself, so its tracks cannot be changed"
-    val ORDER = "a.year, name_order(a.artist), name_order(a.title), a.id, t.album_disc, ${database.TRACK_NO}, t.path"
+    val MOST_LINES = 5000  // on its page: `tracks` says how many there are, and playing it takes all
+
+    // its albums in their order first, then their tracks: names are compared once for each album, not for each track
+    val _ALBUMS = "WITH al AS MATERIALIZED (SELECT id, title, art_hash, year, ROW_NUMBER() OVER (ORDER BY year, name_order(artist), name_order(title), id) AS n" +
+        " FROM albums WHERE year BETWEEN ? AND ?)"
+    val _TRACKS = " FROM al a JOIN tracks t ON t.album_id = a.id ORDER BY a.n, t.album_disc, ${database.TRACK_NO}, t.path"
 
     fun idOf(of: Int): String = "decade-${of.toString().padStart(4, '0')}-${profiles.current()}"
 
@@ -57,7 +64,7 @@ object decades {
             from, to,
         ).fetchone()!!
         val covers = c.execute(
-            "SELECT a.art_hash FROM albums a WHERE a.year BETWEEN ? AND ? AND a.art_hash != '' ORDER BY a.year, name_order(a.artist), name_order(a.title), a.id LIMIT ?",
+            "SELECT a.art_hash FROM albums a WHERE a.year BETWEEN ? AND ? AND a.art_hash != '' ORDER BY a.year, a.id LIMIT ?",
             from, to, playlists.COVERS,
         ).map { r -> r[0] }
         // another number once the library has other music of it, the same one after a restart; one more with each change of its name
@@ -74,17 +81,33 @@ object decades {
     fun lines(c: sqlite3.Connection, of: Int): List<Dict> {
         val (from, to) = _years(of)
         return c.execute(
-            "SELECT t.id AS item, t.id, ${database.TITLE} AS title, ${database.ARTIST} AS artist, a.title AS album, t.album_id, a.art_hash, t.duration, a.year," +
-            " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked" +
-            " FROM albums a JOIN tracks t ON t.album_id = a.id WHERE a.year BETWEEN ? AND ? ORDER BY $ORDER LIMIT ?",
-            from, to, playlists.MOST_LINES,
+            _ALBUMS + " SELECT t.id AS item, t.id, ${database.TITLE} AS title, ${database.ARTIST} AS artist, a.title AS album, t.album_id, a.art_hash, t.duration, a.year," +
+            " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked$_TRACKS LIMIT ?",
+            from, to, MOST_LINES,
         ).fetchall().map { r -> dictOf(*r.toDict().pairs, "liked" to truthy(r["liked"])) }
     }
 
     /** The numbers of its tracks, for the queue. */
     fun tracks(of: Int): List<Long> {
         val (from, to) = _years(of)
-        return database.query("SELECT t.id FROM albums a JOIN tracks t ON t.album_id = a.id WHERE a.year BETWEEN ? AND ? ORDER BY $ORDER", from, to).map { r -> r.long("id") }
+        return database.query("$_ALBUMS SELECT t.id$_TRACKS", from, to).map { r -> r.long("id") }
+    }
+
+    /** How many there are, without reading them. */
+    fun count(of: Int): Long {
+        val (from, to) = _years(of)
+        return database.query("SELECT COALESCE(SUM(track_count), 0) AS n FROM albums WHERE year BETWEEN ? AND ?", from, to)[0].long("n")
+    }
+
+    /** One that may be a decade's began to play. Nobody hears of a fault in this: the music plays. `quiet`: this person is incognito, so nothing is kept. */
+    fun played(playlist: String, quiet: Boolean) {
+        if (!quiet) {
+            try {
+                made(playlist)
+            } catch (e: Exception) {
+                log.warning("playlists: one of a decade was not made: %s", traceback.kindName(e))
+            }
+        }
     }
 
     /** It was played: it stands among the playlists from now on. One that was deleted is a new one. Not when the profile has all the playlists it may have. */

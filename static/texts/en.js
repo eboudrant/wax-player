@@ -948,9 +948,14 @@ Texts.add('en', {
   'decades.play_early': 'Play music from before 1950, shuffled',
   'decades.pause': 'Pause the {year}s',
   'decades.pause_early': 'Pause the music from before 1950',
+  // the same button while it is paused
+  'decades.resume': 'Go on with the {year}s',
+  'decades.resume_early': 'Go on with the music from before 1950',
   'decades.plays': 'Playing the {year}s, shuffled',
   'decades.plays_early': 'Playing music from before 1950, shuffled',
   'decades.none': 'No tracks now',
+  // under the tracks, when there are more than are shown
+  'decades.first': 'These are the first {shown} of {total} tracks. Play and Shuffle take all of them.',
   'decades.follows': 'New music from the {year}s goes in by itself. By the year in your files.',
   'decades.follows_early': 'New music from before 1950 goes in by itself. By the year in your files.',
   'playlists.sort_changed': 'Recent',

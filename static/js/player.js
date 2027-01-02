@@ -235,6 +235,7 @@ async function playerCommand(cmd, body = {}, patience = 0) {
       _toldError = s.error;
     }
     _applyState(s, sent);
+    if (cmd === 'play' && r.ok && sent === WaxZone.get()) Playlists.started?.(body, s);
   } catch (e) {
     toast(failureText(e), 'error');
   }

@@ -2183,7 +2183,7 @@ object handler {
                     val item = body["item"]
                     val (ids, start) = _fromPlaylist(body, item)
                     val playing = pl.playTracks(ids, if (item == null) null else start, body["shuffle"] == true)
-                    decades.made(str(body["playlist"]))  // not in Python: the first time one of a decade plays
+                    decades.played(str(body["playlist"]), pl.incognito)  // not in Python: the first time one of a decade plays
                     return playing
                 }
                 if ("album_id" in body) {

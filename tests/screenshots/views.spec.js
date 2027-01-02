@@ -10367,10 +10367,15 @@ test.describe('playlists', () => {
     await page.evaluate(() => Playlists.load?.());
     expect(await own.allTextContents()).toEqual(before);  // made, and it has its tile
     await play.click();
-    await expect(play).toHaveAccessibleName(`Play the ${said}, shuffled`);
+    await expect(play).toHaveAccessibleName(`Go on with the ${said}`);
     expect(await page.evaluate(() => playerState.playing)).toBe(false);
     await play.press('Enter');
     await expect(play).toHaveAccessibleName(`Pause the ${said}`);
+    const first = cards.nth(0).locator('.dec-play');  // the tab is drawn again once its playlist is made: the button keeps the focus
+    await first.press('Enter');
+    await expect(first).toHaveAccessibleName(`Pause the ${some[0][0]}`);
+    await page.waitForLoadState('networkidle');
+    await expect(first).toBeFocused();
 
     await page.locator('#filter-input').fill(said.slice(0, 4));  // the search finds them too
     await expect(cards).toHaveCount(1);
@@ -10381,6 +10386,7 @@ test.describe('playlists', () => {
     await name(0).focus();  // one stop for Tab, arrows from name to name
     await page.keyboard.press('ArrowRight');
     await expect(name(1)).toBeFocused();
+    expect(await cards.nth(1).evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');  // seen round the whole tile
     await page.keyboard.press('Tab');
     await expect(cards.nth(1).locator('.dec-play')).toBeFocused();
     await name(last).click();

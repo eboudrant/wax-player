@@ -230,10 +230,10 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
     fun toPlay(playlist: String, item: Any? = null, most: Int? = null): Pair<List<Long>, Int> {
         val decade = decades.ofId(playlist)
         if (decade != null) {
-            val ids = decades.tracks(decade)
-            if (most != null && len(ids) > most) {
+            if (most != null && decades.count(decade) > most) {
                 throw PlaylistError("from outside, a queue holds ${s(most)} tracks at most", 409)
             }
+            val ids = decades.tracks(decade)
             if (ids.isEmpty()) {
                 throw PlaylistError("this playlist is empty", 409)
             }
