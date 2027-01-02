@@ -367,7 +367,7 @@ body { overscroll-behavior: none; }
 
 /* ── THE KEYBOARD ON CARDS AND ROWS (keys.js) ───────────────
    the title has the focus, the ring goes round what it stands for; what a mouse sees when it is over a row, a keyboard sees too */
-[data-act], .pl-handle, .person-handle { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
+[data-act], .pl-handle, .person-handle, [data-marks] [data-tip] { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
 .queue-drawer [data-act] { scroll-margin: 3rem 0; }
 [data-act="row"]:focus { outline: none; }
 /* the keyboard's place, in the theme's colour instead of the browser's blue; :where: any rule of its own for something wins */
@@ -1509,6 +1509,8 @@ button.power-btn:hover { color: rgb(var(--wx-primary)); background: rgb(var(--wx
 .tl-col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: default; }
 .tl-col > span { display: block; width: 100%; max-width: 24px; background: rgb(var(--wx-primary)); border-radius: 4px 4px 0 0; }
 .tl-col:hover > span { background: rgb(var(--wx-chart-hover)); }
+[data-marks] [data-tip]:focus { outline: none; }
+[data-marks] [data-tip]:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: 3px; }
 .tl-x { position: relative; height: 1.5rem; margin: 6px 0 0 44px; font-size: var(--wx-text-3xs); color: rgb(var(--wx-outline)); }
 .tl-x > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .hm { display: grid; grid-template-columns: 2.25rem repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
