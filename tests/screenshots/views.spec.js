@@ -1897,6 +1897,75 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
   });
 
+  test('a label is hidden: it leaves the list, its albums stay, and it comes back by Undo or in Settings', async ({ page }) => {
+    await openLibrary(page, { labels: true, can: ['hidden_labels'] });
+    await page.locator('#browse-tabs [data-mode="labels"]').click();
+    const body = page.locator('#browse-body'), names = body.locator('.browse-card h3'), rest = await body.locator('.label-rest').textContent();
+    const more = name => body.getByRole('button', { name: `More about ${name}`, exact: true });
+    await more('Lopsided Lantern').click();
+    await expect(page).toHaveScreenshot('label-menu.png');
+    await page.getByRole('menuitem', { name: 'Hide this label' }).press('Enter');
+    await expect(names).toHaveText(['Kettledrum & Moth', 'Ninth Umbrella Records']);
+    await expect(more('Ninth Umbrella Records')).toBeFocused();  // the next one
+    await expect(body.locator('.label-rest')).toHaveText(rest);  // its albums are not "not known"
+    await expect(page.locator('.toast-text')).toHaveText('Lopsided Lantern is hidden');
+    await page.locator('.toast-do').press('Enter');
+    await expect(names).toHaveCount(3);
+    await expect(more('Lopsided Lantern')).toBeFocused();
+
+    await body.locator('.browse-card', { hasText: 'Kettledrum' }).click();  // on its own page
+    await more('Kettledrum & Moth').click();
+    await page.getByRole('menuitem', { name: 'Hide this label' }).click();
+    await expect(page).toHaveURL(/#library\/labels$/);
+    await expect(page.locator('#browse-tabs .active')).toBeFocused();
+    await expect(names).toHaveText(['Lopsided Lantern', 'Ninth Umbrella Records']);
+    await body.locator('.label-line', { hasText: 'Ferrywhistle' }).locator('.label-more').click();  // one with a single album
+    await page.getByRole('menuitem', { name: 'Hide this label' }).click();
+    await expect(body.locator('.label-line')).toHaveCount(1);
+    await expect(page).toHaveURL(/#library\/labels$/);
+
+    await page.goto('/#album/8');
+    await expect(page.locator('.album-chips [data-label]')).toHaveText('Ferrywhistle');
+    await expect(page.locator('.album-chips').getByRole('link', { name: 'Ferrywhistle' })).toHaveCount(0);  // it leads nowhere
+
+    await page.goto('/#settings/labels');
+    const hidden = page.locator('#settings-hidden-labels');
+    await expect(hidden.getByRole('button')).toHaveCount(2);
+    await page.evaluate(() => Toasts.clear());
+    await expect(page.locator('.toast-text')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('settings-hidden-labels.png');
+    await hidden.getByRole('button', { name: 'Show again: Ferrywhistle' }).press('Enter');
+    await expect(hidden.getByRole('button', { name: 'Show again: Kettledrum & Moth' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(hidden).toHaveText('No label is hidden.');
+    await page.goto('/#settings');
+    await expect(page.locator('[data-settings-cat="labels"]')).toBeHidden();
+  });
+
+  test('Settings > Hidden labels follows what another browser does, and each button works after that', async ({ page }) => {
+    const opts = { labels: true, can: ['hidden_labels'], hidden: { 'lopsided lantern': true, 'kettledrum & moth': true } };
+    await mockApi(page, opts);
+    await page.goto('/#settings/labels');  // the library stands on its albums
+    const names = page.locator('#settings-hidden-labels [data-name]'), turn = n => page.evaluate(t => { playerState.labels_turn = t; Labels.seen({ running: true, done: t, total: 99 }); }, n);
+    await expect(names).toHaveCount(2);
+    await turn(1);
+    await names.first().click();
+    await expect(names).toHaveCount(1);
+    await turn(2);
+    await names.first().click();
+    await expect(page.locator('#settings-hidden-labels')).toHaveText('No label is hidden.');
+    opts.hidden.ferrywhistle = true;  // in another browser
+    await turn(3);
+    await expect(names).toHaveCount(1);
+  });
+
+  test('a server that cannot hide labels: no menu', async ({ page }) => {
+    await openLibrary(page, { labels: true });
+    await page.locator('#browse-tabs [data-mode="labels"]').click();
+    await expect(page.locator('.browse-card')).toHaveCount(3);
+    await expect(page.locator('.label-more')).toHaveCount(0);
+  });
+
   test('a label opened by its address, with a name of any kind', async ({ page }) => {
     const name = 'The <b>Very</b> Long & Winding "Recording" Company of the Upper Lakes / Lower Hills';
     await mockApi(page, { labels: [{ id: 'long / "one"', name, count: 2, albums: [1, 2] }, { id: '$$ & $\' tapes', name: '$$ & $\' Tapes', count: 2, albums: [3, 4] }, { id: 'gone', name: 'Gone', count: 1, albums: [999] }] });
@@ -8190,6 +8259,108 @@ test.describe('new versions (updates.js)', () => {
     await page.reload();
     await expect(page.locator('#updates-version')).toBeVisible();
     await expect(box).toBeEmpty();  // nothing for who may not read it
+  });
+
+  /** As server-kotlin/shared/memory.md: a calm night's number that rises for a day after a start, and more by day. */
+  const memoryOf = range => {
+    const [whole, every] = { day: [86400, 300], week: [604800, 3600], month: [2592000, 10800], quarter: [7948800, 28800] }[range];
+    const now = 1796464800, from = now - whole, MB = 1048576, points = [];
+    const starts = [{ at: now - Math.floor(whole * 0.7), clean: false, updated: null }, { at: now - Math.floor(whole * 0.4), clean: true, updated: 'app-2027.9' }];
+    for (let t = from; t <= now; t += every) {
+      const start = starts.filter(s => s.at <= t).pop()?.at ?? from - whole * 0.3;
+      if (t > starts[0].at - 5 * every && t < starts[0].at) continue;  // it was off: a hole
+      const calm = 42 + 16 * (1 - Math.exp(-(t - start) / 86400)) + ((t - start) / 2592000) * 12;
+      const busy = 7 * Math.abs(Math.sin(t / 9000)) + 4 * Math.abs(Math.sin(t / 2100));
+      const mean = Math.round((calm + busy) * MB);
+      points.push(range === 'day' ? [t, mean, mean, mean] : [t, Math.round(calm * MB), mean, Math.round((calm + busy * 2.2) * MB)]);
+    }
+    const of = (n, how) => points.reduce((a, p) => how(a, p[n]), points[0][n]);
+    return { range, now, from, every, bytes: 61 * MB, high: 200 * MB, since: from, points, starts, lowest: of(1, Math.min), highest: of(3, Math.max),
+      mean: points.reduce((a, p) => a + p[2], 0) / points.length };
+  };
+
+  const chartTap = (box, pointerType) => box.locator('#memory-chart').evaluate((el, kind) => {
+    const r = el.getBoundingClientRect(), at = { clientX: r.left + r.width * 0.8, clientY: r.top + 40, pointerType: kind, bubbles: true };
+    for (const what of ['pointerdown', 'pointerup', 'pointerleave']) el.dispatchEvent(new PointerEvent(what, at));
+  }, pointerType);
+
+  test('Settings > Updates: how much memory the server uses, closed at first, asked for only when it is opened', async ({ page }) => {
+    await mockApi(page);
+    const asked = [];
+    await page.route('**/api/log', r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [], memory: 61.4 * 1048576 } }));
+    await page.route('**/api/log/memory?*', r => {
+      const range = new URL(r.request().url()).searchParams.get('range');
+      asked.push(range);
+      return r.fulfill({ json: memoryOf(range) });
+    });
+    await page.goto('/#settings/updates');
+    const box = page.locator('#updates-memory');
+    await expect(box.locator('#memory-now')).toHaveText('61 MB');
+    await expect(box.locator('#memory-chart')).toHaveCount(0);
+    await page.goto('/#settings');
+    await page.locator('#settings-find').fill('ram');
+    await page.locator('#settings-results').getByRole('option', { name: 'Server memory' }).click();
+    await expect(box.locator('#memory-now')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(asked).toEqual([]);
+    await bare(page);
+    await expect(box).toHaveScreenshot('settings-memory-closed.png');
+    await box.locator('summary').click();
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest \d+ MB, average \d+ MB, lowest \d+ MB$/);
+    await expect(box.locator('.mem-start')).toHaveCount(2);
+    await expect(box.locator('.mem-high')).toHaveCount(0);  // far from it
+    await expect(box.locator('polyline')).toHaveCount(2);  // nothing is drawn where nothing was noted
+    await expect(box).toHaveScreenshot('settings-memory-day.png');
+    await box.getByRole('button', { name: '3 months' }).click();
+    await expect(box.getByRole('button', { name: '3 months' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(box.locator('.mem-band')).toHaveCount(2);
+    await expect(box).toContainText('after it had ended unexpectedly');
+    await expect(box).toHaveScreenshot('settings-memory-quarter.png');
+    const chart = await box.locator('#memory-chart').boundingBox();
+    await page.mouse.move(chart.x + chart.width * 0.8, chart.y + 50);
+    await expect(box.locator('#memory-says')).toHaveText(/ at .*: \d+ MB \(\d+ MB to \d+ MB\)$/);
+    const told = box.getByRole('status');
+    await expect(told).toHaveText(/^Highest .*\. 2 starts, the last: Updated to app-2027\.9$/);  // as the range was loaded, and nothing since
+    await page.mouse.move(0, 0);
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    const slider = box.getByRole('slider', { name: 'Server memory' });
+    await slider.focus();
+    await page.keyboard.press('ArrowLeft');  // the newest step first, then earlier ones
+    await expect(slider).toHaveAttribute('aria-valuetext', /^Week of .*, highest \d+ MB$/);
+    await page.keyboard.press('Home');
+    await expect(slider).toHaveAttribute('aria-valuenow', '1');
+    await expect(told).toHaveText(/^Highest/);
+    await page.keyboard.press('Escape');
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    await expect(slider).toHaveAttribute('aria-valuetext', /^Highest/);
+    await expect(slider).toHaveAttribute('aria-valuenow', await slider.getAttribute('aria-valuemax'));
+    await chartTap(box, 'touch');
+    await expect(box.locator('#memory-says')).toHaveText(/ MB to /);  // the finger is gone, and it stays
+    await box.locator('#memory-body p').last().dispatchEvent('pointerdown', { bubbles: true });
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    expect(asked).toEqual(['day', 'quarter']);
+    const much = memoryOf('week');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: { ...much, points: much.points.map(p => [p[0], ...p.slice(1).map(n => n * 2)]) } }));
+    await box.getByRole('button', { name: 'Week' }).click();
+    await expect(box.locator('.mem-high')).toHaveCount(1);
+    await expect(box).toContainText('Over 200 MB for long is worth a look.');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: { ...memoryOf('week'), points: [], starts: [] } }));
+    await box.getByRole('button', { name: 'Week' }).click();
+    await expect(box).toContainText('No data yet');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ status: 500, json: { error: 'no' } }));
+    await box.getByRole('button', { name: 'Month', exact: true }).click();
+    await expect(box).toContainText('Could not be loaded');
+    await expect(told).toHaveText('Could not be loaded');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: memoryOf('month') }));
+    await box.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(slider).toBeFocused();
+    await page.route('**/api/log', r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [] } }));
+    await page.reload();
+    await expect(page.locator('#updates-log a')).toBeVisible();
+    await expect(box).toBeEmpty();  // a server that does not count it
+    await page.goto('/#settings');
+    await page.locator('#settings-find').fill('server memory');
+    await expect(page.locator('#settings-results')).not.toContainText('Server memory');
   });
 
   test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {

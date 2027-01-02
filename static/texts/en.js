@@ -680,6 +680,34 @@ Texts.add('en', {
   'updates.auto_only_home': 'You can do this only on your local network.',
   // before a field with a time: "after [04:00]"
   'updates.auto_after': 'after',
+  'updates.memory': 'Server memory',
+  'updates.memory_day': 'Day',
+  'updates.memory_week': 'Week',
+  'updates.memory_month': 'Month',
+  'updates.memory_quarter': '3 months',
+  'updates.memory_loading': 'Loading',
+  'updates.memory_none': 'No data yet',
+  'updates.memory_failed': 'Could not be loaded',
+  'updates.memory_again': 'Try again',
+  // {low}, {high}, {mean}, {size}: sizes, as "62 MB"
+  'updates.memory_sum': 'Highest {high}, average {mean}, lowest {low}',
+  'updates.memory_between': '{mean} ({low} to {high})',
+  // {when}: a day and a time
+  'updates.memory_point': '{when}: {size}',
+  // {from}, {to}: times of the day
+  'updates.memory_hour': '{from} to {to}',
+  'updates.memory_week_of': 'Week of {day}',
+  // {when}: one of the two before, or a day
+  'updates.memory_step': '{when}, highest {high}',
+  'updates.memory_step_none': '{when}, no data',
+  'updates.memory_updated': 'Updated to {version}',
+  'updates.memory_restarted': 'Restarted',
+  // {last}: one of the two above, or the next one
+  'updates.memory_starts': { one: '{n} start: {last}', other: '{n} starts, the last: {last}' },
+  'updates.memory_killed': 'Started again after it had ended unexpectedly',
+  'updates.memory_killed_at': 'Started again on {when}, after it had ended unexpectedly',
+  'updates.memory_high': 'Over {high} for long is worth a look.',
+  'updates.memory_holds': 'Files that the system keeps in memory are not counted.',
   'updates.log': 'Server log',
   'updates.log_about': { one: 'What the server did in the last {n} day, to find out what went wrong.', other: 'What the server did in the last {n} days, to find out what went wrong.' },
   'updates.log_save': 'Save the log',
@@ -798,6 +826,19 @@ Texts.add('en', {
   'common.back_esc': 'Back (Esc)',
   'common.open': 'Open',
   'common.undo': 'Undo',
+  // record labels that are left out of the list. {name}: a label
+  'labels.hide': 'Hide this label',
+  'labels.hidden': 'Hidden labels',
+  'labels.hidden_about': 'They are not in the list of labels. Their albums stay in your library.',
+  'labels.how_many': { one: '{n} label', other: '{n} labels' },
+  'labels.is_hidden': '{name} is hidden',
+  'labels.is_back': '{name} is in the list again',
+  'labels.more_about': 'More about {name}',
+  'labels.none_hidden': 'No label is hidden.',
+  'labels.not_saved': 'This did not work. Try again.',
+  'labels.show_again': 'Show again',
+  // the same button for a screen reader: it begins with the words that are seen
+  'labels.show_again_name': 'Show again: {name}',
   // spoken only: the button "Remove" beside a line
   'common.remove_name': 'Remove {name}',
   'common.rename': 'Rename',

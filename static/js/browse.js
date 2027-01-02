@@ -270,14 +270,15 @@ function _groupCardHtml(g, icon, onclick, round = false) {
 const _CARD_GRID = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-6 gap-y-10';
 const _ARTIST_GRID = 'grid grid-cols-3 md:grid-cols-4 lg:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-5 gap-y-8';  // many more artists than genres
 
-function _browseHeaderHtml(crumbs, title, count, whole = false) {
+/** `more`: a button behind them, as HTML. */
+function _browseHeaderHtml(crumbs, title, count, whole = false, more = '') {
   const path = crumbs.map(([label, hash]) => `<a class="album-back" href="${esc(hash)}">${esc(label)}</a>`).join('<i class="bi bi-chevron-right text-3xs text-outline-v"></i>');
   return `
     <div class="mb-8">
       <div class="flex flex-wrap items-center gap-2 mb-2">${path}</div>
       <div class="flex flex-wrap items-baseline gap-x-3 min-w-0">
         <h2 class="font-headline font-bold text-3xl text-on-surface ${whole ? 'line-clamp-2 break-words' : 'truncate'} max-w-full" data-page-name>${esc(title)}</h2>
-        <span class="font-label text-xs text-outline uppercase tracking-widest shrink-0">${esc(count)}</span>
+        <span class="font-label text-xs text-outline uppercase tracking-widest shrink-0">${esc(count)}</span>${more}
       </div>
     </div>`;
 }

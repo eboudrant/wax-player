@@ -215,6 +215,9 @@
         <a href="#settings/tidy" class="settings-cat" data-settings-cat="tidy"><i class="bi bi-stars"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Tidy up</span><span class="settings-cat-sum" data-settings-sum="tidy"></span></span>
           <span data-settings-badge="tidy"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/labels" class="settings-cat hidden" data-settings-cat="labels"><i class="bi bi-eye-slash"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name" data-say="labels.hidden">Hidden labels</span><span class="settings-cat-sum" data-settings-sum="labels"></span></span>
+          <span data-settings-badge="labels"></span><i class="bi bi-chevron-right settings-chev"></i></a>
         <p class="settings-group">Your data</p>
         <a href="#settings/history" class="settings-cat" data-settings-cat="history"><i class="bi bi-clock-history"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Listening history</span><span class="settings-cat-sum" data-settings-sum="history"></span></span>
@@ -395,6 +398,14 @@
         </div>
       </section>
 
+      <!-- record labels that are left out of the list (labels.js renderHidden) -->
+      <section class="settings-page" data-settings-page="labels">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title" tabindex="-1" data-say="labels.hidden">Hidden labels</h2>
+        <p class="text-sm text-outline mb-5" data-say="labels.hidden_about">They are not in the list of labels. Their albums stay in your library.</p>
+        <div id="settings-hidden-labels" class="bg-surface-low rounded-lg py-1"></div>
+      </section>
+
       <section class="settings-page" data-settings-page="history">
         <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
         <h2 class="settings-title">Listening history</h2>
@@ -464,6 +475,7 @@
         <h2 class="settings-title" data-say="updates.title">Updates</h2>
         <p class="text-sm text-outline mb-1" data-say="updates.about">The version that runs and the latest one. In Docker, the update is a button here.</p>
         <div id="updates-settings"></div>
+        <div id="updates-memory" class="hidden" data-home></div>
         <div id="updates-log" data-home></div>
       </section>
     </div>
@@ -1151,6 +1163,7 @@
 <script src="/static/js/qr.js"></script>
 <script src="/static/js/invite.js"></script>
 <script src="/static/js/release-notes.js"></script>
+<script src="/static/js/memorychart.js"></script>
 <script src="/static/js/updates.js"></script>
 <script src="/static/js/calibrate.js"></script>
 <script src="/static/js/devicetest.js"></script>
