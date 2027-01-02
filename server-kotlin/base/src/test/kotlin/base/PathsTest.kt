@@ -96,6 +96,11 @@ class PathsTest {
                 os.fsync(it.fileno())
             }
             assertThrows(FileExistsError::class.java) { os.open(at, os.O_WRONLY or os.O_CREAT or os.O_EXCL) }
+            val link = os.path.join(tmp, "link")
+            os.symlink(at, link)
+            os.close(os.open(link, os.O_RDONLY))
+            assertThrows(OSError::class.java) { os.open(link, os.O_RDONLY or os.O_NOFOLLOW) }
+            os.close(os.open(at, os.O_RDONLY or os.O_NOFOLLOW or os.O_NONBLOCK))
             with_(open(at, "rb")) { f ->
                 assertArrayEquals(b("a\n"), f.readline())
                 assertEquals(2L, f.tell())

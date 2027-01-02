@@ -262,6 +262,23 @@ def both(servers, door: bool, data: bytes, whole: bool = True) -> tuple[bytes, b
 OF_A_BODY = re.compile(r'(?:(?:Content-Length: \d+|ETag: W/"[0-9a-f]{32}")(?: \| |$))+')
 
 
+WAIT = re.compile(rb"\r\nRetry-After: (\d+)\r\n")
+
+
+def _a_second_later(one: bytes, two: bytes) -> bytes | None:
+    """The first answer with the second's seconds, where both say how long to wait and are one second apart: in the header, in `wait` and in its sentence."""
+    a, b = WAIT.search(one), WAIT.search(two)
+    if not a or not b or abs(int(a[1]) - int(b[1])) != 1:
+        return None
+    head, _, body = one.partition(b"\r\n\r\n")
+    body = re.sub(rb'("wait": )%s\b' % a[1], rb"\g<1>" + b[1], body)
+    body = re.sub(rb"(try again in )%s( seconds?)" % a[1], rb"\g<1>" + b[1] + rb"\g<2>", body)
+    return head.replace(b"Retry-After: " + a[1], b"Retry-After: " + b[1]) + b"\r\n\r\n" + body
+
+
+AGAIN: collections.Counter = collections.Counter()  # the routes that were asked once more, and how often
+
+
 def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, str, str] | None:
     """Asks both, and says where they differ. A route of new.txt is asked of Kotlin's server alone: it has to answer, and not with an error inside."""
     if feature := new_features.asked(data):
@@ -272,6 +289,20 @@ def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, 
     one, two = both(servers, door, data, whole)
     routes.note_bytes(data, one, two)
     found = difference(servers, one, two, data, door)
+    if found and (wait := _a_second_later(one, two)):  # the seconds to wait after wrong PINs are counted down: one of them may be a second further
+        found = difference(servers, wait, two, data, door)
+        if found:  # "1 second" beside "2 seconds", or 10 beside 9 and so another length: not in the same moment again
+            AGAIN["a wait"] += 1
+            one, two = both(servers, door, data, whole)
+            found = difference(servers, _a_second_later(one, two) or one, two, data, door)
+    chosen = found and found[0] == "body" and b" /api/browser/select " in data.partition(b"\r\n")[0]
+    if chosen and (b"is not answering" in unpacked(one)) != (b"is not answering" in unpacked(two)):
+        # one of them alone says so, and status and headers are the same. These words stay until a player asks its device again, each in its own
+        # moment. Choosing it makes both ask at once: after that they agree
+        AGAIN["/api/browser/select"] += 1
+        time.sleep(0.5)
+        one, two = both(servers, door, data, whole)
+        found = difference(servers, one, two, data, door)
     if found and found[0] == "headers" and data.startswith(b"HEAD ") and all(OF_A_BODY.fullmatch(x) for x in found[1:]):
         # the length or the name of a body that is not sent: it may hold the time, or an id made by chance. So the body is looked at
         data = b"GET " + data.removeprefix(b"HEAD ")
@@ -312,6 +343,7 @@ class Found:
         for field, n in new_features.TAKEN.items():
             print(f"new, {n} times: {field}")
         routes.keep()
+        print(f"asked once more: {sum(AGAIN.values())}")
         print(f"{self.counted} counted, {len(self.new)} differ")
         return 1 if self.new else 0
 

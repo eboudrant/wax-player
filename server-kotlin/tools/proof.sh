@@ -4,7 +4,7 @@
 #   Then, beside Python's server of the same commit (python3 server.py, in the folder above):
 #     cases    base's own cases, as the program TESTS (else `tests` beside PROGRAM; `linux.sh build` makes both)
 #     start    an empty data folder: first answer, scan, second start, end
-#     pair     raw requests and made-up paths (tools/pair.py)
+#     pair     raw requests and made-up paths (tools/pair.py; SHARE=2/6 is the part of the second of six machines, and never the whole proof: exit code 3)
 #     both     the same steps to both (both.py)
 #     jam, device, crowd, episodes   both.py's longer steps, each by itself
 #     restore  a backup of one restored in the other (tools/restore.py)

@@ -134,7 +134,7 @@ const Podcasts = (() => {
           <p class="pod-says">${isOn(e.id) ? `<i class="bi ${plays(e.id) ? 'bi-volume-up-fill' : 'bi-pause-fill'}" aria-hidden="true"></i>` : e.played ? '<i class="bi bi-check-lg" aria-hidden="true"></i>' : ''}${e.played ? '<span class="sr-only">Played, </span>' : ''}${beside(esc(from), e, time)}${e.bookmarks ? `<span class="pod-marks" role="img" aria-label="${plural(e.bookmarks, 'bookmark')}"><i class="bi bi-bookmark-fill"></i>${e.bookmarks.toLocaleString()}</span>` : ''}</p>
           ${begun(e) ? bar(e) : ''}
         </div>
-        <span class="pod-end">${long && !from ? `<span class="pod-length tabular-nums"><span class="sr-only">Length </span>${long}</span>` : ''}${heartButton('episode', e.id, e.liked, 'text-lg')}<button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></span>
+        <span class="pod-end">${long && !from ? `<span class="pod-length tabular-nums"><span class="sr-only">Length </span>${long}</span>` : ''}${heartButton('episode', e.id, e.liked, 'text-lg', shownTitle(e))}<button class="track-action pod-more" title="More" aria-label="More about ${esc(shownTitle(e))}" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button></span>
       </div>`;
   }
 
@@ -461,7 +461,7 @@ const Podcasts = (() => {
         <div class="pod-head">
           <div class="album-cover pod-cover">${cover(p, 'w-full h-full object-cover', 800)}</div>
           <div class="pod-names min-w-0">
-            <h3 class="font-headline font-bold text-2xl @xl:text-3xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words">${esc(p.title)}</h3>
+            <h3 class="font-headline font-bold text-2xl @xl:text-3xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" data-page-name>${esc(p.title)}</h3>
             <p class="text-on-surface mt-1 line-clamp-2">${esc(p.author)}</p>
             <p class="text-sm text-on-surface-v mt-1">${esc([plural(p.episodes, 'episode'), p.host].filter(Boolean).join(' · '))}</p>
           </div>
