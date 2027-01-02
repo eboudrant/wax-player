@@ -1,12 +1,27 @@
 # Wax Everywhere: listen when you are away from home
 
 > **New, and tried in one way so far:** with Google and a Cloudflare Tunnel, from a computer and from a phone away from home. The other ways in step 4 are written
-> from their makers' pages and not tried yet. If only you listen away from home, [Tailscale or a VPN](../README.md#away-from-home) does it with nothing open.
+> from their makers' pages and not tried yet. If only you listen away from home, [Tailscale](#only-you-listen-tailscale) does it with nothing open.
 
 You open `https://music.example.com` on any phone or computer, sign in with your Google account, and your music plays there. An evening, once.
 In Wax Player this is called **Wax Everywhere**, and so is its page in the settings. In app-2026.26 and before, that page is called *Outside*.
 
 `music.example.com` stands for a name of your own everywhere on this page. `192.168.1.20` stands for your NAS.
+
+## Only you listen: Tailscale
+
+[Tailscale](https://tailscale.com) is a private network between your own devices. There is nothing to set in Wax Player and no port to open, and you have all of it, as at home:
+the settings and your players too.
+
+1. Install Tailscale on the NAS ([Synology](https://tailscale.com/kb/1131/synology)) and on your phone or computer, and sign in with the same account on both.
+2. Away from home, with Tailscale on, open `http://100.x.y.z:8780`: the NAS's address, as the Tailscale app shows it. Or by its name, `http://nas.your-tailnet.ts.net:8780`.
+
+- **It needs no https:** Tailscale encrypts everything on the way. Type `http://` and `:8780` in full, as a browser may make https of it. "Not secure" only means that the browser cannot
+  see Tailscale's encryption.
+- **Never use Tailscale Funnel for port 8780.** It is open to the whole internet, and that port has no sign-in.
+- It does not open, and the NAS's firewall is on? Allow the addresses `100.64.0.0` with the mask `255.192.0.0` (Control Panel > Security > Firewall).
+
+The rest of this page is for others too, or for any browser without Tailscale.
 
 ## How it works
 
@@ -24,7 +39,7 @@ your name. Your NAS has one built in.
 **Only at home there is:** the settings, your players, and changing covers or albums.
 
 **Good to know before you decide.** An open address is tried by strangers every day, and it never becomes free of risk. Whoever gets into your Google
-account gets in here too. If only you listen away from home, Tailscale does it with nothing open.
+account gets in here too. If only you listen away from home, [Tailscale](#only-you-listen-tailscale) does it with nothing open.
 
 ## Before you begin
 

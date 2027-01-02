@@ -71,7 +71,7 @@ trash folder first.
 
 At home there is no login, so **never open Wax Player's port 8780 to the internet**. Two ways to listen elsewhere:
 
-- **Only you:** Tailscale or a VPN, with nothing open.
+- **Only you:** [Tailscale](docs/listen-from-outside.md#only-you-listen-tailscale) or a VPN, with nothing open.
 - **Others too, or any browser:** Wax Everywhere, a second door where people sign in with Google and only those on your list get in. It is off until you
   turn it on. It is new, and tried in one way so far: [read the guide first](docs/listen-from-outside.md).
 
