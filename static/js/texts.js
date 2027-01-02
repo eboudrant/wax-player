@@ -15,6 +15,7 @@ const Texts = (() => {
   const DATES = {
     day: { day: 'numeric', month: 'short' },
     day_month: { day: 'numeric', month: 'long' },
+    day_month_year: { day: 'numeric', month: 'long', year: 'numeric' },
     day_year: { day: 'numeric', month: 'short', year: 'numeric' },
     day_long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
     weekday_day: { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
@@ -23,6 +24,7 @@ const Texts = (() => {
     month_year: { month: 'short', year: 'numeric' },
     month_long: { month: 'long', year: 'numeric' },
     hour: { hour: 'numeric' },
+    time: { hour: '2-digit', minute: '2-digit' },
   };
   const words = {};  // language: { key: a text, or its forms }
   const rules = {};  // language: its plurals and its numbers, made once: a list says a text for each of its lines

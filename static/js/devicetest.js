@@ -45,7 +45,7 @@ const DeviceTest = (() => {
   };
   const PAUSE = { paused: 'devicetest.now_paused', again: 'devicetest.goes_on' };
   /** What a key says; a name that is no key ("FLAC", "2") stays as it is. */
-  const _said = (key, values) => (key.startsWith('devicetest.') ? say(key, values) : key);
+  const _said = (key = '', values) => (key.startsWith('devicetest.') ? say(key, values) : key);
   const MODAL = 'devicetest-modal';
   let device = null;  // as /api/renderers gives it
   let run = null;
@@ -216,7 +216,7 @@ const DeviceTest = (() => {
     $('devicetest-ask').innerHTML = q ? `
       <p class="text-base text-on-surface text-center">${esc(say(q.q, { title: SCREEN }))}</p>
       ${q.more ? `<p class="text-sm text-outline text-center mt-2">${esc(say(q.more))}</p>` : ''}
-      ${q.picture ? `<div class="devicetest-screen" role="img" aria-label="${esc(say('devicetest.screen_about'))}"><img src="/static/icons/icon-512.png" alt=""><span>${SCREEN}</span></div>` : ''}
+      ${q.picture ? `<div class="devicetest-screen" role="img" aria-label="${esc(say('devicetest.screen_about'))}"><img src="/static/icons/icon-512.png" alt=""><span lang="en">${SCREEN}</span></div>` : ''}
       <div class="flex flex-wrap justify-center gap-2 mt-4">${q.a.map(([value, label]) =>
         `<button class="filter-chip" data-value="${value}" data-on-click="DeviceTest.answer(this.dataset.value)">${esc(_said(label))}</button>`).join('')}</div>`
       : `<p class="text-base text-on-surface text-center"><i class="bi bi-ear text-primary mr-2" aria-hidden="true"></i>${esc(_said(STEPS[step]))}…</p>
@@ -445,7 +445,8 @@ const DeviceTest = (() => {
   function _certifiedHtml(c) {
     if (!c) return '';
     const whole = c.status === 'certified';
-    const not = Object.entries(c.not_ok).map(([s, v]) => (v === 'gap' ? say('devicetest.certified_gap')
+    const known = ([s, v]) => v === 'gap' || v === 'off' || (STEPS[s] && RESULTS[v]);  // a newer server may know more checks
+    const not = Object.entries(c.not_ok).filter(known).map(([s, v]) => (v === 'gap' ? say('devicetest.certified_gap')
       : v === 'off' ? say('devicetest.certified_off') : `${_said(STEPS[s])}: ${_said(RESULTS[v][1])}`));
     return `
       <div data-part="certified" class="w-full pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">

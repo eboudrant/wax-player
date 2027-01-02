@@ -19,7 +19,7 @@ class OutsideGuideTest : TestCase() {
     }
 
     @Test fun test_the_words_are_those_on_the_screen() {
-        val page = (ROOT / "static" / "js" / "outside.js").readText()
+        val page = (ROOT / "static" / "texts" / "en.js").readText()
         for (word in listOf(
             "Open to the outside",
             "Add yourself",

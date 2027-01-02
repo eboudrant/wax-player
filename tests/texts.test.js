@@ -36,7 +36,7 @@ for (const name of LANGUAGES) test(`${name}: every text, the same values, every 
     assert.deepEqual(valuesIn(text), valuesIn(all.en[key]), key);
     assert.equal(typeof text, typeof all.en[key], key);
     if (typeof text === 'object') assert.deepEqual(Object.keys(text).sort(), forms, key);
-    for (const t of Object.values(formsOf(text))) assert.ok(t.trim() && t === t.trim() && !/[<>|]/.test(t), `${key}: no spaces around it, no HTML, no | (a chart's tooltip is cut there)`);
+    for (const t of Object.values(formsOf(text))) assert.ok(t.trim() && t === t.trim() && !/[<|]|>(?! )/.test(t), `${key}: no spaces around it, no HTML ("Settings > Profiles" is none), no | (a chart's tooltip is cut there)`);
   }
 });
 
