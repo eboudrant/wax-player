@@ -120,9 +120,39 @@ class ProgramsTest(unittest.TestCase):
         )
         self.assertEqual({(image / n).stat().st_mode & 0o777 for n in ("server.py", "server/program/linux-amd64.xz")}, {0o644})
         self.assertEqual((image / "docker-entrypoint.sh").stat().st_mode & 0o777, 0o755)
+        packed = hashlib.sha256(before["release.json"]).hexdigest()
+
+        def signed(expect: str) -> subprocess.CompletedProcess:
+            return subprocess.run(
+                [sys.executable, "tools/make_release.py", "9.9.9", str(out), "--key", str(key), "--sign", "--expect", expect],
+                cwd=ROOT, capture_output=True, text=True,
+            )  # fmt: skip
+
+        for name in before:
+            (out / name).write_bytes(before[name][:-2] + bytes([before[name][-2] ^ 1]) + before[name][-1:])
+            self.assertIn("nothing is signed", signed(packed).stderr, name)
+            (out / name).write_bytes(before[name])
+        self.assertIn("nothing is signed", signed("").stderr)
+        self.assertEqual(sorted(f.name for f in out.iterdir()), sorted(before), "and no signature is left")
+        make_release.unchanged(out, "9.9.9", packed)
         make_release.sign(out, key)
         make_release.check(out, "9.9.9", keys, 1)
         self.assertEqual({n: (out / n).read_bytes() for n in before}, before, "signing changes nothing of it")
+
+    def test_the_workflow_reads_the_list_as_the_packing_does(self):
+        """One line that is written wrong: no release with the Python server by mistake."""
+        y = (ROOT / ".github/workflows/release.yml").read_text()
+        step = y.split("        id: named\n        run: |\n")[1].split("\n\n")[0]
+        for text, said in (("# for people\n\n", "false"), ("#\n abc  amd64/server\n", "true"), (self.sums().decode(), "true"), (None, None)):
+            where = self.root / "list"
+            shutil.rmtree(where, ignore_errors=True)
+            (where / "server-kotlin/starter").mkdir(parents=True)
+            if text is not None:
+                (where / "server-kotlin/starter/programs.txt").write_text(text)
+            r = subprocess.run(
+                ["bash", "-e", "-c", step], cwd=where, capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": str(where / "o")}
+            )
+            self.assertEqual((r.returncode != 0, "kotlin=true" in r.stdout, "kotlin=false" in r.stdout), (said is None, said == "true", said == "false"), text)
 
     def test_a_release_without_them_is_as_it_was(self):
         with mock.patch.object(make_release, "with_programs", side_effect=AssertionError("asked for")):

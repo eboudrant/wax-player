@@ -11,8 +11,8 @@
       --unsigned                               in place of --key: the zip and release.json only, for the image that is tried before anything is signed
   make_release.py 26.1.1 OUT --image FOLDER    a folder to build the image from: the very files of OUT's zip, and the Dockerfile, the entry script and the
                                                launcher of the commit
-  make_release.py 26.1.1 OUT --key KEY.pem --sign
-                                               signs what lies in OUT, as it is, and checks it
+  make_release.py 26.1.1 OUT --key KEY.pem --sign --expect SHA256
+                                               signs what lies in OUT and checks it. SHA256: of release.json, noted when it was packed
   make_release.py 26.1.1 --title               "app-2026.1.1 (base-2026.1)", the title of its GitHub release
   make_release.py --base                       "base-2026.1", the name its image is also published under, and "base-2026.1.1" on a second line
                                                when that image has had a fix: the last line is the whole name
@@ -112,6 +112,8 @@ def image_folder(out: Path, version: str, to: Path, rest: dict[str, bytes] | Non
     for name, data in (rest or committed(*names.stdout.split("\n")[:-1])).items():
         (to / name).parent.mkdir(parents=True, exist_ok=True)
         (to / name).write_bytes(data)
+    if wrong := [n for n in listed["files"] if launcher.sha256((to / n).read_bytes()) != listed["files"][n]]:
+        raise SystemExit(f"not the files of the release: {', '.join(wrong[:5])}")
     for f in to.rglob("*"):
         f.chmod(0o755 if f.is_dir() or f.name == "docker-entrypoint.sh" else 0o644)  # the NAS user reads them
 
@@ -206,6 +208,17 @@ def sign(out: Path, key: Path) -> None:
     subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), "-out", str(out / "release.json.sig"), str(out / "release.json")], check=True)
 
 
+def unchanged(out: Path, version: str, expected: str) -> None:
+    """What lay there while the image was built and tried is what was packed: release.json by the sum that was noted then, and by it the zip."""
+    raw = (out / "release.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise SystemExit("release.json is not the one that was packed: nothing is signed")
+    packed = json.loads(raw)["zip"]
+    data = (out / f"wax-player-{version}.zip").read_bytes()
+    if (len(data), hashlib.sha256(data).hexdigest()) != (packed["size"], packed["sha256"]):
+        raise SystemExit("the zip is not the one that was packed: nothing is signed")
+
+
 def check(out: Path, version: str, keys: Path, runtime: int) -> None:
     """As the launcher will: the signature, the list, the zip unpacked."""
     if not launcher.signed(keys, out):
@@ -235,6 +248,7 @@ def main() -> None:
     p.add_argument("--programs", type=Path)
     p.add_argument("--unsigned", action="store_true")
     p.add_argument("--sign", action="store_true")
+    p.add_argument("--expect", default="")
     p.add_argument("--image", type=Path)
     a = p.parse_args()
     if a.runtime_files:
@@ -258,6 +272,7 @@ def main() -> None:
         image_folder(a.out, a.version, a.image)
         return
     if a.sign:
+        unchanged(a.out, a.version, a.expect)
         sign(a.out, a.key)
         check(a.out, a.version, ROOT / "launcher", json.loads(RUNTIME.read_text())["runtime"])
         print(f"{versions.name(a.version)} ({a.version}) is signed")
