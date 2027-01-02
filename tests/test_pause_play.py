@@ -758,11 +758,13 @@ class PausePlayTest(logic.PlayerLogicTest):
 
     def test_refused_right_after_the_radio_was_started(self):
         self.radio("pause")
-        self.pl.resume()
-        self.dev.source = "pause"  # its answer is late
-        with mock.patch.object(player, "SETTLES", 0.1), mock.patch.object(streammagic, "control", side_effect=self.no()) as control:
-            with mock.patch.object(self.pl, "_other_state", return_value="play"), self.assertRaises(UpnpError):
-                self.pl.pause()
+        now = time.time()
+        with mock.patch.object(time, "time", lambda: now):  # it stands still: a busy machine would else use up the moment before the second try
+            self.pl.resume()
+            self.dev.source = "pause"  # its answer is late
+            with mock.patch.object(player, "SETTLES", 0.1), mock.patch.object(streammagic, "control", side_effect=self.no()) as control:
+                with mock.patch.object(self.pl, "_other_state", return_value="play"), self.assertRaises(UpnpError):
+                    self.pl.pause()
         self.assertGreater(control.call_count, 1, "tried again first")
 
     @staticmethod
