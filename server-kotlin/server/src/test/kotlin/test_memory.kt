@@ -4,6 +4,8 @@ package test_memory
 import base.*
 import org.junit.Test
 import server.*
+import server.handler.Handler
+import server.handler.Server
 import testing.*
 
 class MemoryTest : TestCase() {
@@ -137,5 +139,71 @@ class MemoryTest : TestCase() {
 
     @Test fun test_no_such_range() {
         assertIsNone(memory.told("year"))
+    }
+}
+
+
+/** What is asked for: by an admin, at home. */
+class AnswerTest : TestCase() {
+    lateinit var server: Server
+    lateinit var data: Path
+
+    override fun setUp() {
+        val tmp = tempfile.TemporaryDirectory()
+        addCleanup { tmp.cleanup() }
+        data = Path(tmp.name)
+        for (p in listOf(patcher(config, "DATA_DIR", data), patcher(memory, "PROC", str(data)), patcher(Handler::class, "logRequest", { _: Any?, _: Any?, _: Any? -> null }))) {
+            p.start()
+            addCleanup { p.stop() }
+        }
+        (data / "statm").writeText("90000 30000 5000 100 0 200 0\n")
+        (data / "status").writeText("VmRSS:\t  120000 kB\n")
+        memory._read(); memory._running = true
+        addCleanup { memory._running = false }
+        memory.note(50 * memory.MB)
+        server = Server(Pair("127.0.0.1", 0), ::Handler)
+        addCleanup { server.serverClose() }
+        addCleanup { server.shutdown() }
+        threading.Thread(target = { server.serveForever() }, daemon = true).start()
+    }
+
+    fun ask(path: String, vararg headers: Pair<String, String>): Pair<Int, Dict> {
+        val request = urllib.request.Request("http://127.0.0.1:${s(server.serverPort)}$path", headers = mapOf(*headers))
+        try {
+            with_(urllib.request.urlopen(request)) { a ->
+                return Pair(a.status, json.loads(a.read()) as Dict)
+            }
+        } catch (e: urllib.error.HTTPError) {
+            return Pair(e.code, json.loads(e.read()) as Dict)
+        }
+        throw AssertionError("not reached")
+    }
+
+    @Test fun test_the_numbers() {
+        val (status, said) = ask("/api/log/memory")
+        assertEqual(Triple(status, said["range"], said.list<Any>("points").size), Triple(200, "day", 1))
+        assertEqual(ask("/api/log/memory?range=quarter").second["range"], "quarter")
+        assertEqual(ask("/api/log/memory?range=year").first, 400)
+        assertEqual(ask("/api/log").second["memory"], 25_000 * 4096)
+    }
+
+    @Test fun test_at_home_and_for_an_admin_only() {
+        assertEqual(ask("/api/log/memory", "Cf-Ray" to "x").first, 403)
+        patch(admins, "may", returnValue = false) { _ ->
+            assertEqual(ask("/api/log/memory").first, 403)
+        }
+    }
+
+    /** A system that does not say how much it is. */
+    @Test fun test_a_server_that_does_not_count() {
+        memory._running = false
+        assertEqual(ask("/api/log/memory").first, 404)
+        assertNotIn("memory", ask("/api/log").second)
+    }
+
+    @Test fun test_a_file_that_cannot_be_written_is_no_error() {
+        (data / memory.FILE).mkdir()
+        memory.write()
+        assertEqual(ask("/api/log/memory").first, 200)
     }
 }
