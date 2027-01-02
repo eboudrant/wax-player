@@ -164,6 +164,7 @@ class NobodyGetsIn : Doors() {
         assertIn(b(" 401 "), raw(ok))
         assertIn(b(" 431 "), raw("GET /api/status HTTP/1.1\r\nHost: x\r\n" + "X-A: ${"a".repeat(7000)}\r\n".repeat(5) + "\r\n"))
         assertIn(b(" 431 "), raw("GET /api/status HTTP/1.1\r\nX-A: ${"a".repeat(40000)}\r\n\r\n"))
+        assertIn(b(" 431 "), raw("GET /${"a".repeat(20000)} HTTP/1.1\r\nX-A: ${"a".repeat(20000)}\r\n\r\n"))
     }
 
     @Test fun test_the_log_has_an_end() {
@@ -356,6 +357,14 @@ class HandlerDecisionsTest : TestCase() {
             }
             assertRaises<http.client.LineTooLong> {
                 door._Headers(io.BytesIO(b("x".repeat(30)))).readline()
+            }
+            assertEqual(door._Headers(io.BytesIO(b("abcdefghij\u000a")), b("GET / X\r\u000a")).readline(), b("abcdefghij\u000a"))
+            for (first in listOf(b("GET /a X\r\u000a"), b("x".repeat(20)), b("x".repeat(50)))) {  // the first line counts as well, also one that is longer than all
+                val rest = io.BytesIO(b("abcdefghij\u000a".repeat(9)))
+                assertRaises<http.client.LineTooLong> {
+                    door._Headers(rest, first).readline()
+                }
+                assertGreaterEqual(len(rest.read()), 99 - maxOf(0, 20 - len(first)) - 1)
             }
         }
     }
