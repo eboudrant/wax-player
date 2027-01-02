@@ -341,6 +341,16 @@ test('an episode\'s title beside the name of its podcast: the cases, on the page
   for (const { name, podcast, title, short_title, shown } of json('cases/podcasts.json').beside) assert.equal(titleBeside({ title, short_title, artist: podcast }), shown, name);
 });
 
+test('podcasts by their newest episode: the cases, on the page\'s own code', () => {
+  const src = fs.readFileSync(path.join(SHARED, '../static/js/podcasts.js'), 'utf8').split('const Podcasts = ')[0];
+  const byNewest = vm.runInContext(`${src};byNewest`, vm.createContext({}));
+  for (const { name, podcasts, shown } of json('cases/podcasts.json').order) {
+    const given = podcasts.map(([title, latest]) => ({ title, latest })), before = JSON.stringify(given);
+    assert.equal(byNewest(given).map(p => p.title).join(), shown.join(), name);
+    assert.equal(JSON.stringify(given), before, 'the list itself is left as it is');
+  }
+});
+
 test('music for a device that sleeps: the cases, on the page\'s own code', () => {
   const Asleep = vm.runInContext(`${fs.readFileSync(path.join(SHARED, '../static/js/asleep.js'), 'utf8')};Asleep`, vm.createContext({ Acts }));
   const { asks, here, list } = json('cases/asleep.json');

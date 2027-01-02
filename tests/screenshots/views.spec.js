@@ -8497,7 +8497,7 @@ test.describe('podcasts', () => {
   test('the tab: going on, the podcasts, the search', async ({ page }) => {
     await openTab(page);
     await expect(page.locator('.pod-go-on')).toContainText(/Night Drive · [A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left/);
-    await expect(page.locator('[data-podcast] h3')).toHaveText(['Night Drive', 'Small Rooms', 'The Harbour Hour', 'Two Turntables, One Kitchen']);
+    await expect(page.locator('[data-podcast] h3')).toHaveText(['The Harbour Hour', 'Night Drive', 'Small Rooms', 'Two Turntables, One Kitchen']);  // the newest episode first
     await expect(page.locator('.pod-news').first()).toHaveText('1 new');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('podcasts.png');
@@ -8533,7 +8533,8 @@ test.describe('podcasts', () => {
 
   test('its page: new, begun and played, by hand and by the page', async ({ page }) => {
     await openOne(page);
-    expect(await says(page)).toEqual([expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 2 h 40$/), expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left$/), expect.stringMatching(/^Played, [A-Z][a-z]+ \d+(, \d{4})? · 2 h 37$/)]);
+    expect(await says(page)).toEqual([expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})?$/), expect.stringMatching(/^[A-Z][a-z]+ \d+(, \d{4})? · 1 h 12 left$/), expect.stringMatching(/^Played, [A-Z][a-z]+ \d+(, \d{4})?$/)]);
+    expect((await page.locator('.pod-length').allTextContents()).slice(0, 3)).toEqual(['Length 2 h 40', 'Length 2 h 31', 'Length 2 h 37']);
     await expect(page.locator('#podcast-play')).toHaveText('Go on · 1 h 12 left');
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('podcast.png');
@@ -8664,7 +8665,9 @@ test.describe('podcasts', () => {
     const id = await page.locator('.pod-line').last().getAttribute('data-episode'), last = page.locator(`.pod-line[data-episode="${id}"]`);  // more may come below it
     await last.locator('.pod-more').click();
     await expect(page.getByRole('menuitem', { name: 'Go to the podcast' })).toHaveCount(0);  // this is its page
-    await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Like', exact: true })).toHaveCount(0);  // its heart is on the line
+    await page.keyboard.press('Escape');
+    await last.locator('.heart-btn').click();
     await last.click();
     await expect(page.locator('body')).toHaveClass(/plays-episode/);
     await page.evaluate(() => { location.hash = '#library/podcasts'; });
@@ -8705,16 +8708,14 @@ test.describe('podcasts', () => {
     await expect(page.getByRole('menuitem', { name: 'Go to the album' })).toHaveCount(0);
   });
 
-  test('an episode is liked: from its three dots, while it plays, and all of them on the tab', async ({ page }) => {
+  test('an episode is liked: on its line, while it plays, and all of them on the tab', async ({ page }) => {
     await openOne(page);
     const row = n => page.locator('.pod-line').nth(n), heart = '[data-like^="episode:"]';
-    await expect(page.locator(`.pod-line ${heart}`)).toHaveCount(0);
-    await row(2).locator('.pod-more').click();
-    await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
+    await expect(page.locator(`.pod-line ${heart}`)).toHaveCount(await page.locator('.pod-line').count());
+    await expect(page.locator(`.pod-line ${heart}.liked`)).toHaveCount(0);
+    await row(2).locator(heart).click();
     await expect(row(2).locator(heart)).toHaveClass(/liked/);
-    await row(2).locator('.pod-more').click();
-    await expect(page.getByRole('menuitem', { name: 'Liked', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).not.toHaveClass(/plays-episode/);  // a heart plays nothing
     await row(1).click();
     await expect(page.locator('#np-heart button')).toHaveAttribute('aria-pressed', 'false');
     await page.locator('#np-heart button').click();

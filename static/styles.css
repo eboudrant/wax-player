@@ -1106,6 +1106,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-line .pod-more { display: inline-flex; opacity: 1; }
 .pod-end { display: inline-flex; align-items: center; gap: 0.25rem; }
 .pod-end .heart-btn { min-width: 40px; min-height: 40px; }
+.pod-length { white-space: nowrap; font-family: var(--wx-font-label); font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }  /* as a track's (.track-length) */
 .pod-liked { grid-template-columns: 56px minmax(0, 1fr) auto; }
 .pod-line-cover { width: 56px; height: 56px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-xl); }
 .pod-found { display: flex; align-items: center; gap: 0.9rem; min-height: 72px; margin-top: 1rem; }
