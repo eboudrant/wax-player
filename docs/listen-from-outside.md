@@ -24,10 +24,13 @@ the settings and your players too.
 1. Install Tailscale on the NAS ([Synology](https://tailscale.com/kb/1131/synology)) and on your phone or computer, and sign in with the same account on both.
 2. Away from home, with Tailscale on, open `http://100.x.y.z:8780`: the NAS's address, as the Tailscale app shows it. Or by its name, `http://nas.your-tailnet.ts.net:8780`.
 
+Everybody in your Tailscale network, and everybody you share the NAS with there, has all of it without signing in, the settings too. For others, use Wax Everywhere.
+
 - **It needs no https:** Tailscale encrypts everything on the way. Type `http://` and `:8780` in full, as a browser may make https of it. "Not secure" only means that the browser cannot
   see Tailscale's encryption.
 - **Never use Tailscale Funnel for port 8780.** It is open to the whole internet, and that port has no sign-in.
-- It does not open, and the NAS's firewall is on? Allow the addresses `100.64.0.0` with the mask `255.192.0.0` (Control Panel > Security > Firewall).
+- It does not open, and the NAS's firewall is on? Allow the addresses `100.64.0.0` with the mask `255.192.0.0`, for port 8780 only, not for all ports (Control Panel > Security >
+  Firewall).
 
 The rest of this page is for others too, or for any browser without Tailscale.
 
