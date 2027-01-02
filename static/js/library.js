@@ -203,6 +203,14 @@ function namesArtist(text, artist) {
   return name === q || name.replace(/\s[([]?(feat\.?|ft\.?|featuring)\s.*$/, '') === q ? 2 : 1;
 }
 
+/** How near an album is to what was typed: 3 its artist's or its own whole name, 2 the beginning of its artist's, 1 its title has each word, or a word that
+ *  begins so ("long way" for The Long Way Round), 0 it is found by something else: the folder, the genre, a tag. */
+function albumNamed(text, a) {
+  const artist = namesArtist(text, a.artist), q = _spokenName(text), words = searchWords(text), title = searchWords(a.title);
+  if (artist === 2 || (q.length > 1 && q === _spokenName(a.title))) return 3;
+  return artist ? 2 : q.length > 1 && words.length && words.every(w => title.some(t => t.startsWith(w))) ? 1 : 0;
+}
+
 /** Each of the words is somewhere in the album: its names, genre, year, format, folder or tags. */
 function albumHas(a, words) {
   const hay = foldText(`${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')} ${(a.disc_names || []).map(d => d[1]).join(' ')}`);
@@ -232,8 +240,8 @@ function sortedFiltered(chips = true) {
     random: (a, b) => _shuffleRank(a) - _shuffleRank(b) || a.id - b.id,
   };
   items = [...items].sort(sorters[sortMode] || sorters.artist);
-  if (q && !place && !browseIsList()) {  // the albums of the artist named, then those that only mention the name
-    const rank = new Map(items.map(a => [a, namesArtist(q, a.artist)]));
+  if (q && !place && !browseIsList()) {  // the artist or the album named, then those that only mention the name
+    const rank = new Map(items.map(a => [a, albumNamed(q, a)]));
     items.sort((a, b) => rank.get(b) - rank.get(a));
   }
   return items;
@@ -323,12 +331,12 @@ function wallCardHtml(a) {
     </div>`;
 }
 
-let _albumsShowAll = false;  // of a search that names an artist; back to one or two rows when the text changes
+let _albumsShowAll = false;  // of a search that names an artist or an album; back to one or two rows when the text changes
 
-/** A search that names an artist: the albums come above the tracks found, the first rows of them. Otherwise the tracks are above. */
+/** A search that names an artist or an album: the albums come above the tracks found, the first rows of them. Otherwise the tracks are above. */
 function _albumsFirst(items) {
   const q = document.getElementById('filter-input')?.value || '';
-  return browseMode === 'albums' && !!items.length && namesArtist(q, items[0].artist) > 0;
+  return browseMode === 'albums' && !!items.length && albumNamed(q, items[0]) > 0;
 }
 
 function _placeAlbums(first, total = 0, shown = 0) {

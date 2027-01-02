@@ -94,6 +94,34 @@ class SearchOrderTest(unittest.TestCase):
         self.assertEqual(self.titles("mira", liked=True), ["Opening"])
         self.assertEqual(self.titles("mira", tag="late night", liked=True), ["Opening"])
 
+    def test_an_albums_name_brings_its_songs_in_its_order(self):
+        c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (8, '8', 'Paper Kites Live', 'Otto', '8'), (9, '9', 'Paper Kites', 'Otto', '9')")
+        songs = [
+            (9, 2, 1, "Zinc"),
+            (9, 1, 2, "Paper Kites"),
+            (9, 1, 1, "Quarry"),
+            (9, 2, 2, "A"),
+            (8, 1, 1, "Hello"),
+            (2, 1, 9, "Two Paper Kites"),
+            (2, 1, 8, "Paper"),
+        ]
+        for n, (album, disc, no, title) in enumerate(songs):
+            c.execute(
+                "INSERT INTO tracks (path, folder, mtime, size, title, artist, album, album_id, album_disc, track_no)"
+                " VALUES (?, 'kites', 0, 0, ?, 'Otto', (SELECT title FROM albums WHERE id = ?), ?, ?, ?)",
+                (f"kites/{n}.flac", title, album, album, disc, no),
+            )
+        c.commit()
+        self.addCleanup(database.rebuild_search_index)
+        self.addCleanup(c.execute, "DELETE FROM albums WHERE id > 7")
+        self.addCleanup(c.execute, "DELETE FROM tracks WHERE folder = 'kites'")
+        database.rebuild_search_index()
+        whole = ["Two Paper Kites", "Quarry", "Paper Kites", "Zinc", "A", "Hello"]  # the song of another album, then this album, then the longer title
+        for text in ("paper kites", "Paper kit", "kites paper"):
+            self.assertEqual(self.titles(text), whole, text)
+        self.assertEqual(self.titles("paper kites", limit=3), whole[:3])
+
     def test_other_words_rank_as_before(self):
         self.assertEqual(self.titles("dancing mira"), ["Dancing with Mira"])
         self.assertEqual(self.titles("mir")[0][:4], "Mira")  # not a whole name yet: titles first

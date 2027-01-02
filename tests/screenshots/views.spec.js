@@ -927,7 +927,7 @@ test.describe('Library', () => {
     await expect(page).toHaveScreenshot('library-search.png');
   });
 
-  test('a search that names an artist: the albums first, then the tracks', async ({ page }) => {
+  test('a search that names an artist or an album: the albums first, then the tracks', async ({ page }) => {
     await openLibrary(page);
     const top = sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top);
     const box = page.locator('#filter-input');
@@ -938,7 +938,11 @@ test.describe('Library', () => {
     expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
     await expect(page.locator('main h3:visible', { hasText: /^Albums$/ })).toHaveCount(1);
     await expect(page).toHaveScreenshot('library-search-artist.png');
-    await box.fill('paper');  // a title: the tracks first, as ever
+    await box.fill('paper');  // an album's title too
+    await expect(page.locator('#library-grid [data-album-id]').first()).toContainText('Paper');
+    await expect(page.locator('#library-albums-head')).toBeVisible();
+    expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
+    await box.fill('flac');  // neither: the tracks first
     await expect(page.locator('#library-tracks .track-row-search').first()).toContainText('Paper');
     await expect(page.locator('#library-albums-head')).toBeHidden();
     expect(await top('#library-tracks')).toBeLessThan(await top('#library-grid'));

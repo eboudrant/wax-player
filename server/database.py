@@ -557,13 +557,17 @@ def _liked(rows: list[dict]) -> list[dict]:
 
 def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False) -> list[dict]:
     """Tracks matching every word, best first; when the text is an artist's name, the tracks of that artist before those that mention it.
+    The tracks of an album whose title has the words stand together, in its order, after the titles of others that have them; the shortest title first,
+    which is the one that is the text.
     `tag`: only on albums with this tag; `liked`: only the tracks liked."""
     q = _fts_query(text)
     if not q:
         return []
     artists = json.dumps(_artists_called(text, q))
     rows = query(
-        f"SELECT t.id, {TITLE} AS title, {ARTIST} AS artist, t.duration, {TRACK_NO} AS track_no, t.album_disc AS disc_no,"  # nosec B608 - constants
+        "WITH named AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?),"
+        " titled AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?)"
+        f" SELECT t.id, {TITLE} AS title, {ARTIST} AS artist, t.duration, {TRACK_NO} AS track_no, t.album_disc AS disc_no,"  # nosec B608 - constants
         " t.disc_name, t.album_id, a.title AS album, a.art_hash,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked"
         " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
@@ -571,8 +575,11 @@ def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False
         " AND (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))"
         " AND (? = 0 OR EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path))"
         f" ORDER BY {ARTIST} IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC,"
-        " bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
-        (q, tag, tag, int(liked), artists, artists, int(limit)),
+        " CASE WHEN t.id IN named THEN 1 WHEN t.id IN titled THEN 0 ELSE 2 END,"
+        " CASE WHEN t.id IN named THEN LENGTH(a.title) END, CASE WHEN t.id IN named THEN t.album_id END,"
+        f" CASE WHEN t.id IN named THEN t.album_disc END, CASE WHEN t.id IN named THEN {TRACK_NO} END,"
+        " bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0), t.album_id, t.path LIMIT ?",
+        (f"{{album}} : ({q})", f"{{title}} : ({q})", q, tag, tag, int(liked), artists, artists, int(limit)),
     )
     return _liked(rows)
 

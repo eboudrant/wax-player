@@ -109,6 +109,33 @@ class SearchOrderTest : TestCase() {
         assertEqual(titles("mira", "tag" to "late night", "liked" to true), listOf("Opening"))
     }
 
+    @Test fun test_an_albums_name_brings_its_songs_in_its_order() {
+        val c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (8, '8', 'Paper Kites Live', 'Otto', '8'), (9, '9', 'Paper Kites', 'Otto', '9')")
+        val songs = listOf(
+            listOf(9, 2, 1, "Zinc"), listOf(9, 1, 2, "Paper Kites"), listOf(9, 1, 1, "Quarry"), listOf(9, 2, 2, "A"), listOf(8, 1, 1, "Hello"),
+            listOf(2, 1, 9, "Two Paper Kites"), listOf(2, 1, 8, "Paper"),
+        )
+        for ((n, song) in songs.withIndex()) {
+            val (album, disc, no, title) = song
+            c.execute(
+                "INSERT INTO tracks (path, folder, mtime, size, title, artist, album, album_id, album_disc, track_no)" +
+                " VALUES (?, 'kites', 0, 0, ?, 'Otto', (SELECT title FROM albums WHERE id = ?), ?, ?, ?)",
+                "kites/$n.flac", title, album, album, disc, no,
+            )
+        }
+        c.commit()
+        addCleanup { database.rebuildSearchIndex() }
+        addCleanup { c.execute("DELETE FROM albums WHERE id > 7") }
+        addCleanup { c.execute("DELETE FROM tracks WHERE folder = 'kites'") }
+        database.rebuildSearchIndex()
+        val whole = listOf("Two Paper Kites", "Quarry", "Paper Kites", "Zinc", "A", "Hello")  // the song of another album, then this album, then the longer title
+        for (text in listOf("paper kites", "Paper kit", "kites paper")) {
+            assertEqual(titles(text), whole, text)
+        }
+        assertEqual(titles("paper kites", "limit" to 3), whole.cut(0, 3))
+    }
+
     @Test fun test_other_words_rank_as_before() {
         assertEqual(titles("dancing mira"), listOf("Dancing with Mira"))
         assertEqual(titles("mir")[0].cut(0, 4), "Mira")  // not a whole name yet: titles first
