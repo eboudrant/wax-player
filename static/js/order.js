@@ -85,11 +85,19 @@ const Order = (() => {
 
   const _seen = what => [...box(what).querySelectorAll(ITEM[what])].filter(el => el.getClientRects().length);
 
+  function _say(what, el) {
+    const box = document.getElementById('order-say'), seen = _seen(what);
+    box.textContent = '';  // the same words again are said again
+    setTimeout(() => { box.textContent = say('order.place', { name: nameOf(el), n: seen.indexOf(el) + 1, of: seen.length }); }, 30);
+  }
+
   function move(what, el, to) {
-    const seen = _seen(what), all = [...box(what).querySelectorAll(ITEM[what])].map(keyOf);
+    const seen = _seen(what);
+    if (to < 0 || to >= seen.length) return _say(what, el);  // at an end: it stays, and says where it is
+    const all = [...box(what).querySelectorAll(ITEM[what])].map(keyOf);
     const saved = _save(what, moved(all, seen.map(keyOf), keyOf(el), to));
     el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-    document.getElementById('order-say').textContent = say('order.place', { name: nameOf(el), n: to + 1, of: seen.length });
+    _say(what, el);
     return saved;
   }
 

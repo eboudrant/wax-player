@@ -1262,7 +1262,7 @@ body:not(.plays-episode) .for-episode, body.plays-episode .for-music { display: 
 .holding > .held { position: relative; z-index: 2; transition: scale 0.15s; scale: 1.07; color: rgb(var(--wx-on-surface)); background: rgb(var(--wx-surface-top)); border-radius: var(--wx-radius-sm); box-shadow: 0 0 0 6px rgb(var(--wx-surface-top)), var(--wx-elevation-5); }
 .holding > .held.filter-chip { border-radius: var(--wx-radius-full); box-shadow: var(--wx-elevation-5); }
 @media (prefers-reduced-motion: reduce) { .holding > *, .holding > .held { transition: none; } }
-.pop-menu button:disabled { opacity: 0.5; cursor: default; background: none; }
+.pop-menu button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .browse-tab:hover { color: rgb(var(--wx-on-surface)); }
 .browse-tab.active { color: rgb(var(--wx-primary)); border-bottom-color: rgb(var(--wx-primary)); }
 .browse-card { display: flex; flex-direction: column; text-align: left; min-width: 0; }

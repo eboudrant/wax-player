@@ -1955,11 +1955,17 @@ test.describe('Browse', () => {
     await expect(item('Usual order')).toHaveCount(0);
     await item('Move left').click();
     await expect(tabsSeen(page).first()).toHaveText('Playlists');
-    await expect(item('Move left')).toBeDisabled();  // it is the first, and the menu stays
-    await expect(item('Move right')).toBeFocused();
+    await expect(item('Move left')).toHaveAttribute('aria-disabled', 'true');  // it is the first, and the menu stays
+    await expect(item('Move left')).toBeFocused();
     await expect(item('Usual order')).toBeVisible();
     await expect(page.locator('#order-say')).toHaveText('Playlists, 1 of 8');
     await expect(page).toHaveScreenshot('order-menu.png');
+    await page.evaluate(() => { window.said = []; new MutationObserver(() => said.push(document.getElementById('order-say').textContent)).observe(document.getElementById('order-say'), { childList: true }); });
+    await page.keyboard.press('Enter');  // at the end: nothing moves, and the place is said again
+    await expect.poll(() => page.evaluate(() => said.join('|'))).toBe('|Playlists, 1 of 8');
+    await expect(tabsSeen(page).first()).toHaveText('Playlists');
+    await page.keyboard.press('End');
+    await expect(item('Usual order')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(playlists).toBeFocused();
     await expect(playlists).toHaveAccessibleDescription('Hold or right-click to change the order');
@@ -1972,7 +1978,7 @@ test.describe('Browse', () => {
     await page.mouse.down();
     await expect(tagsSeen(page).last()).toHaveClass(/held/);
     await page.mouse.up();
-    await expect(item('Move right')).toBeDisabled();
+    await expect(item('Move right')).toHaveAttribute('aria-disabled', 'true');
     await item('Move left').press('Enter');
     await expect(tagsSeen(page)).toHaveText([/late night/, /sea/, /rain/]);
     await page.mouse.click(5, 300);
@@ -2004,13 +2010,15 @@ test.describe('Browse', () => {
     await expect(more('Ninth Umbrella Records')).toBeFocused();  // the next one
     await expect(body.locator('.label-rest')).toHaveText(rest);  // its albums are not "not known"
     await expect(page.locator('.toast-text')).toHaveText('Lopsided Lantern is hidden');
-    await page.locator('.toast-do').click();
+    await page.locator('.toast-do').press('Enter');
     await expect(names).toHaveCount(3);
+    await expect(more('Lopsided Lantern')).toBeFocused();
 
     await body.locator('.browse-card', { hasText: 'Kettledrum' }).click();  // on its own page
     await more('Kettledrum & Moth').click();
     await page.getByRole('menuitem', { name: 'Hide this label' }).click();
     await expect(page).toHaveURL(/#library\/labels$/);
+    await expect(page.locator('#browse-tabs .active')).toBeFocused();
     await expect(names).toHaveText(['Lopsided Lantern', 'Ninth Umbrella Records']);
     await body.locator('.label-line', { hasText: 'Ferrywhistle' }).locator('.label-more').click();  // one with a single album
     await page.getByRole('menuitem', { name: 'Hide this label' }).click();

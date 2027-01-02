@@ -2,7 +2,7 @@
 //  POPUP MENU: a small list beside the button that opened it, on a cover (library.js AlbumMenu) or in the top bar
 //  (shortcuts.js). One at a time, closed by any click elsewhere, by Escape, and when its button moves away.
 //  An item: { name, icon, run } does something and closes; { name, icon, says, list } opens a list in its place, `says` what is
-//  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name); { name, icon, run, stays: true, off } does something and the menu stays too, `off` when it cannot be done now;
+//  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name); { name, icon, run, stays: true, off } does something and the menu stays too; `off`: dimmed, it is at an end, but the focus stays and `run` can say so;
 //  { head, says }: what the menu is about, no choice ("A / B" on two lines);
 //  with `last` the choice closes the menu, and has no tick: its `mark` stands there; `number`: typed, it goes to that item; { line: true } between two.
 //  `{ list: true }` for a long list: under the button's left edge, as high as there is room, and it begins at the choice made.
@@ -44,7 +44,7 @@ const PopMenu = (() => {
     if (it.line) return '<div class="pop-line" role="separator"></div>';
     if (it.head) return `<div class="pop-head" role="presentation"><p class="pop-head-name">${esc(it.head.split(/\s+\/\s+/).join('\n'))}</p>${it.says ? `<p class="pop-head-says">${esc(it.says)}</p>` : ''}</div>`;
     const choice = it.on !== undefined;
-    return `<button type="button" role="${choice ? 'menuitemradio' : 'menuitem'}" tabindex="-1" ${it.off ? 'disabled' : ''} ${choice ? `aria-checked="${it.on}"` : ''} ${it.list ? 'aria-haspopup="menu"' : ''} ${it.number !== undefined ? `data-number="${it.number}"` : ''}>
+    return `<button type="button" role="${choice ? 'menuitemradio' : 'menuitem'}" tabindex="-1" ${it.off ? 'aria-disabled="true"' : ''} ${choice ? `aria-checked="${it.on}"` : ''} ${it.list ? 'aria-haspopup="menu"' : ''} ${it.number !== undefined ? `data-number="${it.number}"` : ''}>
       ${it.last ? '' : `<i aria-hidden="true" class="bi ${choice ? (it.on ? 'bi-check-lg' : 'pop-no-icon') : it.icon}"></i>`}${it.mark || ''}<span class="pop-name">${esc(it.name)}</span>${it.says ? `<span class="pop-says">${esc(it.says)}</span>` : ''}${it.list ? '<i aria-hidden="true" class="bi bi-chevron-right pop-more"></i>' : ''}</button>`;
   }
 
@@ -66,8 +66,7 @@ const PopMenu = (() => {
       });
     });
     _place();
-    let start = menu.children[long ? items.findIndex(it => it.on) : Math.max(at, items.findIndex(it => !it.head))] || menu.firstElementChild;
-    if (start.disabled) start = menu.querySelector('button:not(:disabled)');
+    const start = menu.children[long ? items.findIndex(it => it.on) : Math.max(at, items.findIndex(it => !it.head))] || menu.firstElementChild;
     if (long) menu.scrollTop = start.offsetTop - (menu.clientHeight - start.offsetHeight) / 2;
     start.focus({ preventScroll: true });
   }
@@ -95,7 +94,7 @@ const PopMenu = (() => {
   }, true);
   document.addEventListener('keydown', e => {
     if (!menu) return;
-    const items = [...menu.querySelectorAll('button:not(:disabled)')];
+    const items = [...menu.querySelectorAll('button')];
     const at = items.indexOf(document.activeElement);
     const to = { ArrowDown: (at + 1) % items.length, ArrowUp: (at <= 0 ? items.length : at) - 1, Home: 0, End: items.length - 1 }[e.key];
     if (to !== undefined) items[to].focus();

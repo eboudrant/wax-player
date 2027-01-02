@@ -112,14 +112,23 @@ const Labels = (() => {
     const keys = [...document.querySelectorAll('#browse-body .label-more')].map(el => el.dataset.key), at = keys.indexOf(id);
     if (!await _put(id, true)) return;
     if (browseMode === 'labels') {
-      if (browseValue === id) location.replace(labelHash(''));
+      if (browseValue === id) {
+        window.addEventListener('hashchange', () => setTimeout(() => document.querySelector('#browse-tabs .active')?.focus({ preventScroll: true })), { once: true });  // the list is drawn then
+        location.replace(labelHash(''));
+      }
       else if (!browseValue) {
         redraw();
         const next = keys[at + 1] ?? keys[at - 1], box = document.getElementById('browse-body');
         ([...box.querySelectorAll('.label-more')].find(el => el.dataset.key === next) || box.querySelector('.label-rest') || document.querySelector('#browse-tabs .active')).focus({ preventScroll: true });
       }
     }
-    Toasts.show({ text: say('labels.is_hidden', { name }), kind: 'done', key: 'label', action: [say('common.undo'), () => _put(id, false)] });
+    Toasts.show({ text: say('labels.is_hidden', { name }), kind: 'done', key: 'label', action: [say('common.undo'), () => _undo(id)] });
+  }
+  async function _undo(id) {
+    const had = document.activeElement?.matches('.toast-do');  // its button goes, and the focus with it
+    if (!await _put(id, false)) return;
+    await load();
+    if (had) [...document.querySelectorAll('#browse-body .label-more')].find(el => el.dataset.key === id)?.focus({ preventScroll: true });
   }
 
   async function showAgain(button, id) {
