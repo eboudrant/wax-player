@@ -203,6 +203,20 @@ function namesArtist(text, artist) {
   return name === q || name.replace(/\s[([]?(feat\.?|ft\.?|featuring)\s.*$/, '') === q ? 2 : 1;
 }
 
+/** How near albums are to what was typed, asked for each: 3 its artist's or its own whole name, 2 the beginning of its artist's, 1 its title has each word,
+ *  or a word of it begins so ("long way" for The Long Way Round), 0 it is found by something else: the folder, the genre, a tag. */
+function albumNamed(text) {
+  const q = _spokenName(text), words = searchWords(text);
+  if (q.length < 2 || !words.length) return () => 0;
+  return a => {
+    const artist = namesArtist(text, a.artist);
+    if (artist === 2 || q === _spokenName(a.title)) return 3;
+    if (artist) return 2;
+    const title = searchWords(a.title);
+    return words.every(w => title.some(t => t.startsWith(w))) ? 1 : 0;
+  };
+}
+
 /** Each of the words is somewhere in the album: its names, genre, year, format, folder or tags. */
 function albumHas(a, words) {
   const hay = foldText(`${a.title} ${a.artist} ${a.genre} ${a.year || ''} ${a.format} ${a.folder} ${a.tags.join(' ')} ${(a.disc_names || []).map(d => d[1]).join(' ')}`);
@@ -232,8 +246,8 @@ function sortedFiltered(chips = true) {
     random: (a, b) => _shuffleRank(a) - _shuffleRank(b) || a.id - b.id,
   };
   items = [...items].sort(sorters[sortMode] || sorters.artist);
-  if (q && !place && !browseIsList()) {  // the albums of the artist named, then those that only mention the name
-    const rank = new Map(items.map(a => [a, namesArtist(q, a.artist)]));
+  if (q && !place && !browseIsList()) {  // the artist or the album named, then those that only mention the name
+    const near = albumNamed(q), rank = new Map(items.map(a => [a, near(a)]));
     items.sort((a, b) => rank.get(b) - rank.get(a));
   }
   return items;
@@ -323,12 +337,12 @@ function wallCardHtml(a) {
     </div>`;
 }
 
-let _albumsShowAll = false;  // of a search that names an artist; back to one or two rows when the text changes
+let _albumsShowAll = false;  // of a search that names an artist or an album; back to one or two rows when the text changes
 
-/** A search that names an artist: the albums come above the tracks found, the first rows of them. Otherwise the tracks are above. */
+/** A search that names an artist or an album: the albums come above the tracks found, the first rows of them. Otherwise the tracks are above. */
 function _albumsFirst(items) {
   const q = document.getElementById('filter-input')?.value || '';
-  return browseMode === 'albums' && !!items.length && namesArtist(q, items[0].artist) > 0;
+  return browseMode === 'albums' && !!items.length && albumNamed(q)(items[0]) > 0;
 }
 
 function _placeAlbums(first, total = 0, shown = 0) {
@@ -346,8 +360,10 @@ function _placeAlbums(first, total = 0, shown = 0) {
 }
 
 function showAllAlbumsFound() {
+  const grid = document.getElementById('library-grid'), had = grid.children.length;
   _albumsShowAll = true;
   renderLibrary();
+  grid.children[had]?.querySelector('[data-act]')?.focus({ preventScroll: true });  // the button is gone: on with the first that is new
 }
 
 /** The Liked and tag buttons that are on, as HTML: “Liked” and “late night”; '' without any. */

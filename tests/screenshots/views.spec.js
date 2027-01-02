@@ -927,7 +927,7 @@ test.describe('Library', () => {
     await expect(page).toHaveScreenshot('library-search.png');
   });
 
-  test('a search that names an artist: the albums first, then the tracks', async ({ page }) => {
+  test('a search that names an artist or an album: the albums first, then the tracks', async ({ page }) => {
     await openLibrary(page);
     const top = sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top);
     const box = page.locator('#filter-input');
@@ -938,7 +938,11 @@ test.describe('Library', () => {
     expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
     await expect(page.locator('main h3:visible', { hasText: /^Albums$/ })).toHaveCount(1);
     await expect(page).toHaveScreenshot('library-search-artist.png');
-    await box.fill('paper');  // a title: the tracks first, as ever
+    await box.fill('paper');  // an album's title too
+    await expect(page.locator('#library-grid [data-album-id]').first()).toContainText('Paper');
+    await expect(page.locator('#library-albums-head')).toBeVisible();
+    expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
+    await box.fill('flac');  // neither: the tracks first
     await expect(page.locator('#library-tracks .track-row-search').first()).toContainText('Paper');
     await expect(page.locator('#library-albums-head')).toBeHidden();
     expect(await top('#library-tracks')).toBeLessThan(await top('#library-grid'));
@@ -1006,10 +1010,18 @@ test.describe('Library', () => {
     expect(total).toBeGreaterThan(20);
     expect(await cards.count()).toBeLessThan(total);
     await expect(more).toHaveText(`Show all ${total} albums`);
+    const before = await cards.count();
     await more.click();
     await expect(cards).toHaveCount(total);
     await expect(more).toBeHidden();
+    await expect(cards.nth(before).locator('[data-act]')).toBeFocused();  // the button is gone: on with the first that is new
     await expect(cards.last()).toContainText('Aaron Example');
+    await page.evaluate(() => { _albumsShowAll = false; toggleViewMode(); });  // the small covers
+    await expect(more).toBeVisible();
+    const small = await cards.count();
+    await more.click();
+    await expect(cards.nth(small).locator('[data-act]')).toBeFocused();
+    await page.evaluate(() => toggleViewMode());
     await page.locator('#filter-input').fill('the quiet');  // another search: the first rows again
     await expect(more).toBeVisible();
     await page.evaluate(() => { location.hash = '#library/artists'; });  // a list of names has no albums under it
@@ -9505,8 +9517,8 @@ test.describe('podcasts', () => {
 
   test('from a track to its album: the menu of a line, the name in Now Playing', async ({ page }, info) => {
     await openLibrary(page, { live: true });
-    await page.locator('#filter-input').fill('paper');
-    const row = page.locator('#library-tracks .queue-row').first(), id = await row.getAttribute('data-track-id');
+    await page.locator('#filter-input').fill('paper lanterns');
+    const row = page.locator('#library-tracks .queue-row[data-album="1"]').first(), id = await row.getAttribute('data-track-id');  // of the album that plays
     if (info.project.name === 'mobile') {
       await row.locator('.track-menu').click();
       await expect(page.getByRole('menuitem')).toHaveText(['Play next', 'Add to queue', 'Add to a playlist', 'Go to the album']);

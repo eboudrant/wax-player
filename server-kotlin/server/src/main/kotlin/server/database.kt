@@ -559,7 +559,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
      * its letter, in the text or in a title: it does not end the word, and both ways are asked for. "_" alone is no word: nothing would be found. */
     fun _ftsQuery(text: String): String {
         val words = re.findall("""\w[\w\u0300-\u036f]*""", unicodedata.normalize("NFC", text).lower()).filter { w -> w.chars_.any { ch -> ch.isalnum() } }
-        return words.cut(0, 8).map { w -> "(\"$w\"* OR \"${unicodedata.normalize("NFD", w)}\"*)" }.joinToString(" AND ")
+        val first = words.distinct().cut(0, 32)  // each is compared with each
+        val each = first.filter { w -> !first.any { o -> o != w && o.startsWith(w) } }  // "love lo love" is "love": each is a look of its own
+        return each.cut(0, 8).map { w -> "(\"$w\"* OR \"${unicodedata.normalize("NFD", w)}\"*)" }.joinToString(" AND ")
     }
 
     val _GUEST = re.compile("""\s[(\[]?(?:feat\.?|ft\.?|featuring)\s.*$""")
@@ -581,12 +583,31 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
         return rows.flatMap { r -> r.values }.map { it as String }.toMutableSet().filter { n -> name in listOf(_spoken(n), _GUEST.sub("", _spoken(n))) }
     }
 
+    val LONGEST_NAME = 500  // letters: nothing longer is looked for as a name
+
+    /** The tracks whose whole title, or whole album's title (`column`, as shown), is the search text. */
+    fun _called(text: String, column: String): List<Any?> {
+        val name = _spoken(text)
+        val words = re.findall("""\w[\w\u0300-\u036f]*""", unicodedata.normalize("NFC", name)).joinToString(" ")
+        if (len(name) !in 2..LONGEST_NAME || words.isEmpty()) {
+            return listOf()
+        }
+        val begins = listOf("", "the ").flatMap { the -> listOf("NFC", "NFD").map { form -> "^ \"$the${unicodedata.normalize(form, words)}\"" } }.joinToString(" OR ")
+        val rows = query(
+            "SELECT id, $column AS name FROM tracks_shown WHERE id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)",
+            "{$column} : ($begins)",
+        )
+        return rows.filter { r -> _spoken(r["name"] as String) == name }.map { r -> r["id"] }
+    }
+
     /** `liked` as the API says it: true or false, where SQLite has 1 or 0. */
     fun _liked(rows: List<Dict>): MutableList<Dict> {
         return rows.map { r -> dictOf(*r.pairs, "liked" to truthy(r["liked"])) }.toMutableList()
     }
 
-    /** Tracks matching every word, best first; when the text is an artist's name, the tracks of that artist before those that mention it.
+    /** Tracks matching every word (`shared/cases/search.json`). When the text is an artist's name, the tracks of that artist before those that mention it.
+     * Then those of an album that is called so, together and in its order; songs that are called so; others with the words in their title; those of an album
+     * with the words in its title, together and in its order, the shortest title first; the rest. Else the best match first.
      * `tag`: only on albums with this tag; `liked`: only the tracks liked. */
     fun searchTracks(text: String, limit: Int = 50, tag: String = "", liked: Boolean = false): MutableList<Dict> {
         val q = _ftsQuery(text)
@@ -594,17 +615,25 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
             return mutableListOf()
         }
         val artists = json.dumps(_artistsCalled(text, q))
+        val album = json.dumps(_called(text, "album"))
+        val songs = json.dumps(_called(text, "title"))
         val rows = query(
-            "SELECT t.id, $TITLE AS title, $ARTIST AS artist, t.duration, $TRACK_NO AS track_no, t.album_disc AS disc_no," +
+            "WITH named AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?)," +
+            " titled AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?)," +
+            " hit AS MATERIALIZED (SELECT rowid AS id, bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) AS far," +
+            " CASE WHEN rowid IN (SELECT value FROM json_each(?)) THEN 0 WHEN rowid IN (SELECT value FROM json_each(?)) THEN 1" +
+            " WHEN rowid IN named THEN 3 WHEN rowid IN titled THEN 2 ELSE 4 END AS place FROM tracks_fts WHERE tracks_fts MATCH ?)" +
+            " SELECT t.id, $TITLE AS title, $ARTIST AS artist, t.duration, $TRACK_NO AS track_no, t.album_disc AS disc_no," +
             " t.disc_name, t.album_id, a.title AS album, a.art_hash," +
             " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked" +
-            " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id" +
-            " WHERE tracks_fts MATCH ?" +
-            " AND (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))" +
+            " FROM hit JOIN tracks t ON t.id = hit.id JOIN albums a ON a.id = t.album_id" +
+            " WHERE (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))" +
             " AND (? = 0 OR EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path))" +
-            " ORDER BY $ARTIST IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC," +
-            " bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) LIMIT ?",
-            q, tag, tag, int(liked), artists, artists, int(limit),
+            " ORDER BY $ARTIST IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC, place," +
+            " CASE WHEN place IN (0, 3) THEN LENGTH(a.title) END, CASE WHEN place IN (0, 3) THEN t.album_id END," +
+            " CASE WHEN place IN (0, 3) THEN t.album_disc END, CASE WHEN place IN (0, 3) THEN $TRACK_NO END," +
+            " far, t.album_id, t.path LIMIT ?",
+            "{album} : ($q)", "{title} : ($q)", album, songs, q, tag, tag, int(liked), artists, artists, int(limit),
         )
         return _liked(rows)
     }
