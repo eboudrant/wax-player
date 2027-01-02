@@ -1412,6 +1412,8 @@ object handler {
                             return _404()
                         } catch (e: podcasts.NotHere) {
                             return _404()
+                        } catch (e: radio.NotHere) {
+                            return _404()
                         } catch (e: playlists.PlaylistError) {
                             throw UpnpError(str(e))
                         }
@@ -1757,7 +1759,7 @@ object handler {
                     if (what == "look") radio.look(body["link"])
                     else if (what == "add") radio.add(body["found"], body["name"])
                     else if (change == "rename") radio.rename(long(n), body["name"])
-                    else radio.remove(long(n)),
+                    else radio.remove(long(n)).also { player.stopStation(long(n)) },
                 )
             } catch (e: radio.NotHere) {
                 return _404()
@@ -2212,6 +2214,9 @@ object handler {
                 }
                 return pl.playEpisode(body["episode"], body["from_start"] == true, if (at == null) null else float(at))
             }
+            if (cmd == "play" && "station" in body) {  // not in Python
+                return pl.playStation(nearLong(body["station"]))
+            }
             if (cmd == "play") {
                 val index = nearInt(body.get("index", 0))
                 if ("playlist" in body) {
@@ -2398,12 +2403,61 @@ object handler {
             if (m != null && podcasts.isOne(long(m.group(1)))) {
                 return _episode(long(m.group(1)), mine = atDoor)
             }
+            if (m != null && radio.isOne(long(m.group(1)))) {  // not in Python
+                return _station(long(m.group(1)) - radio.NUMBERS)
+            }
             val track = if (m != null) database.getTrack(long(m.group(1))) else null
             val f = if (!track.isNullOrEmpty()) libraries.resolve(track.str("path")) else null
             if (f == null) {
                 return _404()
             }
             return _sendAudio(f, float(track!!["duration"] or { 0 }), trackId = long(track["id"]))
+        }
+
+        /** Not in Python. A radio station, passed on as long as it plays: at home, and only while a player was told to play it. No length, as it has no end. */
+        open fun _station(id: Long): Any? {
+            if (_outside() || !player.playsStation(id)) {
+                return _404()
+            }
+            val listener: radiorelay.Listener
+            val kind: String
+            try {
+                val on = radio.station(id)
+                kind = on.str("kind")
+                if (command == "HEAD") {
+                    _stationHead(kind)
+                    return null
+                }
+                listener = radiorelay.listen(id, on.str("address"), kind, on.int("kbps"))
+            } catch (e: radio.NotHere) {
+                return _404()
+            } catch (e: radiorelay.Failed) {
+                return _empty(503)
+            }
+            with_(listener) {
+                var piece = listener.next()
+                if (piece.isEmpty()) {
+                    return _empty(502)  // it never came: nothing was said yet
+                }
+                _stationHead(kind)
+                while (piece.isNotEmpty() && player.playsStation(id)) {
+                    wfile.write(piece)
+                    piece = listener.next()
+                }
+            }
+            return null
+        }
+
+        open fun _stationHead(kind: String) {
+            closeConnection = true  // its end is the end of the line
+            sendResponse(200)
+            sendHeader("Content-Type", kind)
+            sendHeader("Cache-Control", "no-store")
+            sendHeader("Connection", "close")
+            sendHeader("Accept-Ranges", "none")
+            sendHeader("Content-Security-Policy", "default-src 'none'; sandbox")
+            sendHeader("transferMode.dlna.org", "Streaming")
+            endHeaders()
         }
 
         /** An episode of a podcast, passed on from its publisher (server/podcastrelay.py). No program ever makes something of it. */
