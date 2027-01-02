@@ -10352,6 +10352,84 @@ test.describe('playlists', () => {
   };
   const told = page => page.locator('#toast-container .app-toast');
 
+  test('decades: a click plays one, shuffled, and pauses it; its name opens it; not twice in the tab', async ({ page }) => {
+    await openTab(page, { live: 'podcasts', can: ['decades'] });
+    const cards = page.locator('.dec-card'), name = n => cards.nth(n).locator('.dec-name');
+    await expect(name(0)).toBeVisible();
+    await expect(page.locator('#browse-body h3.dec-head')).toHaveText(['Decades', 'Your playlists']);
+    const some = await page.evaluate(async () => (await apiGet('/api/decades')).decades.map(d => [d.decade ? `${d.decade}s` : 'Before 1950', d.tracks, d.playlist]));
+    expect(await cards.locator('.dec-name').allTextContents()).toEqual(some.map(d => d[0]));
+    await expect(name(0)).toHaveAccessibleName(`${some[0][0]}, ${some[0][1]} tracks`);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('decades.png');
+    for (const theme of ['silver-hifi']) {
+      await page.evaluate(t => WaxDesign.apply(t), theme);
+      await expect(page).toHaveScreenshot('decades-silver.png');
+      await page.evaluate(() => WaxDesign.apply('black-hifi'));
+    }
+
+    const own = page.locator('#browse-body .browse-card h3'), before = await own.allTextContents(), last = some.length - 1, [said, count] = some[last];
+    const play = cards.nth(last).locator('.dec-play');
+    await expect(play).toHaveAccessibleName(`Play the ${said}, shuffled`);
+    await cards.nth(last).locator('.dec-tile').click({ position: { x: 20, y: 20 } });  // the whole tile plays
+    await expect(told(page)).toContainText(`Playing the ${said}, shuffled`);
+    await expect(play).toHaveAccessibleName(`Pause the ${said}`);
+    await expect(name(last)).toHaveAttribute('aria-current', 'true');
+    expect(await page.evaluate(() => [playerState.queue_length, playerState.shuffle])).toEqual([count, true]);
+    await page.evaluate(() => Playlists.load?.());
+    expect(await own.allTextContents()).toEqual(before);  // made, and it has its tile
+    await play.click();
+    await expect(play).toHaveAccessibleName(`Go on with the ${said}`);
+    expect(await page.evaluate(() => playerState.playing)).toBe(false);
+    await play.press('Enter');
+    await expect(play).toHaveAccessibleName(`Pause the ${said}`);
+    const first = cards.nth(0).locator('.dec-play');  // the tab is drawn again once its playlist is made: the button keeps the focus
+    await first.press('Enter');
+    await expect(first).toHaveAccessibleName(`Pause the ${some[0][0]}`);
+    await page.waitForLoadState('networkidle');
+    await expect(first).toBeFocused();
+
+    await page.locator('#filter-input').fill(said.slice(0, 4));  // the search finds them too
+    await expect(cards).toHaveCount(1);
+    await expect(page.locator('#browse-body')).toContainText('Nothing matches');
+    await page.locator('#filter-input').fill('');
+    await expect(cards).toHaveCount(some.length);
+
+    await name(0).focus();  // one stop for Tab, arrows from name to name
+    await page.keyboard.press('ArrowRight');
+    await expect(name(1)).toBeFocused();
+    expect(await cards.nth(1).evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');  // seen round the whole tile
+    await page.keyboard.press('Tab');
+    await expect(cards.nth(1).locator('.dec-play')).toBeFocused();
+    await name(last).click();
+    await expect(page.locator('#playlist-title')).toHaveText(said);
+    await expect(page.locator('#playlist-body')).toContainText(`New music from the ${said} goes in by itself. By the album's year.`);
+    await expect(page.locator('#playlist-body .pl-handle, #playlist-body .pl-out')).toHaveCount(0);
+    await expect(page.locator('#playlist-body .album-top button')).toHaveText(['Shuffle', 'Play', 'Add to queue']);
+    await expect(page.locator('#playlist-lines .pl-line')).toHaveCount(count);
+    await expect(page.locator('#playlist-lines .pl-line').first()).toContainText(String(said.slice(0, 3)));
+    expect(await page.locator('#playlist-lines .pl-text').first().evaluate(el => el.offsetWidth / el.closest('.pl-line').offsetWidth)).toBeGreaterThan(0.5);  // the title has the room
+    await page.locator('#playlist-body').getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => playerState.playing)).toBe(true);
+    await page.goBack();
+    await expect(cards).toHaveCount(some.length);
+  });
+
+  test('the page of a decade, before anything was played', async ({ page }) => {
+    await openTab(page, { live: 'podcasts', can: ['decades'] });
+    await page.locator('.dec-card .dec-name').last().click();
+    await expect(page.locator('#playlist-title')).toHaveText('2020s');
+    await expect(page.locator('#playlist-lines .pl-line').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('decade-page.png');
+  });
+
+  test('a server without decades: no row, and no heading', async ({ page }) => {
+    await openTab(page);
+    await expect(page.locator('.dec-head, .dec-card')).toHaveCount(0);
+  });
+
   test('the tab: a new one first, the search, the order, and Back from a playlist', async ({ page }) => {
     await openTab(page);
     const cards = page.locator('#browse-body .browse-card h3');

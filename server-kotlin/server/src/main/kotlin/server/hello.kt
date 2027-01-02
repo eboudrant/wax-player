@@ -33,6 +33,7 @@ object hello {
         "track_format",
         "order",
         "hidden_labels",
+        "decades",
     )  // events: /api/events, what plays is sent when it changes; settings: /api/settings, a list of them
     // play_here: a client may be the device that plays (/api/browser/*, server/browser.py); catalog: /api/catalog, every track at once, for a client to keep
     // files: /api/files/<id>, a music file with its version (server/files.py). /api/catalog says "small" for a track that has a smaller copy
@@ -53,6 +54,7 @@ object hello {
     // track_format: "codec", "sample_rate" and "bits" of the track that plays, and "as_it_is", in /api/player and /api/events (server/player.kt). Not in Python
     // order: /api/order, the tabs and the tags in the order a profile gave them (server/orders.kt). Not in Python
     // hidden_labels: /api/labels/hidden, record labels that are left out of /api/labels (server/labels.kt). Not in Python
+    // decades: /api/decades, a playlist for each decade, made by playing it: "decade" of a playlist (server/decades.kt). Not in Python
     // podcasts: only while turned on (Settings > Experimental): /api/podcasts, and {"episode"} in /api/player/play (server/podcasts.py). Added at home only
     // episode_lines: with podcasts, /api/outbox takes how far one got in an episode without the server (server/outbox.py)
     // episode_likes: with podcasts, an episode can be liked: "kind": "episode" in /api/like and in a line of /api/outbox, /api/podcasts/liked (server/podcasts.py)

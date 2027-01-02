@@ -42,6 +42,7 @@ import server.upnp.didl
  * POST /api/outbox            {"server", "now", "before", "lines": [...]}: what a client tells later, each line once (server/outbox.py)
  * POST /api/albums/<id>/info/refresh  look the album up again on MusicBrainz / Wikipedia (blocking, a few seconds)
  * GET  /api/liked/tracks      liked tracks, most recent first
+ * GET  /api/decades           the decades of the library, each a playlist that is made when it is played (server/decades.kt). Not in Python
  * GET  /api/playlists, /api/playlists/<id>; POST /api/playlists, /api/playlists/<id>/<change>  this profile's playlists (server/playlists.py)
  * GET  /api/podcasts, /api/podcasts/<id>?start=&new=1, /api/podcasts/episodes/<number>, /api/podcasts/liked?start=, /api/podcasts/bookmarks?start=
  * POST /api/podcasts/look {"link"}, /add {"found"}, /check, /<id>/remove, /<id>/restore, /episodes/<number> {"played"}
@@ -869,6 +870,9 @@ object handler {
             }
             if (p == "/api/liked/tracks") {
                 return sendJson(userdata.likedTracks())
+            }
+            if (p == "/api/decades") {  // not in Python
+                return sendJson(decades.listing(), tagged = true)
             }
             if (p == "/api/playlists") {
                 val track = _query("track")
@@ -2178,7 +2182,9 @@ object handler {
                 if ("playlist" in body) {
                     val item = body["item"]
                     val (ids, start) = _fromPlaylist(body, item)
-                    return pl.playTracks(ids, if (item == null) null else start, body["shuffle"] == true)
+                    val playing = pl.playTracks(ids, if (item == null) null else start, body["shuffle"] == true)
+                    decades.played(str(body["playlist"]), pl.incognito)  // not in Python: the first time one of a decade plays
+                    return playing
                 }
                 if ("album_id" in body) {
                     val trackId = if ("track_id" in body) nearLong(body["track_id"]) else null

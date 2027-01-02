@@ -1,0 +1,10 @@
+{
+ "about": "Which decades GET /api/decades offers (server-kotlin/server/src/main/kotlin/server/decades.kt). `albums`: the year and the number of tracks of each album, 0: no year. `made`: the decades whose playlist is there. `shown`: the decade, its name and its tracks.",
+ "cases": [
+  {"name": "the oldest first, and none without a year", "albums": [[2003, 12], [1994, 7], [1999, 8], [0, 40], [1971, 10]], "made": [], "shown": [[1970, "1970s", 10], [1990, "1990s", 15], [2000, "2000s", 12]]},
+  {"name": "ten tracks at least", "albums": [[1984, 9], [1966, 10]], "made": [], "shown": [[1960, "1960s", 10]]},
+  {"name": "all before 1950 in one", "albums": [[1949, 6], [1928, 5], [1950, 11]], "made": [], "shown": [[0, "Before 1950", 11], [1950, "1950s", 11]]},
+  {"name": "one that was made stays, with few tracks and with none", "albums": [[1984, 2]], "made": [1980, 2010], "shown": [[1980, "1980s", 2], [2010, "2010s", 0]]},
+  {"name": "nothing", "albums": [[0, 30]], "made": [], "shown": []}
+ ]
+}

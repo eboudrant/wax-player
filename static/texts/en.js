@@ -934,6 +934,30 @@ Texts.add('en', {
   'playlists.playlists': 'Playlists',
   // above the name on a playlist's own page
   'playlists.playlist': 'Playlist',
+  // ── a playlist for each decade, above one's own (static/js/decades.js). {year}: "1990" ──
+  'decades.decades': 'Decades',
+  // the heading of the others, below them
+  'decades.yours': 'Your playlists',
+  // over the name on its page
+  'decades.decade': 'Decade',
+  // the name of the one that has all before 1950
+  'decades.early': 'Before 1950',
+  // large in the tile, until it has a picture. Here {year} is "90"
+  'decades.short': '{year}s',
+  'decades.play': 'Play the {year}s, shuffled',
+  'decades.play_early': 'Play music from before 1950, shuffled',
+  'decades.pause': 'Pause the {year}s',
+  'decades.pause_early': 'Pause the music from before 1950',
+  // the same button while it is paused
+  'decades.resume': 'Go on with the {year}s',
+  'decades.resume_early': 'Go on with the music from before 1950',
+  'decades.plays': 'Playing the {year}s, shuffled',
+  'decades.plays_early': 'Playing music from before 1950, shuffled',
+  'decades.none': 'No tracks now',
+  // under the tracks, when there are more than are shown. Play and Shuffle are the two buttons above, 'queue.play' and 'queue.shuffle': the same words
+  'decades.first': 'These are the first {shown} of {total} tracks. Play and Shuffle take all of them.',
+  'decades.follows': 'New music from the {year}s goes in by itself. By the album\'s year.',
+  'decades.follows_early': 'New music from before 1950 goes in by itself. By the album\'s year.',
   'playlists.sort_changed': 'Recent',
   'playlists.sort_name': 'Name',
   'playlists.new': 'New playlist',

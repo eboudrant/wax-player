@@ -242,32 +242,59 @@
     /** What this person may put in a list or a queue: a track, or an episode of a podcast they follow. */
     const canQueue = id => trackById.has(id) || (!!s.podcastsOn && isEpisode(id) && podcastsOf().follows.includes(episodeOf.get(id).podcast));
 
+    // ── a playlist for each decade, which follows the library (server-kotlin/shared/decades.md) ──
+    const decadeId = of => `decade-${String(of).padStart(4, '0')}-${who}`, decadeName = of => (of ? `${of}s` : 'Before 1950');
+    const decadeIn = year => (year < 1950 ? 0 : Math.floor(year / 10) * 10);
+    /** The decade of a playlist's id, of this person; undefined: it is an ordinary one. */
+    const decadeOf = id => { const of = Number((/^decade-(\d{4})-/.exec(id) || [])[1]); return id === decadeId(of) && (of === 0 || (of >= 1950 && of % 10 === 0)) ? of : undefined; };
+    const decadeTracks = of => TRACKS.map(t => ({ t, a: albumNow(t.album_id) })).filter(({ a }) => a.year && decadeIn(a.year) === of)
+      .sort((x, y) => x.a.year - y.a.year || x.a.artist.localeCompare(y.a.artist) || x.a.title.localeCompare(y.a.title) || x.a.id - y.a.id || (x.t.disc_no || 0) - (y.t.disc_no || 0) || x.t.track_no - y.t.track_no).map(({ t }) => t);
+    /** The lines of a playlist that are there. */
+    const linesOf = p => { const of = decadeOf(p.id); return of === undefined ? p.lines.filter(l => l.removed_at === null) : decadeTracks(of).map(t => ({ item: t.id, track: t.id, removed_at: null })); };
+    const newDecade = of => ({ id: decadeId(of), name: decadeName(of), created: 0, changed: 0, rev: 0, next: 1, deleted_at: null, lines: [] });
+
+    function decadesAnswer() {
+      const made = playlistsOf().filter(p => p.deleted_at === null).map(p => decadeOf(p.id)).filter(of => of !== undefined);
+      const all = new Set([...made, ...TRACKS.map(t => albumNow(t.album_id).year).filter(Boolean).map(decadeIn)]);
+      return { decades: [...all].sort((a, b) => a - b).map(of => ({ decade: of, name: decadeName(of), playlist: decadeId(of), made: made.includes(of), tracks: decadeTracks(of).length, duration: decadeTracks(of).reduce((n, t) => n + t.duration, 0) }))
+        .filter(d => d.made || d.tracks >= 10) };
+    }
+
+    /** It was played: it stands among the playlists from now on. */
+    function decadePlayed(id) {
+      const of = decadeOf(id), all = playlistsOf(), there = all.find(p => p.id === id);
+      if (of === undefined || (there && there.deleted_at === null)) return;
+      mine().playlists = [...all.filter(p => p !== there), { ...newDecade(of), created: now(), changed: now() }];
+    }
+
     function playlistBrief(p) {
-      const lines = p.lines.filter(l => l.removed_at === null), covers = [], here = lines.filter(l => !isEpisode(l.track) || canQueue(l.track));
+      const decade = decadeOf(p.id), lines = linesOf(p), covers = [], here = lines.filter(l => !isEpisode(l.track) || canQueue(l.track));
       for (const l of here) {
         const art = trackById.has(l.track) ? albumNow(trackById.get(l.track).album_id).art_hash : episodeOf.get(l.track)?.of.art_hash;
         if (art && !covers.includes(art) && covers.length < 4) covers.push(art);
       }
-      return { id: p.id, name: p.name, tracks: lines.length, episodes: lines.filter(l => isEpisode(l.track)).length, duration: here.reduce((n, l) => n + ((playable(l.track) || l.was)?.duration || 0), 0), covers, created: p.created, changed: p.changed, deleted_at: p.deleted_at, rev: p.rev,
+      return { id: p.id, name: p.name, tracks: lines.length, episodes: lines.filter(l => isEpisode(l.track)).length, duration: here.reduce((n, l) => n + ((playable(l.track) || l.was)?.duration || 0), 0), covers, created: p.created, changed: p.changed, ...(decade === undefined ? {} : { decade }), deleted_at: p.deleted_at, rev: p.rev,
         ...(p.deleted_at === null ? {} : { days_left: Math.max(0, Math.ceil((p.deleted_at - now()) / 86400 + PLAYLIST_DAYS)) }) };
     }
 
     function playlistsAnswer(deleted, track) {
       const all = playlistsOf(), at = deleted ? 'deleted_at' : 'changed';
       return {
-        playlists: all.filter(p => (p.deleted_at !== null) === deleted).sort((a, b) => b[at] - a[at])
+        playlists: all.filter(p => (p.deleted_at !== null) === deleted && (track === null || decadeOf(p.id) === undefined)).sort((a, b) => b[at] - a[at])
           .map(p => ({ ...playlistBrief(p), ...(track === null ? {} : { has: p.lines.some(l => l.removed_at === null && l.track === track && canQueue(track)) }) })),
         deleted: all.filter(p => p.deleted_at !== null).length,
       };
     }
 
     const playlistHere = (id, deleted = false) => playlistsOf().find(p => p.id === id && (deleted === null || (p.deleted_at !== null) === deleted));
+    /** To look at or to play: a decade's also before it was made. */
+    const playlistSeen = id => playlistHere(id) || (decadeOf(id) === undefined ? undefined : newDecade(decadeOf(id)));
 
     function playlistPage(p) {
-      return { ...playlistBrief(p), items: p.lines.filter(l => l.removed_at === null).map(l => {
+      return { ...playlistBrief(p), items: linesOf(p).map(l => {
         const t = trackById.get(l.track), a = t && albumNow(t.album_id);
         if (isEpisode(l.track)) return episodeLine(l.item, episodeOf.get(l.track));
-        return t ? { item: l.item, id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: mine().likedTracks.includes(t.id) }
+        return t ? { item: l.item, id: t.id, title: t.title, artist: t.artist, album: a.title, album_id: a.id, art_hash: a.art_hash, duration: t.duration, liked: mine().likedTracks.includes(t.id), ...(decadeOf(p.id) === undefined ? {} : { year: a.year }) }
           : { item: l.item, id: null, title: '', artist: '', album: '', duration: 0, ...l.was, album_id: null, art_hash: '', liked: false };
       }) };
     }
@@ -282,9 +309,9 @@
 
     /** What a playlist gives the queue: { ids, start }, or { status, error }. */
     function playlistToPlay(id, item) {
-      const p = playlistHere(id);
+      const p = playlistSeen(id);
       if (!p) return { status: 404, error: 'not found' };
-      const lines = p.lines.filter(l => l.removed_at === null), here = lines.filter(l => canQueue(l.track));
+      const lines = linesOf(p), here = lines.filter(l => canQueue(l.track));
       if (!here.length) return { status: 409, error: lines.some(l => isEpisode(l.track)) ? 'nothing in this playlist can be played now' : lines.length ? 'the files of this playlist are gone' : 'this playlist is empty' };
       if ((item ?? null) !== null && !Number.isInteger(item)) return { status: 409, error: 'item must be a number' };
       const at = (item ?? null) === null ? 0 : lines.findIndex(l => l.item === item);
@@ -327,12 +354,14 @@
         if (all.length >= PLAYLISTS_MOST) return bad(409, `you can have ${PLAYLISTS_MOST} playlists, deleted ones too: delete one for good to make room`);
         if (full(here.length)) return isFull();
         s.nextPlaylist = (s.nextPlaylist || 0) + 1;
+        if (/^decade-/.test(body.id || '')) return bad(409, 'choose another id');
         const p = { id: body.id || `demo-playlist-${String(s.nextPlaylist).padStart(4, '0')}`, name: named(), created: t, changed: t, rev: 1, next: 1, deleted_at: null, lines: [] };
         all.push(p);
         return answer(p, false, { added: put(p, here, ''), missing: ids.length - here.length });
       }
       const p = playlistHere(id, what === 'purge' ? true : what === 'delete' || what === 'restore' ? null : false);
       if (!p) return bad(404, 'not found');
+      if (decadeOf(id) !== undefined && ['add', 'remove', 'put_back', 'move'].includes(what)) return bad(409, 'this playlist follows your library by itself, so its tracks cannot be changed');
       const items = [...new Set(body.items || [])];
       if (what === 'purge') {
         mine().playlists = all.filter(x => x !== p);
@@ -1157,6 +1186,7 @@
             return playerState();
           }
           const list = body.playlist !== undefined ? playlistToPlay(body.playlist, body.item) : null;
+          if (list) decadePlayed(body.playlist);
           const ids = list ? list.ids : body.album_id !== undefined ? albumTrackIds(Number(body.album_id)) : (body.track_ids || []).map(Number);
           const missing = missingOf(ids, body);
           const theirs = jamNow() ? s.queue.slice(s.index + 1).filter(q => q.guest) : [];  // of the guests of a jam: they stay
@@ -1935,7 +1965,7 @@
           const t = playable(Number(m[1]));
           return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
         }
-        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: ['hidden_labels', 'order'], library: 'demo', server: 'demo' });
+        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: ['hidden_labels', 'order', 'decades'], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
         if (path === '/api/settings/podcasts') return ok({ on: !!s.podcastsOn, off: '' });
         if (path === '/api/settings/jam') return ok({ on: !!s.jamOn, off: '', built: true });
@@ -1966,7 +1996,8 @@
         if (path === '/api/order') return ok(order());
         if (path === '/api/catalog') return ok(catalog());
         if (path === '/api/playlists') return ok(playlistsAnswer(params.get('deleted') === '1', /^\d{1,12}$/.test(params.get('track') || '') ? Number(params.get('track')) : null));
-        if ((m = path.match(/^\/api\/playlists\/([\w-]+)$/))) return playlistHere(m[1]) ? ok(playlistPage(playlistHere(m[1]))) : err(404, 'not found');
+        if ((m = path.match(/^\/api\/playlists\/([\w-]+)$/))) return playlistSeen(m[1]) ? ok(playlistPage(playlistSeen(m[1]))) : err(404, 'not found');
+        if (path === '/api/decades') return ok(decadesAnswer());
         if (path === '/api/liked/tracks') {
           return ok(mine().likedTracks.map(id => trackById.get(id)).filter(Boolean).map(t => {
             const a = albumNow(t.album_id);

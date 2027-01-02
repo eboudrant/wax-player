@@ -108,30 +108,37 @@ const Playlists = (() => {
         : `<p class="text-sm text-danger">${esc(say('playlists.not_loaded'))}</p>`;
       return;
     }
-    const q = foldText(_filterText());
-    const list = lists.playlists.filter(p => !q || foldText(p.name).includes(q));
+    const q = foldText(_filterText()), decades = Decades.html(q);
+    const own = lists.playlists.filter(p => p.decade === undefined);  // those of a decade have their tile
+    const list = own.filter(p => !q || foldText(p.name).includes(q));
     if (sort === 'name') list.sort((x, y) => _cmp(x.name, y.name));
     const gone = lists.deleted && !q ? `
       <a class="pl-deleted" href="#library/playlists/deleted"><i class="bi bi-trash3"></i><span>${esc(say('playlists.deleted'))}</span>
         <span class="text-outline tabular-nums">${lists.deleted}</span><i class="bi bi-chevron-right text-xs"></i></a>` : '';
-    if (!lists.playlists.length) {
-      box.innerHTML = `<div class="text-center py-16"><i class="bi ${ICON} text-5xl text-outline block mb-5"></i>
+    const set = html => {
+      Keys.keep(box, () => { box.innerHTML = decades ? `${decades}<h3 class="dec-head">${esc(say('decades.yours'))}</h3>${html}` : html; });
+      Decades.mark();
+    };
+    if (!own.length) {
+      if (q && Decades.any()) return set(`<p class="text-sm text-outline">${esc(say('common.nothing_matches'))}</p>${gone}`);
+      return set(`<div class="text-center py-16"><i class="bi ${ICON} text-5xl text-outline block mb-5"></i>
         <h4 class="text-on-surface font-medium text-lg">${esc(say('playlists.none'))}</h4>
         <p class="text-sm text-on-surface-v mt-2 mb-6">${esc(say('playlists.none_about'))}</p>
-        <button class="btn-primary-new" data-on-click="Playlists.make()">${esc(say('playlists.new'))}</button></div>${gone}`;
-      return;
+        <button class="btn-primary-new" data-on-click="Playlists.make()">${esc(say('playlists.new'))}</button></div>${gone}`);
     }
     const make = `<button class="browse-card group" data-on-click="Playlists.make()"><span class="pl-new"><i class="bi bi-plus-lg"></i></span>
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">${esc(say('playlists.new'))}</h3></button>`;
-    box.innerHTML = !list.length ? `<p class="text-sm text-outline">${esc(say('common.nothing_matches'))}</p>`
-      : `<div class="${_CARD_GRID}">${q ? '' : make}${list.map(_cardHtml).join('')}</div>${gone}`;
+    set(!list.length ? `<p class="text-sm text-outline">${esc(say('common.nothing_matches'))}</p>`
+      : `<div class="${_CARD_GRID}">${q ? '' : make}${list.map(_cardHtml).join('')}</div>${gone}`);
   }
 
   const _onTab = () => browseMode === 'playlists' && currentView === 'library';
+  const decadesCame = () => { if (_onTab()) draw(); };  // decades.js
 
   async function load() {
     askedAt = Date.now();
     askedFor = browseValue;
+    Decades.load();
     const mine = ++seq;
     const [now, gone] = await Promise.all([
       apiGet('/api/playlists').catch(() => null),
@@ -262,27 +269,29 @@ const Playlists = (() => {
   function _drawPage() {
     const body = $('playlist-body'), at = body.contains(document.activeElement) ? document.activeElement : null;
     const line = at?.closest('.pl-line')?.dataset.entry, label = at && (at.getAttribute('aria-label') || at.title), seen = at?.matches(':focus-visible');
-    const p = page, y = window.scrollY, here = p.items.some(canPlay);
+    const p = page, y = window.scrollY, here = p.items.some(canPlay), decade = p.decade !== undefined;  // one of a decade follows the library: nothing here changes it
+    const play = (main, how, icon, name, about) => `<button class="${main ? 'btn-primary-new' : 'btn-ghost-new'} btn-compact" data-on-click="Playlists.play(${how})"${about ? ` title="${esc(about)}"` : ''} aria-label="${esc(name)}"><i class="bi ${icon}"></i><span>${esc(name)}</span></button>`;
+    const inOrder = play(!decade, '', `bi-play-fill${decade ? '' : ' text-lg'}`, say('queue.play')), shuffled = play(decade, '{ shuffle: true }', 'bi-shuffle', say('queue.shuffle'), say('queue.shuffle_about'));
     $('playlist-body').innerHTML = `
       <div class="mb-6"><button class="album-back" data-on-click="Playlists.close()" title="${esc(say('common.back_esc'))}"><i class="bi bi-arrow-left text-lg"></i> ${esc(say('common.back'))}</button></div>
       <div class="album-top">
-        <div class="album-top-cover"><div class="album-cover pl-cover">${_mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON)}</div></div>
+        <div class="album-top-cover"><div class="album-cover pl-cover${decade ? ' dec-tile' : ''}">${decade ? Decades.pictureHtml(p.decade) : _mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON)}</div></div>
         <div class="min-w-0 space-y-5">
           <div>
-            <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">${esc(say('playlists.playlist'))}</p>
-            <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" id="playlist-title" data-page-name>${esc(p.name)}</h3>
+            <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">${esc(say(decade ? 'decades.decade' : 'playlists.playlist'))}</p>
+            <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" id="playlist-title" data-page-name>${esc(decade ? Decades.nameOf(p.decade) : p.name)}</h3>
           </div>
           <div id="playlist-facts" class="flex flex-wrap gap-1.5"></div>
           <div class="flex flex-wrap items-center gap-2">
-            ${here ? `<button class="btn-primary-new btn-compact" data-on-click="Playlists.play()" aria-label="${esc(say('queue.play'))}"><i class="bi bi-play-fill text-lg"></i><span>${esc(say('queue.play'))}</span></button>
-            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.play({ shuffle: true })" title="${esc(say('queue.shuffle_about'))}" aria-label="${esc(say('queue.shuffle'))}"><i class="bi bi-shuffle"></i><span>${esc(say('queue.shuffle'))}</span></button>
+            ${here ? `${decade ? shuffled + inOrder : inOrder + shuffled}
             <button class="btn-ghost-new btn-compact" data-on-click="Playlists.queue()" title="${esc(say('queue.add_about'))}" aria-label="${esc(say('queue.add'))}"><i class="bi bi-plus-lg"></i><span>${esc(say('queue.add'))}</span></button>` : ''}
-            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.rename()" title="${esc(say('common.rename'))}" aria-label="${esc(say('common.rename'))}"><i class="bi bi-pencil"></i><span>${esc(say('common.rename'))}</span></button>
-            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.remove()" title="${esc(say('common.delete'))}" aria-label="${esc(say('common.delete'))}"><i class="bi bi-trash3"></i><span>${esc(say('common.delete'))}</span></button>
+            ${decade ? '' : `<button class="btn-ghost-new btn-compact" data-on-click="Playlists.rename()" title="${esc(say('common.rename'))}" aria-label="${esc(say('common.rename'))}"><i class="bi bi-pencil"></i><span>${esc(say('common.rename'))}</span></button>
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.remove()" title="${esc(say('common.delete'))}" aria-label="${esc(say('common.delete'))}"><i class="bi bi-trash3"></i><span>${esc(say('common.delete'))}</span></button>`}
           </div>
         </div>
       </div>
-      <div id="playlist-lines" class="mt-10"></div>`;
+      ${decade ? `<p class="mt-8 text-sm text-on-surface-v">${esc(p.decade ? say('decades.follows', { year: String(p.decade) }) : say('decades.follows_early'))}</p>` : ''}
+      <div id="playlist-lines" class="${decade ? 'mt-3' : 'mt-10'}"></div>`;
     _drawLines();
     window.scrollTo(0, y);
     if (!at) return;  // what had the focus has it again
@@ -293,19 +302,20 @@ const Playlists = (() => {
 
   function _facts() {
     const { items } = page;
-    $('playlist-facts').innerHTML = items.length ? _chip(inIt(items.length, items.filter(isEpisode).length)) + _chip(fmtLength(items.reduce((sum, i) => sum + (i.can_play === false ? 0 : i.duration), 0))) : _chip(say('playlists.no_tracks_yet'));
+    if (page.decade !== undefined && page.tracks > items.length) { $('playlist-facts').innerHTML = _chip(inIt(page.tracks)) + _chip(fmtLength(page.duration)); return; }  // only its first ones are here
+    $('playlist-facts').innerHTML = items.length ? _chip(inIt(items.length, items.filter(isEpisode).length)) + _chip(fmtLength(items.reduce((sum, i) => sum + (i.can_play === false ? 0 : i.duration), 0))) : _chip(say(page.decade === undefined ? 'playlists.no_tracks_yet' : 'decades.none'));
   }
 
   function _lineHtml(i) {
-    const words = _words();
+    const words = _words(), fixed = page.decade !== undefined;
     const gone = !canPlay(i), episode = isEpisode(i), title = episode ? titleBeside(i) : i.title, goesOn = episode && !gone && Podcasts.begun(i);
     const art = i.art_hash ? `<img src="/art/${esc(i.art_hash)}-300.jpg" alt="" loading="lazy" class="w-10 h-10 rounded object-cover">`
       : `<span class="w-10 h-10 rounded bg-surface flex items-center justify-center"><i class="bi ${episode ? 'bi-mic' : 'bi-vinyl'} text-outline-v"></i></span>`;
     const sub = episode ? (gone ? esc(say(i.why === 'gone' ? 'playlists.episode_gone' : Podcasts.off() ? 'playlists.podcasts_off' : 'playlists.not_followed')) : Podcasts.beside(Podcasts.link(i, true), i, goesOn ? Podcasts.leftText(i) : ''))
-      : gone ? esc(say('playlists.file_gone')) : [i.artist && artistLink(i.artist), albumLink(i, true)].filter(Boolean).join(' · ');
+      : gone ? esc(say('playlists.file_gone')) : [i.artist && artistLink(i.artist), albumLink(i, true), i.year].filter(Boolean).join(' · ');
     return `
-      <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="${words.from}"`}>
-        <button class="pl-handle" title="${words.move}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('playlists.move_about', { title }))}"><i class="bi bi-grip-vertical"></i></button>
+      <div class="pl-line${fixed ? ' pl-fixed' : ''}${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="${words.from}"`}>
+        ${fixed ? '' : `<button class="pl-handle" title="${words.move}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('playlists.move_about', { title }))}"><i class="bi bi-grip-vertical"></i></button>`}
         <span class="line-art">${art}</span>
         <div class="pl-text min-w-0">
           <p ${gone ? 'data-act="row" tabindex="0"' : rowKey([title, i.artist].filter(Boolean).join(', '))} data-slide class="pl-title text-sm text-on-surface truncate">${esc(title)}</p>
@@ -315,7 +325,7 @@ const Playlists = (() => {
         <span class="track-end">
           ${gone ? '' : `<span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
           <span class="track-buttons">${gone ? '' : heartButton(episode ? 'episode' : 'track', i.id, i.liked, '', title)}
-            <button class="track-action pl-out" title="${words.out}" aria-label="${esc(say('common.remove_name', { name: title }))}"><i class="bi bi-x-lg"></i></button></span>
+            ${fixed ? '' : `<button class="track-action pl-out" title="${words.out}" aria-label="${esc(say('common.remove_name', { name: title }))}"><i class="bi bi-x-lg"></i></button>`}</span>
         </span>
       </div>`;
   }
@@ -325,6 +335,7 @@ const Playlists = (() => {
     _facts();
     more?.disconnect();
     if (!page.items.length) {
+      if (page.decade !== undefined) { box.innerHTML = ''; return; }  // the line above says what will be here
       box.innerHTML = `<div class="bg-surface-low rounded-lg text-center px-6 py-12"><p class="text-on-surface">${esc(say('playlists.empty'))}</p>
         <p class="text-sm text-on-surface-v mt-2 mb-5">${esc(say('playlists.empty_about'))}</p>
         <a class="btn-ghost-new" href="#library">${esc(say('playlists.to_albums'))}</a></div>`;
@@ -337,7 +348,7 @@ const Playlists = (() => {
           <span class="flex-1">${esc(say('playlists.lost', { n: gone }))}</span>
           <button data-on-click="Playlists.removeGone()">${esc(say('playlists.lost_remove', { n: gone }))}</button></div>` : ''}
         <div data-rows class="pl-lines bg-surface-low rounded-lg px-3 py-1">${page.items.slice(0, shown).map(_lineHtml).join('')}</div>
-        ${shown < page.items.length ? '<div id="playlist-more" class="h-12"></div>' : ''}`;
+        ${shown < page.items.length ? '<div id="playlist-more" class="h-12"></div>' : page.decade !== undefined && page.tracks > page.items.length ? `<p class="mt-4 text-sm text-on-surface-v">${esc(say('decades.first', { shown: page.items.length, total: page.tracks }))}</p>` : ''}`;
     });
     mark();
     const end = $('playlist-more');
@@ -352,6 +363,7 @@ const Playlists = (() => {
 
   /** The line that plays: every line of that track, as a queue does not say which playlist it came from. */
   function mark() {
+    Decades.mark();
     const id = playerState?.track?.id;
     document.querySelectorAll('.pl-line[data-track-id]').forEach(row => {
       const on = Number(row.dataset.trackId) === id, title = row.querySelector('[data-act="row"]');
@@ -639,7 +651,7 @@ const Playlists = (() => {
     if (adding !== mine) return;
     $('playlist-add-list').innerHTML = `
       <button class="pl-pick" data-on-click="Playlists.addToNew()"><span class="pl-covers"><span class="pl-new"><i class="bi bi-plus-lg"></i></span></span><b class="text-sm">${esc(say('playlists.new'))}</b></button>
-      ${all.playlists.map(p => `<button class="pl-pick" data-playlist="${esc(p.id)}" data-on-click="Playlists.addTo(this)">${_mosaic(p)}
+      ${all.playlists.filter(p => p.decade === undefined).map(p => `<button class="pl-pick" data-playlist="${esc(p.id)}" data-on-click="Playlists.addTo(this)">${_mosaic(p)}
         <span class="min-w-0 flex-1"><span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
           <span class="block text-xs text-on-surface-v">${esc(inIt(p.tracks, p.episodes) || say('playlists.no_tracks_yet'))}</span></span>
         ${p.has ? `<i class="bi bi-check-lg text-lg text-primary" role="img" aria-label="${esc(say('playlists.is_in'))}" title="${esc(say('playlists.is_in'))}"></i>` : ''}</button>`).join('')}`;
@@ -739,6 +751,7 @@ const Playlists = (() => {
     opened++;
     lists = deleted = null;
     askedAt = 0;
+    Decades.otherPerson();
     Toasts.close('playlist');  // its Undo is about somebody else's
     for (const id of ['playlist-add', 'playlist-name', 'playlist-ask']) AppModal.hide(id);
     if (currentView === 'playlist') {
@@ -752,8 +765,8 @@ const Playlists = (() => {
 
   if ($('playlist-body')) _listen();  // the lab has the buttons of a track, not the page
   return {
-    draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
-    nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
+    draw, decadesCame, started: (body, state) => Decades.begun(body, state), open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
+    nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || Decades.playlistName(id),
     trackButtons, lineButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, sort: () => sort,
     get SORTS() { return [['changed', esc(say('playlists.sort_changed'))], ['name', esc(say('playlists.sort_name'))]]; },  // for HTML (browse.js)
   };
