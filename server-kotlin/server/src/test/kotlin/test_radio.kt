@@ -56,10 +56,24 @@ class StationsTest : Stations() {
         assertEqual(all.map { s -> listOf(s["name"], s["address"]) }, listOf(listOf("Example at night", "https://radio.example/live.aac")))
         refused(410) { radio.add(found["found"], "Twice") }  // the word is used up
         val id = all[0].long("id")
-        assertEqual(radio.rename(id, "Radio Example").list<Dict>("stations")[0]["name"], "Radio Example")
-        assertRaises<KeyError> { radio.rename(id + 1, "Nobody") }
+        assertEqual(radio.edit(id, "Radio Example").list<Dict>("stations")[0]["name"], "Radio Example")
+        assertRaises<KeyError> { radio.edit(id + 1, "Nobody") }
         assertEqual(radio.remove(id)["stations"], listOf<Any?>())
         assertEqual(radio.remove(id)["stations"], listOf<Any?>())  // no error
+    }
+
+    @Test fun test_edited_it_has_another_address_and_keeps_its_image() {
+        val id = added()
+        sends["https://radio.example/new.mp3"] = radiorelay.Found("https://radio.example/new.mp3", "", radiosound.Sound("audio/mpeg", 0, 320))
+        database.lock().hold { database.conn().execute("UPDATE u.radio_stations SET art_hash = 'abc' WHERE id = ?", id); database.conn().commit() }
+        val now = radio.edit(id, "Radio Example", radio.look("https://radio.example/new.mp3")["found"]).list<Dict>("stations")[0]
+        assertEqual(listOf(now.long("id"), now["address"], now["codec"], now.int("kbps"), now["art_hash"]), listOf(id, "https://radio.example/new.mp3", "mp3", 320, "abc"))
+        assertEqual(radio.edit(id, "Radio Example", image = false).list<Dict>("stations")[0]["art_hash"], "")
+        added("https://radio.example/key?token=abc", "Another")
+        refused(409) { radio.edit(id, "Radio Example", radio.look("https://radio.example/key?token=abc")["found"]) }
+        refused(410) { radio.edit(id, "Radio Example", "never said") }
+        assertRaises<covers.CoverError> { radio.image(id, "image/gif", b("GIF89a")) }
+        assertRaises<KeyError> { radio.image(id + 9, "image/png", b("")) }
     }
 
     @Test fun test_the_address_is_told_to_whoever_may_change_it_only() {
@@ -99,7 +113,7 @@ class StationsTest : Stations() {
         assertIn("radio", hello.answer().list<String>("can"))
         radio.turnOn(false)
         assertNotIn("radio", hello.answer().list<String>("can"))
-        for (block in listOf<() -> Any?>({ radio.station(id) }, { radio.look("https://radio.example/live.aac") }, { radio.add(word, "x") }, { radio.rename(id, "x") }, { radio.remove(id) })) {
+        for (block in listOf<() -> Any?>({ radio.station(id) }, { radio.look("https://radio.example/live.aac") }, { radio.add(word, "x") }, { radio.edit(id, "x") }, { radio.remove(id) })) {
             assertRaises<KeyError> { block() }
         }
         radio.turnOn(true)

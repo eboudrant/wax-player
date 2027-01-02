@@ -281,6 +281,11 @@ CREATE TABLE IF NOT EXISTS u.album_covers (
      * it, without what a camera writes in a file (the place, the time). */
     fun upload(albumId: Long, ctype: String, data: ByteArray): String {
         val album = _album(albumId)
+        return _apply(album, kept(ctype, data), "upload")
+    }
+
+    /** A picture that somebody of the house sends, as thumbnails: their hash. */
+    fun kept(ctype: String, data: ByteArray): String {
         val (starts, fmt) = UPLOADS[ctype.partition(";").first.strip().lower()] ?: Pair(null, "")
         if (data.size > MAX_IMAGE_BYTES) {
             throw CoverError("the picture is too big: 15 MB at most")
@@ -292,7 +297,7 @@ CREATE TABLE IF NOT EXISTS u.album_covers (
         if (digest.isEmpty()) {
             throw CoverError("this picture could not be read")
         }
-        return _apply(album, digest, "upload")
+        return digest
     }
 
     /** The album has another name: the automatic pass looks for a cover again if it had found none. */

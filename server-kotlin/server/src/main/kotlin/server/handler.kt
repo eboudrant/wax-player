@@ -634,6 +634,10 @@ object handler {
             if (m != null && headers.get("Content-Type", "").lower().startsWith("image/")) {  // no "simple" cross-site post either
                 return _safely { _coverUpload(long(m.group(1))) }
             }
+            val station = re.fullmatch("/api/radio/([0-9]{1,9})/image", pathOnly())  // not in Python
+            if (station != null && headers.get("Content-Type", "").lower().startsWith("image/")) {
+                return _safely { _stationImage(long(station.group(1))) }
+            }
             // Only JSON posts: a page on another site can send a "simple" cross-site POST (text/plain, forms) to this
             // LAN server, but not one with an application/json body without a CORS preflight, which is never allowed here.
             if (!headers.get("Content-Type", "").lower().startsWith("application/json")) {
@@ -1749,7 +1753,7 @@ object handler {
 
         /** Not in Python. Stations are added and changed at home, by an admin where there is a PIN (server/radio.kt). */
         open fun _radio(p: String, body: Dict): Any? {
-            val m = re.fullmatch("/api/radio/(?:(look|add)|([0-9]{1,9})/(rename|remove))", p)
+            val m = re.fullmatch("/api/radio/(?:(look|add)|([0-9]{1,9})/(edit|remove))", p)
             if (m == null || !radio.ready()) {
                 return _404()
             }
@@ -1761,7 +1765,7 @@ object handler {
                 return sendJson(
                     if (what == "look") radio.look(body["link"])
                     else if (what == "add") radio.add(body["found"], body["name"])
-                    else if (change == "rename") radio.rename(long(n), body["name"])
+                    else if (change == "edit") radio.edit(long(n), body["name"], body["found"], body["image"])
                     else radio.remove(long(n)).also { player.stopStation(long(n)) },
                 )
             } catch (e: radio.NotHere) {
@@ -2351,6 +2355,30 @@ object handler {
                 return sendJson(dictOf("error" to str(e)), 400)
             }
             return sendJson(database.getAlbum(albumId))
+        }
+
+        /** Not in Python. A picture for a radio station, the body of the request: as all changes of stations, at home and an admin's. */
+        open fun _stationImage(id: Long): Any? {
+            if (!radio.ready()) {
+                return _404()
+            }
+            if (_outside()) {
+                return _onlyAtHome("a radio station")
+            }
+            if (!admins.may(headers)) {
+                return sendJson(dictOf("error" to "Only an admin can change this.", "admin" to true), 403)
+            }
+            val n = headers.get("Content-Length", "0").toLongOrNull() ?: 0
+            if (n > covers.MAX_IMAGE_BYTES) {
+                return sendJson(dictOf("error" to "the picture is too big: 15 MB at most"), 413)
+            }
+            try {
+                return sendJson(radio.image(id, headers.get("Content-Type", ""), if (n > 0) rfile.read(int(n)) else b("")))
+            } catch (e: radio.NotHere) {
+                return _404()
+            } catch (e: covers.CoverError) {
+                return sendJson(dictOf("error" to str(e)), 400)
+            }
         }
 
         /** A candidate cover thumbnail, fetched by the server from a known image host (the browser only talks to us). */

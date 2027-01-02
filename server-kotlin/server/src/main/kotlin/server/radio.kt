@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS u.radio_stations (
     name    TEXT NOT NULL,
     kind    TEXT NOT NULL,                      -- audio/mpeg or audio/aac, as it was when it was added
     kbps    INTEGER NOT NULL,
-    added   REAL NOT NULL
+    added   REAL NOT NULL,
+    art_hash TEXT NOT NULL DEFAULT ''           -- an image that somebody of the house chose, as an album's own cover
 );
 """
     val SETTING = "radio"  // in settings.json
@@ -54,7 +55,7 @@ CREATE TABLE IF NOT EXISTS u.radio_stations (
 
     // ── reading ───────────────────────────────────────────────
 
-    val _COLUMNS = "SELECT id, address, name, kind, kbps FROM u.radio_stations"
+    val _COLUMNS = "SELECT id, address, name, kind, kbps, art_hash FROM u.radio_stations"
 
     /** Away from home whoever listens asks the station itself. Not one with "?" in its address: what follows is often a key. */
     fun _away(address: String): Boolean = "?" !in address
@@ -62,7 +63,7 @@ CREATE TABLE IF NOT EXISTS u.radio_stations (
     /** `all`: its address too, for whoever may change it. */
     fun _json(r: Map<String, Any?>, all: Boolean): Dict {
         return dictOf(
-            "id" to r["id"], "name" to r["name"], "codec" to radiosound.codecOf(r.str("kind")), "kbps" to r["kbps"], "away" to _away(r.str("address")),
+            "id" to r["id"], "name" to r["name"], "codec" to radiosound.codecOf(r.str("kind")), "kbps" to r["kbps"], "art_hash" to r["art_hash"], "away" to _away(r.str("address")),
             *(if (all) arrayOf("address" to r["address"]) else arrayOf()),
         )
     }
@@ -72,7 +73,7 @@ CREATE TABLE IF NOT EXISTS u.radio_stations (
         return dictOf("stations" to database.query("$_COLUMNS ORDER BY name_order(name), id").map { r -> _json(r, all) })
     }
 
-    /** What is needed to play one: {"id", "address", "name", "kind", "kbps"}. */
+    /** What is needed to play one: {"id", "address", "name", "kind", "kbps", "art_hash"}. */
     fun station(id: Long): Dict {
         if (!ready()) {
             throw NotHere()
@@ -132,36 +133,72 @@ CREATE TABLE IF NOT EXISTS u.radio_stations (
         )
     }
 
-    /** POST /api/radio/add {"found", "name"}. */
-    fun add(word: Any?, asked: Any?): Dict {
-        val name = _name(asked)
+    /** What `look` found under this word. */
+    fun _waits(word: Any?): radiorelay.Found {
         val waits = _lock.hold { if (word is String) _found[word] else null }
-        if (!ready()) {
-            throw NotHere()
-        }
         if (waits == null || waits.until < time.monotonic()) {
             throw RadioError(AGAIN, 410)
         }
-        val f = waits.found
+        return waits.found
+    }
+
+    /** (database.lock held) */
+    fun _free(c: sqlite3.Connection, address: String, id: Long = 0) {
+        if (c.execute("SELECT 1 FROM u.radio_stations WHERE address = ? AND id != ?", address, id).fetchone() != null) {
+            throw RadioError("You have this station already", 409)
+        }
+    }
+
+    /** POST /api/radio/add {"found", "name"}: the list, and the `id` of the new one. */
+    fun add(word: Any?, asked: Any?): Dict {
+        val name = _name(asked)
+        if (!ready()) {
+            throw NotHere()
+        }
+        val f = _waits(word)
+        val id: Any?
         database.lock().hold {
             val c = database.conn()
-            if (c.execute("SELECT 1 FROM u.radio_stations WHERE address = ?", f.address).fetchone() != null) {
-                throw RadioError("You have this station already", 409)
-            }
+            _free(c, f.address)
             if (int(c.execute("SELECT COUNT(*) FROM u.radio_stations").fetchone()!![0]) >= MOST) {
                 throw RadioError("You can have $MOST stations: remove one to make room", 409)
             }
-            c.execute("INSERT INTO u.radio_stations (address, name, kind, kbps, added) VALUES (?, ?, ?, ?, ?)", f.address, name, f.sound.kind, f.sound.kbps, time.time())
+            id = c.execute("INSERT INTO u.radio_stations (address, name, kind, kbps, added) VALUES (?, ?, ?, ?, ?)", f.address, name, f.sound.kind, f.sound.kbps, time.time()).lastrowid
             c.commit()
         }
         _lock.hold { _found.remove(word as String) }
+        return dictOf(*listing(all = true).pairs, "id" to id)
+    }
+
+    /** POST /api/radio/<id>/edit {"name", "found"?, "image"?: false}: another name; another address, which was looked at; without its image. */
+    fun edit(id: Long, asked: Any?, word: Any? = null, image: Any? = null): Dict {
+        val name = _name(asked)
+        val was = station(id)
+        val f = if (word == null) null else _waits(word)
+        database.lock().hold {
+            val c = database.conn()
+            if (f != null) {
+                _free(c, f.address, id)
+                c.execute("UPDATE u.radio_stations SET address = ?, kind = ?, kbps = ? WHERE id = ?", f.address, f.sound.kind, f.sound.kbps, id)
+            }
+            c.execute("UPDATE u.radio_stations SET name = ?, art_hash = ? WHERE id = ?", name, if (image == false) "" else was["art_hash"], id)
+            c.commit()
+        }
+        if (f != null) {
+            _lock.hold { _found.remove(word as String) }
+            radiorelay.end(id)  // whoever listens begins again with the new one
+        }
         return listing(all = true)
     }
 
-    /** POST /api/radio/<id>/rename {"name"}. */
-    fun rename(id: Long, asked: Any?): Dict {
-        val name = _name(asked)
-        _change("UPDATE u.radio_stations SET name = ? WHERE id = ?", name, id)
+    /** POST /api/radio/<id>/image: a picture of theirs, kept as an album's own cover is: thumbnails only, without what a camera writes in a file. */
+    fun image(id: Long, ctype: String, data: ByteArray): Dict {
+        station(id)
+        val digest = covers.kept(ctype, data)
+        database.lock().hold {
+            database.conn().execute("UPDATE u.radio_stations SET art_hash = ? WHERE id = ?", digest, id)
+            database.conn().commit()
+        }
         return listing(all = true)
     }
 
@@ -170,21 +207,12 @@ CREATE TABLE IF NOT EXISTS u.radio_stations (
         if (ready() && database.query("SELECT 1 FROM u.radio_stations WHERE id = ?", id).isEmpty()) {
             return listing(all = true)
         }
-        _change("DELETE FROM u.radio_stations WHERE id = ?", id)
+        station(id)  // or radio is off
+        database.lock().hold {
+            database.conn().execute("DELETE FROM u.radio_stations WHERE id = ?", id)
+            database.conn().commit()
+        }
         radiorelay.end(id)
         return listing(all = true)
-    }
-
-    fun _change(sql: String, vararg args: Any?) {
-        if (!ready()) {
-            throw NotHere()
-        }
-        database.lock().hold {
-            val n = database.conn().execute(sql, *args).rowcount
-            database.conn().commit()
-            if (n == 0) {
-                throw NotHere()
-            }
-        }
     }
 }

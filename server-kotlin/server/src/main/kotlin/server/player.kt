@@ -1035,7 +1035,7 @@ object player {
                 val url = "${_baseUrl()}/media/${radio.NUMBERS + id}.${radiosound.codecOf(on.str("kind"))}"
                 station = on  // from now on its stream is answered: the device asks for it before it has answered us
                 try {
-                    dev.call(AVT, "SetAVTransportURI", "InstanceID" to 0, "CurrentURI" to url, "CurrentURIMetaData" to didl(url, on.str("kind"), on.str("name"), "", "", byTime = false))
+                    dev.call(AVT, "SetAVTransportURI", "InstanceID" to 0, "CurrentURI" to url, "CurrentURIMetaData" to didl(url, on.str("kind"), on.str("name"), "", "", if (on.str("art_hash").isNotEmpty()) "${_baseUrl()}/art/${on.str("art_hash")}-800.jpg" else "", byTime = false))
                     dev.call(AVT, "Play", "InstanceID" to 0, "Speed" to "1")
                 } catch (e: UpnpError) {
                     station = before
@@ -4065,7 +4065,7 @@ object player {
                     "likes" to userdata.likesSaid(profiles.chosen(profiles.current())),
                     "by" to (if (entry != null && !external) profiles.chosen(entry.by) else ""),  // who it counts for
                     "now" to now,  // the device's own playback (another source), when it tells
-                    *(station?.let { on -> arrayOf("station" to dictOf("id" to on["id"], "name" to on["name"], "codec" to radiosound.codecOf(on.str("kind")), "kbps" to on["kbps"], "song" to radiorelay.title(on.long("id")))) } ?: arrayOf()),  // not in Python
+                    *(station?.let { on -> arrayOf("station" to dictOf("id" to on["id"], "name" to on["name"], "codec" to radiosound.codecOf(on.str("kind")), "kbps" to on["kbps"], "art_hash" to on["art_hash"], "song" to radiorelay.title(on.long("id")))) } ?: arrayOf()),  // not in Python
                     "track" to track,
                     // Not in Python. The device gets the bytes of the file: always, but for a browser away from home, which may ask for smaller music
                     "as_it_is" to (track != null && !(outside && browser.isBrowser(dev))),

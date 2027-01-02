@@ -21,7 +21,7 @@ feature memory | - | GET /api/log/memory | - | How much memory the server used, 
 field memory | home | GET /api/log | memory
 file memory | memory.txt
 feature order | order | GET /api/order, POST /api/order | - | The tabs and the tags in the order a profile gave them (shared/order.md)
-feature radio | - | GET /api/settings/radio, POST /api/settings/radio, GET /api/radio, POST /api/radio/(?:look|add|[0-9]+/(?:rename|remove)) | - | Radio stations of one's own, off until an admin turns them on (shared/radio.md)
+feature radio | - | GET /api/settings/radio, POST /api/settings/radio, GET /api/radio, POST /api/radio/(?:look|add|[0-9]+/(?:edit|image|remove)) | - | Radio stations of one's own, off until an admin turns them on (shared/radio.md)
 feature track_format | track_format | - | - | What kind of file plays, and whether the device gets it as it is (shared/track_format.md)
 # an episode's track has codec, sample_rate and bits in Python too
 field track_format | both | GET /api/player, GET /api/events, POST /api/player/[a-z_]+(?:/[a-z_]+)?, POST /api/history/[0-9]+/play, POST /api/renderers/[a-z_]+, POST /api/browser/select, POST /api/calibration/[a-z_]+ | track.codec, track.sample_rate, track.bits, as_it_is
