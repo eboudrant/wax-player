@@ -37,7 +37,8 @@ const MemoryChart = (() => {
         </summary>
         <div class="px-4 pb-4">
           <div id="memory-ranges" class="flex flex-wrap gap-2 mb-4">${Object.keys(RANGES).map(r => `<button class="filter-chip" data-range="${r}" data-on-click="MemoryChart.choose('${r}')">${esc(say(`updates.memory_${r}`))}</button>`).join('')}</div>
-          <div id="memory-body" aria-live="polite"></div>
+          <div id="memory-body"></div>
+          <p id="memory-status" class="sr-only" role="status"></p>
         </div>
       </details>`;
   }
@@ -124,10 +125,20 @@ const MemoryChart = (() => {
     }).join('');
   }
 
+  /** What a screen reader is told by itself: how a range was loaded. Never what the arrow keys, a finger or the mouse do. */
+  const _tell = words => { if ($('memory-status')) $('memory-status').textContent = words; };
+
+  /** The range in words: its sum, and how often the server started. */
+  function _whole(d) {
+    const last = d.starts[d.starts.length - 1];
+    return last ? `${_sum(d)}. ${say('updates.memory_starts', { n: d.starts.length, last: _started(last) })}` : _sum(d);
+  }
+
   function _draw() {
     const box = $('memory-body'), d = data;
     if (!box) return;
     step = -1;
+    _tell(d.points.length ? _whole(d) : say('updates.memory_none'));
     if (!d.points.length) {
       steps = [];
       box.innerHTML = `<p class="text-sm text-outline">${esc(say('updates.memory_none'))}</p>`;
@@ -139,7 +150,7 @@ const MemoryChart = (() => {
     const bad = d.starts.filter(s => s.clean === false).slice(-3).reverse();
     box.innerHTML = `<p id="memory-says" class="mem-says text-sm text-on-surface tabular-nums">${esc(_sum(d))}</p>
       <div id="memory-chart" class="tl-chart mem-chart" tabindex="0" role="slider" aria-orientation="horizontal" aria-label="${esc(say('updates.memory'))}"
-        aria-valuemin="1" aria-valuemax="${steps.length}" aria-valuenow="${steps.length}" aria-valuetext="${esc(_sum(d))}">
+        aria-valuemin="1" aria-valuemax="${steps.length}" aria-valuenow="${steps.length}" aria-valuetext="${esc(_whole(d))}">
         <div aria-hidden="true">${grid}${line ? `<div class="mem-high" style="bottom:${(d.high / top) * 100}%"></div>` : ''}${_starts(d)}
           <svg viewBox="0 0 1000 100" preserveAspectRatio="none">${_svg(d, top)}</svg><div id="memory-at" class="mem-at hidden"></div></div>
       </div>
@@ -149,7 +160,7 @@ const MemoryChart = (() => {
     const chart = $('memory-chart');
     chart.addEventListener('pointermove', _point);
     chart.addEventListener('pointerdown', _point);
-    chart.addEventListener('pointerleave', () => _show());
+    chart.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') _show(); });  // under a finger it stays, until a tap elsewhere
     chart.addEventListener('keydown', _key);
     chart.addEventListener('blur', () => _show());
   }
@@ -157,7 +168,11 @@ const MemoryChart = (() => {
   /** The line above, and the mark in the chart. Without words: the whole range. */
   function _show(words = '', t = null) {
     if (!$('memory-says')) return;
-    if (!words) step = -1;
+    if (!words) {
+      step = -1;
+      $('memory-chart').setAttribute('aria-valuenow', steps.length);
+      $('memory-chart').setAttribute('aria-valuetext', _whole(data));
+    }
     $('memory-says').textContent = words || _sum(data);
     $('memory-at').classList.toggle('hidden', t === null);
     if (t !== null) $('memory-at').style.left = `${_left(data, t)}%`;
@@ -195,7 +210,9 @@ const MemoryChart = (() => {
       b.classList.toggle('active', b.dataset.range === range);
       b.setAttribute('aria-pressed', b.dataset.range === range);
     }
+    const again = box.contains(document.activeElement);  // "Try again", which goes: the focus must not go with it
     if (!box.firstElementChild) box.innerHTML = `<p class="text-sm text-outline">${esc(say('updates.memory_loading'))}</p>`;
+    _tell(say('updates.memory_loading'));
     try {
       const got = await apiGet(`/api/log/memory?range=${range}`);
       if (mine !== asked) return;  // another range was chosen meanwhile
@@ -204,10 +221,13 @@ const MemoryChart = (() => {
       if (mine !== asked || !$('memory-body')) return;
       $('memory-body').innerHTML = `<p class="text-sm text-danger">${esc(say('updates.memory_failed'))}</p>
         <button class="btn-ghost-new mt-3" data-on-click="MemoryChart.choose('${range}')">${esc(say('updates.memory_again'))}</button>`;
+      _tell(say('updates.memory_failed'));
+      if (again) $('memory-body').querySelector('button').focus();
       return;
     }
     if (data.bytes) $('memory-now').textContent = mb(data.bytes);
     _draw();
+    if (again) ($('memory-chart') || $('memory-ranges').querySelector('.active')).focus();
   }
 
   function choose(r) {
@@ -217,6 +237,8 @@ const MemoryChart = (() => {
   }
 
   document.addEventListener('toggle', e => { if (e.target.id === 'memory-details' && e.target.open) _load(); }, true);
+
+  document.addEventListener('pointerdown', e => { if ($('memory-chart') && !$('memory-chart').contains(e.target)) _show(); });
 
   return { row, choose, runs, axis, stepsOf };
 })();

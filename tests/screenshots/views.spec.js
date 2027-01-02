@@ -8210,6 +8210,11 @@ test.describe('new versions (updates.js)', () => {
       mean: points.reduce((a, p) => a + p[2], 0) / points.length };
   };
 
+  const chartTap = (box, pointerType) => box.locator('#memory-chart').evaluate((el, kind) => {
+    const r = el.getBoundingClientRect(), at = { clientX: r.left + r.width * 0.8, clientY: r.top + 40, pointerType: kind, bubbles: true };
+    for (const what of ['pointerdown', 'pointerup', 'pointerleave']) el.dispatchEvent(new PointerEvent(what, at));
+  }, pointerType);
+
   test('Settings > Updates: how much memory the server uses, closed at first, asked for only when it is opened', async ({ page }) => {
     await mockApi(page);
     const asked = [];
@@ -8241,6 +8246,8 @@ test.describe('new versions (updates.js)', () => {
     const chart = await box.locator('#memory-chart').boundingBox();
     await page.mouse.move(chart.x + chart.width * 0.8, chart.y + 50);
     await expect(box.locator('#memory-says')).toHaveText(/ at .*: \d+ MB \(\d+ MB to \d+ MB\)$/);
+    const told = box.getByRole('status');
+    await expect(told).toHaveText(/^Highest .*\. 2 starts, the last: Updated to app-2027\.9$/);  // as the range was loaded, and nothing since
     await page.mouse.move(0, 0);
     await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
     const slider = box.getByRole('slider', { name: 'Server memory' });
@@ -8249,7 +8256,14 @@ test.describe('new versions (updates.js)', () => {
     await expect(slider).toHaveAttribute('aria-valuetext', /^Week of .*, highest \d+ MB$/);
     await page.keyboard.press('Home');
     await expect(slider).toHaveAttribute('aria-valuenow', '1');
+    await expect(told).toHaveText(/^Highest/);
     await page.keyboard.press('Escape');
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    await expect(slider).toHaveAttribute('aria-valuetext', /^Highest/);
+    await expect(slider).toHaveAttribute('aria-valuenow', await slider.getAttribute('aria-valuemax'));
+    await chartTap(box, 'touch');
+    await expect(box.locator('#memory-says')).toHaveText(/ MB to /);  // the finger is gone, and it stays
+    await box.locator('#memory-body p').last().dispatchEvent('pointerdown', { bubbles: true });
     await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
     expect(asked).toEqual(['day', 'quarter']);
     const much = memoryOf('week');
@@ -8263,7 +8277,10 @@ test.describe('new versions (updates.js)', () => {
     await page.route('**/api/log/memory?*', r => r.fulfill({ status: 500, json: { error: 'no' } }));
     await box.getByRole('button', { name: 'Month', exact: true }).click();
     await expect(box).toContainText('Could not be loaded');
-    await expect(box.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(told).toHaveText('Could not be loaded');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: memoryOf('month') }));
+    await box.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(slider).toBeFocused();
     await page.route('**/api/log', r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [] } }));
     await page.reload();
     await expect(page.locator('#updates-log a')).toBeVisible();

@@ -702,6 +702,8 @@ Texts.add('en', {
   'updates.memory_step_none': '{when}, no data',
   'updates.memory_updated': 'Updated to {version}',
   'updates.memory_restarted': 'Restarted',
+  // {last}: one of the two above, or the next one
+  'updates.memory_starts': { one: '{n} start: {last}', other: '{n} starts, the last: {last}' },
   'updates.memory_killed': 'Started again after it had ended unexpectedly',
   'updates.memory_killed_at': 'Started again on {when}, after it had ended unexpectedly',
   'updates.memory_high': 'Over {high} for long is worth a look.',
