@@ -24,6 +24,7 @@ the settings and your players too. The address in step 2 is tried over a real Ta
 1. Install Tailscale on the NAS and on your phone or computer, and sign in with the same account on both. For a Synology take the package from
    [Tailscale's page](https://tailscale.com/kb/1131/synology), not from the Package Center: Tailscale no longer supports that one.
    Tailscale signs a device out after about 180 days. Turn that off for the NAS: Tailscale's admin console > **Machines** > the NAS's menu > **Disable key expiry**.
+   Only for the NAS, not for your phone. A device you lost or gave away: remove it there, under **Machines**.
 2. Away from home, with Tailscale on, open `http://100.x.y.z:8780`, with the address that the Tailscale app shows beside the NAS.
    Or by the NAS's own name, which ends in `.ts.net`, for example `http://nas.tail1234.ts.net:8780`: tap the NAS in the Tailscale app and copy it. The name needs Tailscale's
    *MagicDNS*, which is on unless somebody turned it off.
