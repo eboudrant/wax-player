@@ -1,0 +1,17 @@
+# A client that is opened for the first time plays on itself
+
+## Intent
+Asked for by the owner: who opens Wax Player for the first time and has chosen no device hears the music where they are, and does not start the hi-fi in another room.
+
+## Design
+- New, and nothing chosen: the browser itself. A room where music plays is shown all the same (the setting Queue on Automatic).
+- Nobody is moved: a browser that was used before stays with the device that it showed.
+- A choice counts and stays, in the first setup too. At the address for a tablet on a stand (`/?now`), and where a browser cannot play, it is the server's saved device as before.
+- The browser only names itself: no queue moves, and nothing changes for another device or for the server's saved one.
+- One rule for every client: `first` in `shared/cases/play-here.json`.
+
+## Verification
+- `tests/rooms.test.js` runs the cases, and a page test looks at what the page asks.
+
+## Files modified
+- `static/js/rooms.js`, `static/js/api.js`, `static/js/browser-player.js`, `shared/cases/play-here.json`, `tests/rooms.test.js`, `tests/screenshots/views.spec.js`

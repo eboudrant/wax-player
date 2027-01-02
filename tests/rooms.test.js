@@ -43,7 +43,7 @@ function tab(store, over = {}, said = {}) {
   const box = {
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
     crypto, Uint8Array, Date, Math, Number, Promise, setTimeout: (fn, ms, v) => setTimeout(fn, Math.min(ms, 50), v),
-    BrowserPlayer: { started: Promise.resolve(), playing: () => false }, ...over,
+    BrowserPlayer: { started: Promise.resolve(), playing: () => false, can: true, get udn() { return `browser:${store['wp.browserId']}`; } }, NowPlaying: { isStand: () => false }, ...over,
   };
   const js = f => fs.readFileSync(path.join(__dirname, '../static/js', f), 'utf8');
   vm.runInNewContext(`${js('api.js')}\napiGet = async () => (${JSON.stringify(answer([KITCHEN], said))});\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
@@ -89,4 +89,34 @@ test('with another setting the page waits for nothing else', { timeout: 2000 }, 
   const page = tab({ 'wp.zone': LIVING }, { BrowserPlayer: { started: new Promise(() => {}), playing: () => false }, setTimeout() {} }, { queue_auto: false });
   await page.rooms.asOpened();  // no time limit here: it would never end
   assert.equal(page.zone.get(), LIVING);
+});
+
+const { first } = JSON.parse(fs.readFileSync(path.join(__dirname, '../shared/cases/play-here.json'), 'utf8'));
+for (const c of first) {
+  test(`which device it shows: ${c.name}`, async () => {
+    const store = { ...(c.new ? {} : { 'wp.browserId': 'client-0123456789' }), ...(c.chosen ? { 'wp.zone': c.chosen } : {}) };
+    const me = () => `browser:${store[c.outside ? 'wp.browserId.sam' : 'wp.browserId']}`;
+    const box = tab(store, {
+      document: { documentElement: { dataset: c.outside ? { outside: 'sam' } : {} } },
+      BrowserPlayer: { started: Promise.resolve(), playing: () => false, can: c.can_play, get udn() { return me(); } },
+      NowPlaying: { isStand: () => c.stand },
+    }, { devices: c.plays ? [{ udn: c.plays, name: c.plays, playing: true, ours: true }] : [] });
+    await box.rooms.asOpened();
+    assert.equal(box.zone.get() || c.saved, c.shows === 'itself' ? me() : c.shows);  // '': the server takes its saved one
+  });
+}
+
+test('only the first time: what it showed then stays, also for the next one that opens', async () => {
+  const store = {};
+  const quiet = { devices: [] };
+  await tab(store, {}, quiet).rooms.asOpened();
+  assert.match(store['wp.zone'], /^browser:/);
+  store['wp.zone'] = LIVING;  // chosen by hand
+  const again = tab(store, {}, quiet);
+  await again.rooms.asOpened();
+  assert.equal(again.zone.get(), LIVING);
+  delete store['wp.zone'];  // no device any more, but this browser is not new
+  const later = tab(store, {}, quiet);
+  await later.rooms.asOpened();
+  assert.equal(later.zone.get(), '');
 });

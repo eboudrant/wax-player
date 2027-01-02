@@ -6,6 +6,10 @@ const Rooms = (() => {
   const WAIT = 1000;  // no answer by then: the page stays where it was
   const PLAYED = 'wp.playedHere';
 
+  /** Whether a client that is opened begins with itself: only one that is new and chose nothing. One that was used before stays with the device it showed, and a tablet on a
+   *  stand is there for the hi-fi. The same for every client: `first` in shared/cases/play-here.json. */
+  const beginsHere = ({ isNew, chosen, can, stand }) => !!(isNew && !chosen && can && !stand);
+
   /** The room to show, or '' to stay. `answer`: /api/playing; `at`: the device this page was on; `played`: when music last played here. */
   function pick(answer, { at, played, now }) {
     if (!answer?.queue_auto || !answer.known || (played <= now && now - played < OWN_FOR)) return '';
@@ -23,6 +27,10 @@ const Rooms = (() => {
 
   async function asOpened() {
     if (typeof OUTSIDE !== 'undefined' && OUTSIDE) return;  // no room of the house there
+    if (beginsHere({ isNew: waxClientIsNew, chosen: WaxZone.get(), can: BrowserPlayer.can, stand: NowPlaying.isStand() })) {
+      WaxZone.set(BrowserPlayer.udn);  // only named: no queue comes along, and nothing is changed for anybody else
+      await Promise.race([BrowserPlayer.started, new Promise(done => setTimeout(done, WAIT))]);  // the server has met it: else the bar would say "Choose a device"
+    }
     const at = WaxZone.get();
     const played = Number(localStorage.getItem(PLAYED)) || 0;
     // the browser's own first sync too: music that was cut by closing the page goes on here, however long ago that was
@@ -36,7 +44,7 @@ const Rooms = (() => {
     try { WaxZone.show(udn); } catch (e) { /* no room to remember it: it stays, and the page opens all the same */ }
   }
 
-  return { pick, playedHere, asOpened };
+  return { beginsHere, pick, playedHere, asOpened };
 })();
 
 if (typeof module !== 'undefined') module.exports = Rooms;

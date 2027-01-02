@@ -2410,6 +2410,19 @@ test.describe('Album', () => {
     expect(sent.length, 'each once').toBe(3);
   });
 
+  test('opened for the first time a browser is on itself, and where it was used before it stays', async ({ page }) => {
+    const asked = [];
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/player') asked.push(r.headers()['x-wax-zone'] || ''); });
+    await openLibrary(page);
+    const id = await page.evaluate(() => localStorage.getItem('wp.browserId'));
+    expect(asked[0]).toBe(`browser:${id}`);
+    await page.evaluate(() => localStorage.removeItem('wp.zone'));
+    asked.length = 0;
+    await page.reload();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect(asked[0]).toBe('');
+  });
+
   test('compilation shows track artists', async ({ page }) => {
     await openAlbum(page, 8);
     await expect(page.locator('#detail-body')).toContainText('Nell Arbor');

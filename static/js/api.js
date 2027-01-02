@@ -8,12 +8,14 @@ const OUTSIDE = (typeof document !== 'undefined' && document.documentElement?.da
 
 // Each browser has an id (kept in localStorage) and plays on the device it chose (server/player.py zones). Player
 // requests name both, so the server answers about that device: X-Wax-Client and X-Wax-Zone.
+let waxClientIsNew = false;  // it has no id yet: opened here for the first time, or all that it knew was cleared
 const WAX_CLIENT = (() => {
   const key = OUTSIDE ? `wp.browserId.${OUTSIDE}` : 'wp.browserId';  // somebody else who signs in here has another queue
   let v = localStorage.getItem(key);
   if (!v || !/^[A-Za-z0-9_-]{8,64}$/.test(v)) {
     v = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
     localStorage.setItem(key, v);
+    waxClientIsNew = true;
   }
   return v;
 })();
