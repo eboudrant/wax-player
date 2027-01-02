@@ -9,7 +9,7 @@ const PageTitle = (() => {
 
   function _name() {
     if (NowPlaying.isOpen()) return 'Now Playing';
-    if (currentView === 'stats') return 'Stats';
+    if (currentView === 'stats') return say('stats.stats');
     if (currentView === 'settings') return SettingsNav.name();
     const top = () => document.querySelector(`#view-${currentView} [data-page-name]`)?.textContent.trim();
     if (currentView !== 'library') return top() || '';

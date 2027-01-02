@@ -20,5 +20,5 @@ The owner wants Wax Player in French and Spanish. First the page's texts get out
 - `tests/texts.test.js`, `tests/shared.test.js`.
 
 ## Files modified
-- `static/js/stats.js`, `static/js/texts.js`, `static/texts/en.js`, `static/index.html`
+- `static/js/stats.js`, `static/js/pagetitle.js` (the tab's title "Stats"), `static/js/texts.js`, `static/texts/en.js`, `static/index.html`
 - `tests/texts.test.js`, `tests/shared.test.js`, `CLAUDE.md`
