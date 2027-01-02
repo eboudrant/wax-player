@@ -223,6 +223,7 @@ open class OutsideTest : test_door.Doors() {
             Pair("GET", "/api/files/1"),
             Pair("GET", "/api/order"),  // not in Python: of their own profile
             Pair("GET", "/api/labels/hidden"),  // not in Python
+            Pair("GET", "/api/decades"),  // not in Python: of their own profile
         )
         there = there or listOf("like", "outbox", "playlists", "browser/sync", "browser/select", "browser/bye").map { p -> Pair("POST", "/api/$p") }.toMutableSet()
         val asked = test_door.routes().sorted().flatMap { p -> listOf("GET", "POST").filter { m -> Pair(m, p) !in there }.map { m -> Pair(m, p) } }.toMutableList()

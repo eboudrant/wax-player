@@ -289,6 +289,25 @@ test('the tabs and the tags in an order of one\'s own', () => {
   assert.deepEqual(post('/api/order', { tabs: [], tags: [] }).body, { tabs, tags, changed: [] });
 });
 
+test('a playlist for each decade: made by playing it, follows the library, and cannot be changed', () => {
+  const { get, post } = visit();
+  const { decades } = get('/api/decades'), one = decades[0];
+  assert.ok(decades.length > 1 && decades.every((d, i) => d.tracks >= 10 && !d.made && (!i || d.decade > decades[i - 1].decade)));
+  const page = get(`/api/playlists/${one.playlist}`);
+  assert.deepEqual([page.name, page.decade, page.items.length, page.tracks], [one.name, one.decade, one.tracks, one.tracks]);
+  const before = get('/api/playlists').playlists.length;
+  for (let i = 0; i < 2; i++) assert.equal(post('/api/player/play', { playlist: one.playlist, shuffle: true }).body.queue_length, one.tracks);
+  const now = get('/api/playlists').playlists;
+  assert.equal(now.length, before + 1);
+  assert.equal(now.find(p => p.id === one.playlist).decade, one.decade);
+  assert.equal(get('/api/decades').decades[0].made, true);
+  assert.equal(post(`/api/playlists/${one.playlist}/remove`, { items: [page.items[0].item] }).status, 409);
+  assert.equal(post('/api/playlists', { name: 'x', id: 'decade-1980-main' }).status, 409);
+  assert.equal(post(`/api/playlists/${one.playlist}/delete`).status, 200);
+  assert.equal(get('/api/playlists').playlists.length, before);
+  assert.equal(get(`/api/playlists/${one.playlist}`).items.length, one.tracks);
+});
+
 test('the history says on which device it was', () => {
   const { get, post, advance } = visit();
   const other = get('/api/renderers').renderers.find(r => !r.selected);
