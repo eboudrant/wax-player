@@ -2366,7 +2366,7 @@ object handler {
                 return _onlyAtHome("a radio station")
             }
             if (!admins.may(headers)) {
-                return sendJson(dictOf("error" to "Only an admin can change this.", "admin" to true), 403)
+                return _onlyAnAdmin()
             }
             val n = headers.get("Content-Length", "0").toLongOrNull() ?: 0
             if (n > covers.MAX_IMAGE_BYTES) {
