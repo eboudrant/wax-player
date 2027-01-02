@@ -297,7 +297,7 @@ test('artists, genres, tags and folders: the cases, on the page\'s own code', ()
 
 test('the record labels: the cases, on the page\'s own code', async () => {
   const { albums, labels, cases } = json('cases/labels.json');
-  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null }, apiGet: async () => labels });
+  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null, querySelectorAll: () => [] }, apiGet: async () => labels, window: {}, Hello: { can: async () => false } });
   for (const f of ['library.js', 'browse.js', 'labels.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js', f), 'utf8'), page);
   page.given = albums.map(id => ({ id }));
   await vm.runInContext('albums = given; Labels.load()', page);

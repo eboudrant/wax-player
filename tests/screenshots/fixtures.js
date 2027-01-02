@@ -111,6 +111,12 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/settings/lyrics' && 'lyrics' in opts) return json(route, (route.request().postDataJSON()?.on ?? !!opts.lyrics) ? { on: true, synced: 1100, plain: 100, tracks: 12000 } : { on: false });
     if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
     if (m) return json(route, { ...albumDetail(Number(m[1])), labels: opts.labels ? labelsOf(Number(m[1])) : [] });
+    if (p === '/api/labels/hidden') {
+      const asked = route.request().postDataJSON(), hidden = opts.hidden ||= {};
+      if (asked) hidden[asked.id] = asked.hidden;
+      return json(route, allLabels(albums).filter(l => hidden[l.id]));
+    }
+    if (p === '/api/labels' && opts.labels === true && opts.hidden) return json(route, allLabels(albums).filter(l => !opts.hidden[l.id]));
     if (p === '/api/labels') return json(route, opts.labels ? opts.labels === true ? allLabels(albums) : opts.labels : []);
     if (p === '/api/hello') return json(route, { app: 'wax-player', api: 1, version: '1.2.3', can: opts.can || [] });
     if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', jam: jam?.status() || '', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters, cover_colors: coverColors });

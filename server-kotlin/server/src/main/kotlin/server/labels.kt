@@ -219,14 +219,17 @@ CREATE TABLE IF NOT EXISTS u.hidden_labels (  -- not in Python: left out of the 
         return if (away.isEmpty()) _all() else _all().filter { l -> l.str("id") !in away }
     }
 
-    /** Not in Python. Those that are left out of `listing`, by name, each with how many albums it has now. */
+    /** Not in Python. Those that are left out of `listing`, by name, each with the albums it has now: they are not "without a label" for a client. */
     fun hidden(): List<Dict> {
         val rows = database.query("SELECT label, name FROM u.hidden_labels ORDER BY name COLLATE NOCASE, label")
         if (rows.isEmpty()) {
             return listOf()
         }
-        val count = _all().associate { l -> l.str("id") to l["count"] }
-        return rows.map { r -> dictOf("id" to r["label"], "name" to r["name"], "count" to (count[r.str("label")] ?: 0)) }
+        val there = _all().associateBy { l -> l.str("id") }
+        return rows.map { r ->
+            val l = there[r.str("label")]
+            dictOf("id" to r["label"], "name" to r["name"], "count" to (l?.get("count") ?: 0), "albums" to (l?.get("albums") ?: listOf<Any?>()))
+        }
     }
 
     /** Hides a label of the list, or shows it again. False: there is none of this id. */

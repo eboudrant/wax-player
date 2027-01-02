@@ -435,7 +435,7 @@ class LabelsTest : TestCase() {
 
     @Test fun test_a_hidden_label_leaves_the_list_and_nothing_else() {
         val low = withLabels("Low Tide", 1, "Harbour Tapes")
-        withLabels("High Tide", 2, "Paper Moon Records", "Harbour Tapes")
+        val high = withLabels("High Tide", 2, "Paper Moon Records", "Harbour Tapes")
         fun listed() = labels.listing().map { x -> x["id"] }
         assertEqual(Pair(listed(), labels.hidden()), Pair(listOf("harbour tapes", "paper moon"), listOf<Any?>()))
         assertEqual(Pair(labels.hide("nobody", true), labels.hide("harbour tapes", false)), Pair(false, false), "there is none to hide, and none to show again")
@@ -444,13 +444,13 @@ class LabelsTest : TestCase() {
         assertTrue(labels.hide("harbour tapes", true), "twice is no fault")
         assertEqual(labels.progress().first, before + 1, "told once")
         assertEqual(listed(), listOf("paper moon"))
-        assertEqual(labels.hidden(), listOf(dictOf("id" to "harbour tapes", "name" to "Harbour Tapes", "count" to 2)))
+        assertEqual(labels.hidden(), listOf(dictOf("id" to "harbour tapes", "name" to "Harbour Tapes", "count" to 2, "albums" to listOf(low, high).map { n -> long(n) }.sorted())))
         assertEqual(labels.named(long(low)), listOf(dictOf("id" to "harbour tapes", "name" to "Harbour Tapes")), "an album still says it")
         withLabels("New Tide", 3, "HARBOUR TAPES")
         assertEqual(Pair(listed(), labels.hidden()[0]["count"]), Pair(listOf("paper moon"), 3), "a new album does not bring it back")
         c.execute("DELETE FROM u.album_labels")
         c.commit()
-        assertEqual(labels.hidden().map { x -> Pair(x["name"], x["count"]) }, listOf(Pair("Harbour Tapes", 0)), "without an album it can still be shown again")
+        assertEqual(labels.hidden().map { x -> Triple(x["name"], x["count"], x["albums"]) }, listOf(Triple("Harbour Tapes", 0, listOf<Any?>())), "without an album it can still be shown again")
         assertTrue(labels.hide("harbour tapes", false))
         assertEqual(labels.hidden(), listOf<Any?>())
     }
