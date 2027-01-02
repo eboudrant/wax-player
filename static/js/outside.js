@@ -259,7 +259,7 @@ const Outside = (() => {
 
   /** Its line in the list: what it is for, as the name does not say so, and how it is. Beside a badge there is room for how it is alone. */
   const _summary = ([alone, after], badge = '') => {
-    const n = state.on && state.open ? _signedIn() : 0;  // without an admin PIN the server does not say who is in
+    const n = alone === OPEN[0] ? _signedIn() : 0;  // only this one says it: without an admin PIN the server does not tell who is in
     SettingsNav.summary('outside', badge ? say(alone, { n }) : `${say('outside.sum')} · ${say(after, { n })}`, badge);
   };
   const CLOSED = ['outside.sum_closed', 'outside.sum_closed_after'], OPEN = ['outside.sum_open', 'outside.sum_open_after'], FAILED = ['outside.sum_failed', 'outside.sum_failed_after'];
