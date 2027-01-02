@@ -183,7 +183,9 @@ class RelayTest : Internet() {
             station("/$path")
         }
         val some = (1..8).map { listen() }.toMutableList()
-        failed("busy") { listen() }
+        for (l in some.drop(1)) l._got += 1  // the first one got nothing for the longest time
+        some.add(listen())  // the newest comes in, that one goes: mostly it is an old line of the same device
+        assertEqual(Pair(some[0].next(), some[1].line._listeners), Pair(b(""), 8))
         some.add(listen(2, "b"))
         failed("busy") { listen(3, "c") }
         some.last().close()
@@ -198,7 +200,6 @@ class RelayTest : Internet() {
     @Test fun test_who_is_slow_loses_sound_and_holds_nobody_up() {
         val line = radiorelay.Line(1, LIVE, "audio/mpeg", 128)
         val slow = radiorelay.Listener(line); val quick = radiorelay.Listener(line)
-        line._listeners = 2
         line._add(times(4, mp3()))
         assertEqual(Pair(len(slow.next()), len(quick.next())), Pair(4 * 417, 4 * 417))
         for (n in 0 until 400) {

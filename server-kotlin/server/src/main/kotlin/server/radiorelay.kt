@@ -177,7 +177,8 @@ object radiorelay {
         var _pieces = ArrayDeque<ByteArray>()
         var _from = 0L  // the number of the first piece that is here
         var _size = 0
-        var _listeners = 0
+        val _rooms: MutableList<Listener> = mutableListOf()  // who listens
+        val _listeners get() = _rooms.size
         var _alone = time.monotonic()  // since when nobody listens
         @Volatile var ended = false
         @Volatile var why = ""  // one of WHY, when it ended by itself
@@ -278,6 +279,11 @@ object radiorelay {
     class Listener(val line: Line) : With<Listener> {
         var _at = -1L  // the number of the next piece; -1: nothing was given yet
         var _closed = false
+        var _got = time.monotonic()  // when it was given something last
+
+        init {
+            line._has.hold { line._rooms.add(this) }
+        }
 
         /** The next piece; "" when the radio is over. One that was too slow goes on with the oldest that is here. */
         fun next(): ByteArray {
@@ -289,12 +295,13 @@ object radiorelay {
         /** The same; null when nothing came for NOTHING seconds, so that whoever asks can look whether anybody still listens. */
         fun soon(): ByteArray? {
             line._has.hold {
-                if (!line._has.waitFor({ line.ended || line._pieces.isNotEmpty() && _at < line._from + line._pieces.size }, timeout = NOTHING)) {
+                if (!line._has.waitFor({ line.ended || _closed || line._pieces.isNotEmpty() && _at < line._from + line._pieces.size }, timeout = NOTHING)) {
                     return null
                 }
-                if (line.ended) {
+                if (line.ended || _closed) {
                     return b("")
                 }
+                _got = time.monotonic()
                 if (_at < 0) {  // all that is here at once: a device plays sooner then
                     _at = line._from + line._pieces.size
                     val all = b("").join(line._pieces)
@@ -309,7 +316,7 @@ object radiorelay {
             line._has.hold {
                 if (!_closed) {
                     _closed = true
-                    line._listeners -= 1
+                    line._rooms.remove(this)
                     line._alone = time.monotonic()
                 }
             }
@@ -323,7 +330,7 @@ object radiorelay {
         }
     }
 
-    /** Listens to a station; its line is opened when there is none. Failed: two others play, or too many listen. */
+    /** Listens to a station; its line is opened when there is none. Failed: two others play. */
     fun listen(number: Long, address: String, kind: String, kbps: Int): Listener {
         _lock.hold {
             val there = _lines[number]
@@ -331,9 +338,9 @@ object radiorelay {
                 there._has.hold {
                     if (!there.ended) {
                         if (there._listeners >= LISTENERS) {
-                            throw Failed("busy")
+                            there._rooms.minBy { l -> l._got }.close()  // mostly an old line of a device that came again: no room is locked out by those
+                            there._has.notifyAll()
                         }
-                        there._listeners += 1
                         return Listener(there)
                     }
                 }
@@ -346,10 +353,10 @@ object radiorelay {
             }
             there?.ended = true  // another address now
             val line = Line(number, address, kind, kbps)
-            line._listeners = 1
+            val first = Listener(line)  // before its thread looks whether anybody listens
             _lines[number] = line
             threading.Thread(target = { line._run() }, daemon = true, name = "radio").start()
-            return Listener(line)
+            return first
         }
     }
 
