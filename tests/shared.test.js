@@ -335,6 +335,15 @@ test('the discs of a set as one disc: the cases, on the page\'s own code', () =>
   for (const c of numbered) assert.deepEqual(names(OneDisc.numbered(c.tracks.map(ref => ({ ref })), c.track, c.typed)), c.out, c.name);
 });
 
+test('how good the file is that plays: the cases, on the page\'s own code', () => {
+  const src = fs.readFileSync(path.join(SHARED, '../static/js/soundquality.js'), 'utf8').split('\nActs.of(')[0];
+  const SoundQuality = vm.runInContext(`${src};SoundQuality`, vm.createContext({}));
+  for (const { name, track, grade, format } of json('cases/sound-quality.json').cases) {
+    const q = SoundQuality.of(track);
+    assert.equal(JSON.stringify(q), JSON.stringify(grade && { grade, format }), name);
+  }
+});
+
 test('an episode\'s title beside the name of its podcast: the cases, on the page\'s own code', () => {
   const src = fs.readFileSync(path.join(SHARED, '../static/js/podcasts.js'), 'utf8').split('const Podcasts = ')[0];
   const titleBeside = vm.runInContext(`${src};titleBeside`, vm.createContext({}));
