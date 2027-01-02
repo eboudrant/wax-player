@@ -9009,15 +9009,12 @@ test.describe('podcasts', () => {
     expect(asked).toHaveLength(1);
     await page.unroute('**/api/podcasts/liked*');
     await page.goto('/#podcast/1');
-    const row = n => page.locator('#podcast-body .pod-line').nth(n), like = async n => {
-      await row(n).locator('.pod-more').click();
-      await page.getByRole('menuitem', { name: 'Like', exact: true }).click();
-    };
+    const row = n => page.locator('#podcast-body .pod-line').nth(n), like = n => row(n).locator('.heart-btn').click();
     await row(3).locator('.heart-btn').click();
     await expect(row(3).locator('.heart-btn')).not.toHaveClass(/liked/);
     await page.locator('#podcast-body .filter-chip').last().click();
     await page.locator('#podcast-body .filter-chip').first().click();
-    await expect(row(3).locator('.heart-btn')).toHaveCount(0);
+    await expect(row(3).locator('.heart-btn')).not.toHaveClass(/liked/);
     await like(3);
     await expect(row(3).locator('.heart-btn')).toHaveClass(/liked/);
     let late = 0;
