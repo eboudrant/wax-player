@@ -7,7 +7,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 const Keys = (() => {
-  const ROW = '[data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .pod-line, .label-line, .mark-row, .mark-line';
+  const ROW = '[data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .pod-line, .label-line, .mark-row, .mark-line, .ly-line';
   const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]';
   const last = new WeakMap();  // a list -> the row it was left on
   let used = false;            // the last thing touched was the keyboard, not a mouse or a finger
@@ -90,7 +90,7 @@ const Keys = (() => {
     const { list, row } = place;
     if (byTab && !list.contains(e.relatedTarget)) {  // Tab into a list, either way: to the row it was left on, at first the first one
       const was = last.get(list);
-      const stop = _stop(was?.isConnected && list.contains(was) ? was : list.querySelector(ROW));
+      const stop = _stop(was?.isConnected && list.contains(was) ? was : list.querySelector('[data-first-stop]') || list.querySelector(ROW));  // in the lyrics the line that is sung
       if (stop && stop !== e.target) {
         stop.focus();
         return;

@@ -15,7 +15,7 @@ const NpLayout = (() => {
   const BIG_PANEL = 0.36; // beside the big meters: this share of the width for the rest
   const MIN_COVER = 0.4; // a cover smaller than this share of the screen's short side: a smaller spacing
   const BLOCK = 28; // beside the cover: between the text, the meters and the buttons, at least
-  const HEART = 56; // the heart at the buttons' left, and as much at their right: they stay in the middle
+  const HEART = 56; // the heart at the buttons' left (m.heart, when the lyrics' button is beside it), and as much at their right: they stay in the middle
   const COVER_GIVES = 0.05; // one column: as much of the cover, at most, for a higher waveform
   const PHONE = 520; // a screen on its side no higher than this is a phone's
   const SCALES = [1, 0.75, 0.5]; // the spacing tried, until everything fits
@@ -72,7 +72,7 @@ const NpLayout = (() => {
     const row = !!m.bar;
     const block = Math.min(BLOCK, g);
     const scrub = m.scrub - m.wave + m.waveMost;
-    const least = Math.max(MIN_PANEL, m.buttons + (row ? 2 * HEART : 0));
+    const least = Math.max(MIN_PANEL, m.buttons + (row ? 2 * (m.heart || HEART) : 0));
     const art = Math.floor(Math.min(roomH - g - scrub, roomW - g - least));
     const panel = roomW - g - art;
     const rest = m.infoAt(panel) + block + m.transport + (row || !m.actions ? 0 : block + m.actions);
@@ -80,7 +80,7 @@ const NpLayout = (() => {
     if (meters < MIN_METERS || m.none) meters = 0;
     const aligned = rest <= art + 1;
     const ok = aligned && art >= MIN_COVER * Math.min(W, H - m.top);
-    return { wide: true, under: true, row, block, gap: g, art, wave: m.waveMost, panel, meters, size: art, aligned, panelH: art, ok };
+    return { wide: true, under: true, row, block, gap: g, art, wave: m.waveMost, panel, meters, room: Math.max(0, art - rest - block), size: art, aligned, panelH: art, ok };
   }
 
   /** A phone on its side whose text is too large for two halves: the waveform under the cover, the rest beside both, as tall. */
@@ -160,7 +160,7 @@ const NpLayout = (() => {
    * note (under the meters, 0 when none), none (true: no small meters, whatever the room), infoAt(width) (the title block at that width).
    * Gives: one (one column with the cover), wave (the waveform's height there and beside two columns), wide (two columns), halves (a phone on its side: the cover alone in one of them), across (big meters above the rest), gap, art, panel (the text column's width), meters
    * (the small meters' height, 0: none), big (the big meters' width), and on two columns beside the cover: under (the waveform
-   * under both), aligned (panelH, pad: the right column's height, the room under it), block (between its blocks, at least), row (the heart in the buttons' row).
+   * under both), aligned (panelH, pad: the right column's height, the room under it), block (between its blocks, at least), room (the height between the title and the buttons, for the lyrics), row (the heart in the buttons' row).
    */
   function solve({ W, H, stage, measure }) {
     if (stage !== 'meters' && W > H && H <= PHONE) {
