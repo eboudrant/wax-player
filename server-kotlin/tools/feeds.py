@@ -6,13 +6,15 @@ feeds.py ask FOLDER --one COMMAND --two COMMAND [--work FOLDER]   the same steps
 
 A server speaks to public addresses only, by https at port 443, and nothing in it is switched off here: both know the certificate by SSL_CERT_FILE. Links are looked at and
 followed, an episode plays long enough to be measured, its file is read whole and in parts, and a feed is looked at again when it has one more. At the end what both keep
-is compared, and what the publisher was asked for: each by each server as often as by the other. "N counted, M differ" at the end; exit code 0 when nothing differs."""
+is compared, and what the publisher was asked for: each by each server as often as by the other. Then podcasts and albums at the port for outside: for nobody, for a device that was let in,
+for somebody who signed in, and for somebody who follows nothing. "N counted, M differ" at the end; exit code 0 when nothing differs."""
 
 import argparse
 import collections
 import contextlib
 import email.utils
 import hashlib
+import json
 import re
 import shutil
 import sqlite3
@@ -144,9 +146,16 @@ REFUSED = {  # what is refused on purpose, and with what. Any other step has to 
 
 
 class Steps(both.Run):
+    may_refuse = False  # for somebody who has no right to most of it: only that both say the same counts
+
+    def normal_text(self, server, text: str) -> str:
+        text = super().normal_text(server, text)
+        text = re.sub(r'"marks_turn": [1-9]\d*', '"marks_turn": <made of the moments of its bookmarks>', text)
+        return re.sub(r"\bqueues/[0-9a-f]{16}-", "queues/<whose>-", text)  # whose it is: a device's number is made by chance
+
     def req(self, method, path, *more, **how):
         r = super().req(method, path, *more, **how)
-        if (r.status >= 400 or not r.status) and not any(re.fullmatch(route, f"{method} {path}") and r.status in said for route, said in REFUSED.items()):
+        if (r.status >= 400 or not r.status) and not self.may_refuse and not any(re.fullmatch(route, f"{method} {path}") and r.status in said for route, said in REFUSED.items()):
             self.differs("this has to be answered", r.status, r.body[:200])
         return r
 
@@ -212,6 +221,11 @@ def steps(t: both.Run) -> None:
                 t.get(path, headers=how)
             t.req("HEAD", path)
     t.post("/api/settings/small_stream", {"on": True})
+    for song in ("w1",):
+        for path in (f"/api/files/{{{song}}}.m4a?small=1", f"/api/files/{{{song}}}.mp3?stream=1"):
+            t.get(path, wait=lambda r: r.status != 503, within=20)
+            t.get(path, headers={"Range": "bytes=1000-1999"}, wait=lambda r: r.status != 503, within=20)
+            t.req("HEAD", path)
     t.get("/api/files/{e1}.mp3?small=1")
     t.get("/api/files/{e1}.mp3?stream=1")
 
@@ -234,7 +248,7 @@ def steps(t: both.Run) -> None:
     while (at_ := time.monotonic() - began) < 36:
         sync("PLAYING", round(at_, 1))
         time.sleep(1)
-    t.get("/api/player", headers=me)
+    t.get("/api/player", headers=me, moving=("position",))
     for what in ("waveform", "meters"):
         t.get(f"/api/tracks/{{e1}}/{what}", headers=me, wait=lambda r: r.status == 200, within=40)
     t.post("/api/player/pause", {}, headers=me)
@@ -285,6 +299,125 @@ def steps(t: both.Run) -> None:
     t.get("/api/podcasts")
 
 
+def from_outside(t: Steps) -> None:
+    """The same at the port for outside, where a device was let in, and two people signed in: one who follows these podcasts, and one who follows nothing."""
+    import raw
+
+    door = lambda s: both.Response(both.exchange(s.door, b"GET /api/hello HTTP/1.0\r\n\r\n"), 0, "GET").status  # noqa: E731
+    t.post("/api/admin/pin", {"pin": raw.PIN, "token": True}, secret={"admin": "token"})
+    admin = {"X-Wax-Admin": "{admin}"}
+    t.post("/api/profiles", {"name": "Second"}, headers=admin, secret={"second": lambda r: next(p["id"] for p in r.json["profiles"] if p["name"] == "Second")})
+    t.post("/api/outside/address", {"host": raw.NAME}, headers=admin)
+    t.post("/api/outside/client", {"client_id": "invented.apps.googleusercontent.com", "client_secret": "invented-secret"}, headers=admin)
+    for address, profile in (("first@example.com", "main"), ("second@example.com", "{second}")):
+        t.post("/api/outside/people", {"address": address, "profile": profile}, headers=admin)
+    t.post("/api/outside/switch", {"on": True}, headers=admin)
+
+    def opened() -> None:
+        for s in t.servers:
+            until = time.monotonic() + 20
+            while time.monotonic() < until:
+                with contextlib.suppress(OSError):
+                    if door(s):
+                        s.asked_again["GET    /api/hello  ->  401"] += 1
+                        break
+                time.sleep(0.2)
+            else:
+                both.die(f"{s.name} has not opened the port for outside")
+
+    opened()
+    key, mark, now = "k" * 43, "0123456789abcdef", int(time.time())
+    found = {"inv_id": "id", "inv_code": "code", "inv_text": "text", "inv_secret": lambda r: re.findall(r"[A-Za-z0-9_-]{43}", r.json["text"])[0]}
+    t.post("/api/outside/invite", {"profile": "main"}, headers=admin, secret=found)
+    t.post("/auth/join", {"secret": "{inv_secret}", "key": key, "device": "A device"}, door=True, secret={"dev": "device"})
+    people = {"signed-in-one": "first@example.com", "signed-in-two": "second@example.com"}
+    for s in t.servers:  # as if Google had said who they are
+        s.stop()
+        data = s.root / "data"
+        known = json.loads((data / "google-signin.json").read_text())
+        known["people"] = [{**p, "number": "1", "mark": mark} for p in known["people"]]
+        (data / "google-signin.json").write_text(json.dumps(known))
+        kept = {hashlib.sha256(k.encode()).hexdigest(): {"address": a, "mark": mark, "browser": "A browser", "made": now, "used": now} for k, a in people.items()}
+        (data / "signed-in.json").write_text(json.dumps({"sessions": kept, "known": {}}))
+        s.start()
+    t.get("/api/status", wait=both.scanned, within=20)
+    opened()
+
+    cookie = lambda k: {"Host": raw.NAME, "Origin": f"https://{raw.NAME}", "Cookie": f"__Host-wax_session={k}"}  # noqa: E731
+    everybody = (("nobody", {}), ("a device", {"X-Wax-Key": key}), ("signed in", cookie("signed-in-one")), ("somebody else", cookie("signed-in-two")))
+    for n, (who, way) in enumerate(everybody):
+        t.section, t.may_refuse = f"outside, {who}", who in ("nobody", "somebody else")
+        get = lambda path, way=way, **more: t.get(path, door=True, headers=way | more.pop("headers", {}), **more)  # noqa: E731
+        post = lambda path, body=None, way=way, **more: t.post(path, body, door=True, headers=way | more.pop("headers", {}), **more)  # noqa: E731
+
+        def only_at_home(path, body=None, post=post) -> None:
+            """What nobody may do from outside, whoever they are."""
+            before, t.may_refuse = t.may_refuse, True
+            r = post(path, body)
+            t.may_refuse = before
+            if r.status not in (401, 403):
+                t.differs("this is only there at home", r.status, r.body[:200])
+
+        for path in ("/auth/me", "/api/hello", "/api/podcasts", "/api/podcasts/{rich}", "/api/podcasts/{rich}?start=50", "/api/podcasts/{changes}?new=1", "/api/podcasts/liked",
+                     "/api/podcasts/episodes/{e1}", "/api/podcasts/episodes/{e2}", "/art/{picture}-300.jpg", "/api/playlists", "/api/playlists/{list}",
+                     "/api/tracks/{e1}/waveform", "/api/tracks/{e1}/meters", "/api/albums", "/api/albums/{al_lantern}", "/api/catalog", "/api/tracks?limit=5"):  # fmt: skip
+            get(path)
+        for path in ("/api/files/{e1}.mp3", "/api/files/{e2}.m4a", "/media/{e1}.mp3", "/api/files/{t1}.flac", "/media/{t1}.flac"):
+            get(path)
+            for part in ("bytes=0-99", "bytes=5000-5999", "bytes=-500"):
+                get(path, headers={"Range": part})
+            t.req("HEAD", path, door=True, headers=way)
+        for song in ("w1",):  # the other kinds in the sample are small enough as they are: there is none of them
+            get(f"/api/files/{{{song}}}.m4a?small=1", wait=lambda r: r.status != 503, within=20)
+            get(f"/api/files/{{{song}}}.mp3?stream=1", wait=lambda r: r.status != 503, within=20)
+            get(f"/api/files/{{{song}}}.mp3?stream=1", headers={"Range": "bytes=1000-1999"}, wait=lambda r: r.status != 503, within=20)
+            t.req("HEAD", f"/api/files/{{{song}}}.mp3?stream=1", door=True, headers=way)
+        # what somebody does there
+        only_at_home("/api/podcasts/look", {"link": f"https://{NAME}/good?{n}"})
+        only_at_home("/api/podcasts/add", {"found": "nothing"})
+        post("/api/podcasts/bookmark", {"id": f"Out{n}{0:028d}", "episode": "{e1}", "position": 20 + n, "color": "green", "comment": who})
+        post("/api/podcasts/bookmark", {"id": f"Out{n}{1:028d}", "episode": "{e2}", "position": 30 + n})
+        post("/api/podcasts/bookmark", {"id": f"Out{n}{1:028d}", "gone": True})
+        post("/api/podcasts/episodes/{e2}", {"played": n % 2 == 0})
+        post("/api/like", {"kind": "episode", "id": "{e1}", "liked": True})
+        post("/api/like", {"kind": "track", "id": "{t1}", "liked": True})
+        at = time.time() - 100
+        line = {"id": f"line-0000000000030{n}", "what": "episode", "at": at, "profile": "main", "podcast": "{rich}", "episode": "{e3}", "title": "x", "published": 5, "position": 33.5, "played": False}
+        post("/api/outbox", {"server": "{server}", "now": at + 100, "before": None, "lines": [line]})
+        only_at_home("/api/podcasts/check")
+        for what in ("remove", "restore"):
+            post(f"/api/podcasts/{{good}}/{what}")
+        client = f"browser-outside{n}"
+        me, tab = {"X-Wax-Client": client, "X-Wax-Zone": f"browser:{client}"}, {"client": client, "tab": "tab-1", "name": "A browser"}
+        keep = {f"b_{f}": f for f in ("cmd", "uri", "load", "want")} | {"b_seek": "seek.seq"}
+        for s in t.servers:
+            s.vars |= {"b_cmd": 0, "b_uri": "", "b_load": 0, "b_seek": 0}
+        post("/api/browser/sync", tab | {"report": {}}, keep=keep, headers=me)
+        post("/api/browser/select", tab, keep=keep, headers=me)
+        for what in ({"episode": "{e2}", "at": 5}, {"album_id": "{al_lantern}", "index": 1}, {"playlist": "{list}"}):
+            post("/api/player/play", what, headers=me, within=10)
+            for state, position in (("STOPPED", 0.0), ("PLAYING", 1.0), ("PLAYING", 2.0)):
+                report = {"state": state, "uri": "{b_uri}", "position": position, "duration": 8.0, "cmd": "{b_cmd}", "load": "{b_load}", "seek": "{b_seek}"}
+                post("/api/browser/sync", tab | {"report": report, "compressed": n % 2 == 0}, keep=keep, headers=me)
+            get("/api/player", headers=me)
+            get("/api/player/queue", headers=me)
+        post("/api/player/pause", {}, headers=me)
+        for path in ("/api/podcasts", "/api/podcasts/liked", "/api/podcasts/episodes/{e1}", "/api/podcasts/episodes/{e3}", "/api/liked/tracks"):
+            get(path)
+        two = t.servers[1]
+        if "server.py" not in " ".join(two.how[0]):  # Kotlin alone: who may ask sees their own bookmarks, and nobody else's
+            heads = "".join(f"{k}: {v}\r\n" for k, v in ({"Host": raw.NAME} | way).items())
+            r = both.Response(both.exchange(two.door, f"GET /api/podcasts/bookmarks HTTP/1.1\r\n{heads}Connection: close\r\n\r\n".encode()), 0, "GET")
+            two.asked_again[f"outside GET    /api/podcasts/bookmarks  ->  {r.status}"] += 1
+            t.steps += 1
+            t.label = f"all bookmarks, {who}"
+            told = (r.status, [i["comment"] for i in r.json.get("items", [])][:1] if r.status == 200 else None, r.json.get("total"))
+            want = {"nobody": (401, None, None), "a device": (200, [who], 6), "signed in": (200, [who], 7), "somebody else": (200, [], 0)}[who]
+            if told != want:
+                t.differs("the bookmarks of whoever asks", want, told)
+    t.section, t.may_refuse = "feeds", False
+
+
 def ask(folder: Path, one: str, two: str, work: Path) -> int:
     import tls
 
@@ -310,6 +443,7 @@ def ask(folder: Path, one: str, two: str, work: Path) -> int:
         both.setup(t)
         t.section = "feeds"
         steps(t)
+        from_outside(t)
         time.sleep(1.0)
         for s in servers:
             if s.proc.poll() is not None:

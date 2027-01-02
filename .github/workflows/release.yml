@@ -59,7 +59,10 @@ jobs:
       - name: Are programs named
         id: named
         run: |
-          if grep -q '^[0-9a-f]' server-kotlin/starter/programs.txt; then echo "kotlin=true"; else echo "kotlin=false"; fi | tee -a "$GITHUB_OUTPUT"
+          # any line that is not for people: one that is written wrong must stop the release, and not make it one with the Python server
+          LIST=server-kotlin/starter/programs.txt
+          [ -f "$LIST" ] || { echo "::error::$LIST is missing"; exit 1; }
+          if grep -qvE '^#|^[[:space:]]*$' "$LIST"; then echo "kotlin=true"; else echo "kotlin=false"; fi | tee -a "$GITHUB_OUTPUT"
 
       - name: The release before this one
         id: last
@@ -261,6 +264,7 @@ jobs:
 
       # Without the key. The image is made of the very files of the zip, and both are tried before one of them is signed
       - name: Pack the files wax-player updates itself with
+        id: packed
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -274,6 +278,7 @@ jobs:
           sh tools/pack_release.sh "$VERSION" "$KIND" "$FROM" "$RUNNER_TEMP/packed" "$PROGRAMS" > "$RUNNER_TEMP/files.txt"
           cat "$RUNNER_TEMP/files.txt"
           tail -1 "$RUNNER_TEMP/files.txt" >> "$GITHUB_STEP_SUMMARY"
+          echo "sum=$(sha256sum "$RUNNER_TEMP/packed/files/release.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       # The image is tried as a NAS runs it before anything is tagged or pushed: "latest" never gets an untested image
       - name: Set up QEMU (multi-arch)
@@ -317,11 +322,14 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           VERSION: ${{ inputs.version }}
+          PACKED: ${{ steps.packed.outputs.sum }}
         run: |
           KEY="$RUNNER_TEMP/release-key.pem"
           trap 'rm -f "$KEY"' EXIT
           (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEY")
-          python3 tools/make_release.py "$VERSION" "$RUNNER_TEMP/packed/files" --key "$KEY" --sign
+          python3 tools/make_release.py "$VERSION" "$RUNNER_TEMP/packed/files" --key "$KEY" --sign --expect "$PACKED"
+          # the image that goes out is made anew of what was signed: the folder that was tried lay there meanwhile
+          python3 tools/make_release.py "$VERSION" "$RUNNER_TEMP/packed/files" --image "$RUNNER_TEMP/signed"
           echo "title=$(python3 tools/make_release.py "$VERSION" --title)" >> "$GITHUB_OUTPUT"
           # the notes the app shows too, above GitHub's own list of changes (docs/release-notes.md)
           python3 tools/make_release.py "$VERSION" --notes > "$RUNNER_TEMP/notes.md"
@@ -338,7 +346,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
-          context: ${{ runner.temp }}/packed/image
+          context: ${{ runner.temp }}/signed
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |

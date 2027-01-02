@@ -359,6 +359,16 @@ open class EpisodeTest : test_podcastrelay.Publisher() {
         assertEqual(events._still(state(robin)), events._still(before.getValue(robin)))
     }
 
+    /** Only Kotlin has this test: a whole number stays one in the answer, where Python has the track's own. */
+    @Test fun test_a_length_that_the_device_does_not_say_is_the_episodes_own_number() {
+        pl.playEpisode(number)
+        val own = podcasts.episode(number)!!["duration"]
+        fun said(s: Dict) = json.dumps(s.dict("track")["duration"])
+        assertEqual(said(poll("PLAYING", 10, 0)), json.dumps(own))
+        assertEqual(said(poll("PLAYING", 11, 1800)), "1800.0")  // the device's own word, as a time is read
+        assertEqual(said(poll("PLAYING", 12, 0)), json.dumps(own))
+    }
+
     /** Half a minute without a pause, at home and away, never in private. At home its podcast is also tried again (server/episodeahead.py). */
     @Test fun test_the_day_somebody_listened() {
         for ((how, times) in listOf(Pair(Pair(false, true), Pair(0, 0)), Pair(Pair(true, false), Pair(1, 0)), Pair(Pair(false, false), Pair(1, 1)))) {

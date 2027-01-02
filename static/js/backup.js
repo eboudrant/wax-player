@@ -28,7 +28,7 @@ async function renderBackupSettings(saved = [], opened = false) {
   clearTimeout(_backupAgain);
   if (st.running) _backupAgain = setTimeout(_backupOver, 10000);
   const lan = b.local;
-  const off = lan ? '' : 'disabled';
+  const why = lan ? '' : 'You can do this only on your local network.', locked = Locked.html(why), off = lan ? '' : 'disabled aria-describedby="backup-lan"';
   const last = st.last_ok
     ? `Last backup ${_backupWhen(st.last_ok)} · ${fmtSize(st.last_size || 0)}`
     : 'No backup yet';
@@ -48,7 +48,7 @@ async function renderBackupSettings(saved = [], opened = false) {
           ${_backupWhen(x.created)}${x.safety ? ` <span class="text-xs text-outline">· before ${x.name.includes('-before-update-') ? 'a new version' : 'a restore'}</span>` : ''}</span>
         <span class="text-xs text-outline">${fmtSize(x.size)}</span>
         ${x.where === 'drive' ? '' : `<a class="btn-ghost-new ${lan ? '' : 'pointer-events-none opacity-40'}" href="/api/backup/download/${encodeURIComponent(x.name)}?profile=${encodeURIComponent(WaxProfile.get())}" download><i class="bi bi-download"></i> Download</a>`}
-        <button class="btn-ghost-new" ${off} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" data-on-click="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
+        <button class="btn-ghost-new" ${locked} data-key="${esc(x.where === 'drive' ? x.id : x.name)}" data-where="${x.where}" data-on-click="startRestore(this.dataset.key, this.dataset.where)"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
       </li>`).join('')
     : `<li class="py-2 text-sm text-outline">${lan ? 'None yet.' : 'Listed on your local network only.'}</li>`;
   const typed = opened ? [] : [...box.querySelectorAll('input[type=text], input[type=password]')].filter(i => i.value !== i.defaultValue && !saved.includes(i.id)).map(i => [i.id, i.value]);
@@ -56,10 +56,10 @@ async function renderBackupSettings(saved = [], opened = false) {
     <div id="backup-now-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
       <i class="bi bi-cloud-arrow-up text-xl text-primary"></i>
       <span class="flex-1 min-w-[12rem] text-sm text-on-surface">${last}<span class="block text-xs text-outline">${where ? `to ${where}` : 'turn a destination on first'}</span></span>
-      <button id="backup-now" class="btn-primary-new" ${off || (st.running || (!s.local_on && !s.drive_on) ? 'disabled' : '')} data-on-click="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
+      <button id="backup-now" class="btn-primary-new" ${Locked.html(why || (st.running ? 'A backup is being made.' : !s.local_on && !s.drive_on ? 'Turn on a place for backups below first.' : ''))} data-on-click="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
     </div>
     ${error}
-    ${lan ? '' : '<p class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}
+    ${lan ? '' : '<p id="backup-lan" class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}
     <div id="backup-local" class="bg-surface-low rounded-lg px-4 py-3 space-y-3">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <i class="bi bi-hdd text-xl text-primary"></i>

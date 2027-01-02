@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS u.podcast_heard (  -- the last day somebody listened 
 
     /** For Settings. `off`: why it cannot be turned on, "" when it can. */
     fun public(): Dict {
-        return dictOf("on" to isOn(), "off" to (if (config.METADATA_ONLINE) "" else "This server does not go online."))
+        return dictOf("on" to isOn(), "off" to (if (config.METADATA_ONLINE) "" else config.staysOffline("To use podcasts")))
     }
 
     /** For player.switch_podcasts only, which ends what plays. */

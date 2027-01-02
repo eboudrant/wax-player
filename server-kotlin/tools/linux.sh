@@ -23,6 +23,7 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "there is no Kotlin/Native compiler for this machine"; exit 1 ;;
 esac
 COMPILER=kotlin-native-prebuilt-$HOST-2.5.0; export KOTLIN_NATIVE=${KOTLIN_NATIVE:-$KONAN_DATA_DIR/$COMPILER}
+EMULATOR=qemu-aarch64-static-5.1.0-linux-2
 SSL=openssl-3.5.10; SQL=sqlite-amalgamation-3550000; Z=zlib-1.3.2
 case $SYSTEM in
   x64) TRIPLE=x86_64-unknown-linux-gnu; GCC=$TRIPLE-gcc-8.3.0-glibc-2.19-kernel-4.9-2; TARGET=linux_x64; FOR=linux-x86_64 ;;
@@ -46,6 +47,8 @@ compiler() { # its parts, from SOURCES where they are not there yet
     [ -z "$(tail -c 1 "$D/.extracted")" ] || echo >> "$D/.extracted"
     echo "$part" >> "$D/.extracted"
   done
+  # On Linux the compiler also wants an emulator for arm64, to run tests with. None is run here, so it is only told that it has one: an empty folder, and nothing is fetched
+  if [ $HOST-$SYSTEM = linux-x86_64-arm64 ] && ! grep -qx "$EMULATOR" "$D/.extracted"; then mkdir -p "$D/$EMULATOR"; echo "$EMULATOR" >> "$D/.extracted"; fi
   [ -x "$KOTLIN_NATIVE/bin/konanc" ] && [ -x "$BIN/clang" ] || { echo "the compiler is not whole: $KOTLIN_NATIVE, $BIN"; exit 1; }
 }
 

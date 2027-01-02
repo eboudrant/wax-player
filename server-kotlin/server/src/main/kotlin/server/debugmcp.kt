@@ -311,7 +311,7 @@ object debugmcp {
             "left_out" to (changes.dictOrNull("left_out") ?: dictOf()).entries.associate { (k, v) -> said(k) to v },
             "damaged_files" to len(scanner._damaged),
             "version" to config.VERSION,
-            "python" to platform.pythonVersion(),
+            "kotlin" to KotlinVersion.CURRENT.toString(),  // not in Python, which says "python" here: what this server is made with
             "hours_running" to round((time.time() - _began) / 3600, 1),
             "offline" to !truthy(config.METADATA_ONLINE),
             "podcasts" to podcasts.ready(),

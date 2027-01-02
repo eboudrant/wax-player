@@ -103,7 +103,7 @@ object gdrive {
 
     /** `into`: most and to, as in fetching.ask. */
     fun _request(
-        method: String, url: String, data: ByteArray? = null, headers: Dict? = null, timeout: Double = 60.0, most: Long = fetching.MOST, to: IO? = null,
+        method: String, url: String, data: Any? = null, headers: Dict? = null, timeout: Double = 60.0, most: Long = fetching.MOST, to: IO? = null,
     ): Triple<Int, ByteArray, Map<String, Any?>> {
         val req = urllib.request.Request(url, data = data, method = method, headers = dictOf("User-Agent" to "wax-player/${s(config.VERSION)}", *(headers or { dictOf() }).pairs))
         try {
@@ -307,7 +307,7 @@ object gdrive {
     }
 
     fun _api(
-        method: String, url: String, data: ByteArray? = null, headers: Dict? = null, ok: List<Int> = listOf(200), wait: Double = 300.0,
+        method: String, url: String, data: Any? = null, headers: Dict? = null, ok: List<Int> = listOf(200), wait: Double = 300.0,
         most: Long = fetching.MOST, to: IO? = null,
     ): Pair<ByteArray, Map<String, Any?>> {
         val (status, body, h) = _request(method, url, data, dictOf("Authorization" to "Bearer ${_token(minOf(wait, 60.0))}", *(headers or { dictOf() }).pairs), timeout = wait, most = most, to = to)
@@ -354,7 +354,8 @@ object gdrive {
         return fid as String
     }
 
-    /** A resumable upload in one PUT (no size limit like a multipart one's 5 MB). */
+    /** A resumable upload in one PUT (no size limit like a multipart one's 5 MB). Not as Python, which reads the whole file first: it is read as it goes out, so that
+     * a backup of any size takes the same memory. */
     fun upload(path: Path): Dict {
         val meta = json.dumps(dictOf("name" to path.name, "parents" to mutableListOf(_folder(check = true)))).encode()
         var (_, h) = _api(
@@ -367,7 +368,9 @@ object gdrive {
         if (!truthy(location)) {
             throw DriveError("Google Drive did not start the upload")
         }
-        val (body, _) = _api("PUT", location as String, path.readBytes(), dictOf("Content-Type" to "application/zip"), ok = listOf(200, 201))
+        val (body, _) = with_(path.open("rb")) { file ->
+            _api("PUT", location as String, file, dictOf("Content-Type" to "application/zip", "Content-Length" to s(path.stat().stSize)), ok = listOf(200, 201))
+        }!!
         return json.loads(body) as Dict
     }
 
