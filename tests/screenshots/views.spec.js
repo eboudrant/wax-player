@@ -9324,6 +9324,178 @@ test.describe('podcasts', () => {
     expect(seen).toEqual({ inside: true, cut: true, words: ' · Nov 14, 2023 · 1 h left', lines: true, undated: 'Short · 1 h left', narrow: true });
   });
 
+  /** Bookmarks of this person, the first one given made last: [podcast, episode from its newest on, seconds, color, text]. */
+  const marked = (page, list) => page.evaluate(async all => {
+    for (const [podcast, n, position, color, comment] of all.reverse()) {
+      const { items } = await apiGet(`/api/podcasts/${podcast}?start=0`), id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+      const r = await Podcasts.post('bookmark', { id, episode: items[n].id, position, color, comment });
+      if (!r) throw new Error('not saved');
+    }
+    YourBookmarks.changed();
+  }, list);
+  const MARKS = [[1, 1, 3486, 'yellow', 'The song from the harbour'], [2, 0, 750, 'green', 'Ask Ida about this book'], [3, 1, 3850, '', 'The ferry that never came'], [1, 3, 1360, 'blue', ''], [2, 1, 1905, 'pink', 'Recipe for the soup']];
+
+  test('your bookmarks: the last three, all of them, played, changed and removed', async ({ page }) => {
+    await openTab(page, { can: ['bookmarks_all'] });
+    const names = page.locator('#browse-body .mark-name'), pill = page.locator('.pod-which-tab .filter-chip', { hasText: 'Bookmarks' });
+    await expect(pill).toHaveCount(0);  // none yet
+    await marked(page, MARKS);
+    await expect(names).toHaveText(['The song from the harbour', 'Ask Ida about this book', 'The ferry that never came']);
+    await expect(page.locator('.mark-says').first()).toHaveText(/^58:06 · Night Drive 211: Rain/);
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText(['Go on', 'Your podcasts', 'Your bookmarks']);
+    await page.mouse.move(0, 0);
+    await page.locator('.mark-section').scrollIntoViewIfNeeded();
+    await expect(page.locator('.mark-section')).toHaveScreenshot('bookmarks-last.png');
+    await page.locator('.mark-section .btn-ghost-new').click();
+    await expect(pill).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText('Your bookmarks 5');
+    await expect(names).toHaveText(['The song from the harbour', 'Ask Ida about this book', 'The ferry that never came', /^Night Drive 209/, 'Recipe for the soup']);
+    await expect(page.locator('.mark-says').nth(3)).toHaveText('22:40 · Night Drive');  // no text: the episode is the title, its podcast below
+    await page.mouse.move(0, 0);
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveScreenshot('bookmarks-all.png');
+    // the button plays from there, in another episode than the one that plays
+    const sent = page.waitForRequest(r => r.url().endsWith('/api/player/play'));
+    await page.locator('.mark-line .mark-play').nth(1).click();
+    expect((await sent).postDataJSON().at).toBe(750);
+    await expect(page.locator('#bookmark-edit')).toBeHidden();
+    // the line opens it
+    await names.nth(3).click();
+    await expect(page.locator('#bookmark-title')).toHaveText('Bookmark at 22:40');
+    await page.locator('#bookmark-text').fill('The petrol station');
+    await page.locator('#bookmark-save').click();
+    await expect(names.nth(3)).toHaveText('The petrol station');
+    await names.nth(0).click();
+    await page.locator('#bookmark-edit .mark-remove').click();
+    await expect(names).toHaveCount(4);
+    await expect(page.locator('#browse-body .pod-count')).toHaveText('4');
+    await expect.poll(() => page.evaluate(() => document.activeElement.closest('.mark-line')?.querySelector('.mark-name').textContent)).toBe('Ask Ida about this book');  // the one that took its place
+    await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
+    await expect(names).toHaveCount(5);
+    // the search looks at texts, episodes and podcasts; Liked and Bookmarks take turns
+    await page.locator('#filter-input').fill('petrol');
+    await expect(names).toHaveText(['The petrol station']);
+    await page.locator('#filter-input').fill('nothing like it');
+    await expect(page.locator('#browse-body')).toContainText('Nothing matches.');
+    await page.locator('#filter-input').fill('');
+    await page.locator('.pod-which-tab .filter-chip', { hasText: 'Liked' }).click();
+    await expect(pill).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText('Liked episodes');
+    await pill.click();
+    await expect(page.locator('#browse-body .pod-heading')).toHaveText('Your bookmarks 5');
+    await pill.click();
+    await expect(page.locator('#browse-body [data-podcast]').first()).toBeVisible();
+  });
+
+  test('your bookmarks: an episode that is gone, more than one page, a text that is no HTML', async ({ page }) => {
+    await openTab(page, { can: ['bookmarks_all'] });
+    const item = { id: 100000001001, podcast: 1, title: 'Night Drive 1', short_title: 'Night Drive 1', podcast_title: 'Night Drive', art_hash: '', gone: false };
+    const mark = n => ({ id: String(n).padStart(32, '0'), episode: item.id, position: 60 * n, color: '', comment: n === 1 ? '<b>1</b>' : '', added: 1000 - n, item: { ...item, gone: n === 2 } });
+    const asked = [];
+    await page.route('**/api/podcasts/bookmarks?*', r => {
+      const start = Number(new URL(r.request().url()).searchParams.get('start')), next = start ? start - 1 : 0;  // another device made one meanwhile
+      asked.push(start);
+      return r.fulfill({ json: { total: 120, more: next + 50 < 120, items: Array.from({ length: Math.min(50, 120 - next) }, (_, i) => mark(next + i + 1)) } });
+    });
+    await page.evaluate(() => YourBookmarks.changed());
+    await page.locator('.pod-which-tab .filter-chip', { hasText: 'Bookmarks' }).click();
+    const lines = page.locator('.mark-line');
+    await expect(lines.first().locator('.mark-name')).toHaveText('<b>1</b>');
+    await expect(lines.nth(1)).toHaveClass(/gone/);
+    await expect(lines.nth(1)).toContainText('No longer available');
+    await expect(lines.nth(1).locator('.mark-play')).toHaveCount(0);
+    await lines.nth(1).click();
+    await expect(page.locator('#bookmark-title')).toBeVisible();
+    await expect(page.locator('#bookmark-play')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#bookmark-edit')).toBeHidden();
+    await expect(lines).toHaveCount(50);
+    await lines.last().scrollIntoViewIfNeeded();
+    await expect(lines).toHaveCount(99);  // not the one that came twice
+    await lines.last().scrollIntoViewIfNeeded();
+    await expect(lines).toHaveCount(120);
+    expect(await lines.evaluateAll(all => new Set(all.map(l => l.dataset.mark)).size)).toBe(120);
+  });
+
+  /** So many bookmarks as the server would answer them, 50 at a time; `state`: { total, slow (ms), fails, gone, asked }. */
+  const manyMarks = (page, state) => page.route('**/api/podcasts/bookmarks?*', async r => {
+    const start = Number(new URL(r.request().url()).searchParams.get('start'));
+    state.asked.push(start);
+    if (state.slow) await new Promise(done => setTimeout(done, state.slow));
+    if (state.fails) return r.abort();
+    const mark = n => ({ id: String(n).padStart(32, '0'), episode: 100000001001, position: 60 * n, color: '', comment: `Mark ${n}`, added: 9000 - n,
+      item: { id: 100000001001, podcast: 1, title: 'Night Drive 1', short_title: 'Night Drive 1', podcast_title: 'Night Drive', art_hash: '', gone: n === state.gone } });
+    return r.fulfill({ json: { total: state.total, more: start + 50 < state.total, items: Array.from({ length: Math.max(0, Math.min(50, state.total - start)) }, (_, i) => mark(start + i + 1)) } });
+  });
+  const allMarks = async (page, state) => {
+    await openTab(page, { can: ['bookmarks_all'] });
+    await manyMarks(page, state);
+    await page.evaluate(() => YourBookmarks.changed());
+    await page.locator('.pod-which-tab .filter-chip', { hasText: 'Bookmarks' }).click();
+    await expect(page.locator('#browse-body .pod-count')).toBeVisible();
+  };
+
+  test('your bookmarks: the focus stays on its line while more come, and a search reads to the end', async ({ page }) => {
+    const state = { total: 230, slow: 150, asked: [] }, lines = page.locator('.mark-line');
+    await allMarks(page, state);
+    await expect(lines).toHaveCount(50);
+    await lines.nth(44).locator('.mark-name').focus();
+    await lines.last().scrollIntoViewIfNeeded();
+    await expect.poll(() => lines.count()).toBeGreaterThan(50);
+    expect(await page.evaluate(() => document.activeElement.closest('.mark-line')?.querySelector('.mark-name').textContent)).toBe('Mark 45');
+    // typed for longer than the two seconds after which the list is read anew
+    await page.locator('#filter-input').pressSequentially('mark 229', { delay: 320 });
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toContainText('Mark 229');
+    await page.waitForTimeout(700);
+    const asked = state.asked.length;
+    await page.waitForTimeout(700);
+    expect(state.asked.length, 'it has come to rest').toBe(asked);
+    expect(asked).toBeLessThan(20);
+  });
+
+  test('your bookmarks: a server away for a moment closes nothing, and the next page is tried again by hand', async ({ page }) => {
+    const state = { total: 120, asked: [] }, lines = page.locator('.mark-line');
+    await allMarks(page, state);
+    await page.route('**/api/hello', r => r.abort());
+    state.fails = true;
+    await page.evaluate(async () => { Hello.forget(); await YourBookmarks.load(); await YourBookmarks.load(); });
+    await expect(lines).toHaveCount(50);
+    await lines.last().scrollIntoViewIfNeeded();
+    const again = page.locator('#browse-body').getByRole('button', { name: /again/i });
+    await expect(again).toBeVisible();
+    const asked = state.asked.length;
+    await page.waitForTimeout(500);
+    expect(state.asked.length).toBe(asked);
+    state.fails = false;
+    await page.unroute('**/api/hello');
+    await again.click();
+    await expect.poll(() => lines.count()).toBeGreaterThan(50);
+  });
+
+  test('your bookmarks: Undo brings back one of an episode that is gone', async ({ page }) => {
+    await allMarks(page, { total: 3, gone: 2, asked: [] });
+    const sent = [];
+    await page.route('**/api/podcasts/bookmark', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ...sent.at(-1) } }); });
+    await page.locator('.mark-line').nth(1).click();
+    await page.locator('#bookmark-edit .mark-remove').click();
+    await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[0].gone).toBe(true);
+    expect(sent[1]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), episode: 100000001001, position: 120, color: '', comment: 'Mark 2', podcast: 1, title: 'Night Drive 1' });  // not `gone`: that takes it away
+  });
+
+  test('a server without the answer for all bookmarks: nothing of it, and it is not asked', async ({ page }) => {
+    const asked = [];
+    page.on('request', r => { if (r.url().includes('/api/podcasts/bookmarks')) asked.push(r.url()); });
+    await openTab(page);
+    await marked(page, MARKS);
+    await page.evaluate(() => YourBookmarks.load());
+    await expect(page.locator('.mark-section, .mark-line')).toHaveCount(0);
+    await expect(page.locator('.pod-which-tab .filter-chip')).toHaveCount(1);
+    expect(asked).toEqual([]);
+  });
+
   test('no longer followed, and back', async ({ page }) => {
     await openOne(page, 3);
     await page.locator('#podcast-body [aria-haspopup]').first().click();

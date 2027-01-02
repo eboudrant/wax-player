@@ -370,7 +370,7 @@ body { overscroll-behavior: none; }
 :where(button, a[href], summary, [role="button"], [role="tab"], [tabindex="0"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
 :is(.browse-tab, .pl-pick, .set-cover):focus-visible { outline-offset: -2px; }  /* in lists that cut what is around them */
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
-:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .label-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .label-line, .mark-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
 #library-grid > :not(.wall-card):has([data-act="row"]:focus-visible) { outline-offset: 6px; }
 .wall-card:has(:focus-visible) .wall-card-inner { transform: rotateY(180deg); }
 body.selecting .wall-card:has(:focus-visible) .wall-card-inner { transform: none; }
@@ -1154,6 +1154,19 @@ body:not(.has-bookmarks) #npf-bookmark { visibility: hidden; }
 .mark-sign { padding-top: 0.55rem; font-size: 20px; line-height: 1; }
 .mark-time { padding-top: 0.5rem; font-weight: 600; color: rgb(var(--wx-on-surface)); font-variant-numeric: tabular-nums; }
 .mark-text { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); white-space: pre-line; overflow-wrap: anywhere; }
+/* those of all episodes, in the Podcasts tab (yourbookmarks.js): three side by side where each has 300 px */
+.mark-section { margin-top: 2.5rem; container-type: inline-size; }
+@container (min-width: 948px) { .mark-lines.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1.5rem; } }
+.mark-line { display: grid; grid-template-columns: 48px minmax(0, 1fr) 44px; gap: 0.85rem; align-items: center; min-height: 64px; padding: 0.5rem 0; border-radius: var(--wx-radius); cursor: pointer; }
+@media (hover: hover) { .mark-line:hover { background: rgb(var(--wx-surface-high) / 0.5); } }
+.mark-cover { width: 48px; height: 48px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-xl); }
+.mark-name { font-weight: 600; color: rgb(var(--wx-on-surface)); }
+.mark-says { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.1rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); font-variant-numeric: tabular-nums; }
+.mark-small { flex: none; font-size: var(--wx-text-sm); color: rgb(var(--mark)); -webkit-text-stroke: var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7); }
+.mark-line .mark-play { justify-self: center; }
+.mark-line.gone { grid-template-columns: 48px minmax(0, 1fr); }
+.mark-line.gone :is(.mark-name, .mark-small) { color: rgb(var(--wx-on-surface-v)); }
+.mark-line.gone .mark-cover { opacity: 0.5; }
 .mark-play { width: 40px; height: 40px; background: rgb(var(--wx-surface-high)); font-size: var(--wx-text-xl); }
 .mark-field { display: block; width: 100%; margin-top: 1rem; padding: 0.75rem 0.9rem; border: 1px solid rgb(var(--wx-outline)); border-radius: var(--wx-radius-md); background: transparent; color: rgb(var(--wx-on-surface)); font-family: var(--wx-font-body); font-size: max(16px, var(--wx-text-base)); line-height: 1.45; resize: none; }
 .mark-field:focus { outline: none; border-color: rgb(var(--wx-primary)); }
