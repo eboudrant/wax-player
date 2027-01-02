@@ -527,7 +527,8 @@ def _fts_query(text: str) -> str:
     """User text -> FTS5 query: every word must match, as a prefix ("digi lov" finds "Digital Love"). An accent may be written apart from
     its letter, in the text or in a title: it does not end the word, and both ways are asked for. "_" alone is no word: nothing would be found."""
     words = [w for w in re.findall(r"\w[\w\u0300-\u036f]*", unicodedata.normalize("NFC", text).lower()) if any(ch.isalnum() for ch in w)]
-    words = [w for w in dict.fromkeys(words) if not any(o != w and o.startswith(w) for o in words)]  # "love lo love" is "love": each is a look of its own
+    words = list(dict.fromkeys(words))[:32]  # each is compared with each
+    words = [w for w in words if not any(o != w and o.startswith(w) for o in words)]  # "love lo love" is "love": each is a look of its own
     return " AND ".join(f'("{w}"* OR "{unicodedata.normalize("NFD", w)}"*)' for w in words[:8])
 
 
@@ -551,11 +552,14 @@ def _artists_called(text: str, fts: str) -> list[str]:
     return [n for n in {n for r in rows for n in r.values()} if name in (_spoken(n), _GUEST.sub("", _spoken(n)))]
 
 
+LONGEST_NAME = 500  # letters: nothing longer is looked for as a name
+
+
 def _called(text: str, column: str) -> list[int]:
     """The tracks whose whole title, or whole album's title (`column`, as shown), is the search text."""
     name = _spoken(text)
     words = " ".join(re.findall(r"\w[\w\u0300-\u036f]*", unicodedata.normalize("NFC", name)))
-    if len(name) < 2 or not words:
+    if not 2 <= len(name) <= LONGEST_NAME or not words:
         return []
     begins = " OR ".join(f'^ "{the}{unicodedata.normalize(form, words)}"' for the in ("", "the ") for form in ("NFC", "NFD"))
     rows = query(

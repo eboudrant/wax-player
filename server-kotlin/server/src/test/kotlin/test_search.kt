@@ -155,6 +155,9 @@ class SearchOrderTest : TestCase() {
         assertEqual(found.cut(0, 2), listOf("Home", "Home"))
         assertEqual(found.size, 50)
         assertEqual(database._ftsQuery("home ho home"), database._ftsQuery("home"))  // a word said twice is looked for once
+        val long = (0 until 8000).joinToString(" ") { n -> "word$n" }
+        assertEqual(re.findall(" AND ", database._ftsQuery(long)).size, 7)
+        assertEqual(database.searchTracks(long), listOf<Any?>())
     }
 
     @Test fun test_other_words_rank_as_before() {

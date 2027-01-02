@@ -139,6 +139,9 @@ class SearchOrderTest(unittest.TestCase):
         self.assertEqual(self.titles("home")[:2], ["Home", "Home"])
         self.assertEqual(len(self.titles("home")), 50)
         self.assertEqual(database._fts_query("home ho home"), database._fts_query("home"))  # a word said twice is looked for once
+        long = " ".join(f"word{n}" for n in range(8000))
+        self.assertEqual(database._fts_query(long).count(" AND "), 7)
+        self.assertEqual(self.titles(long), [])
 
     def test_other_words_rank_as_before(self):
         self.assertEqual(self.titles("dancing mira"), ["Dancing with Mira"])

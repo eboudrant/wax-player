@@ -559,7 +559,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
      * its letter, in the text or in a title: it does not end the word, and both ways are asked for. "_" alone is no word: nothing would be found. */
     fun _ftsQuery(text: String): String {
         val words = re.findall("""\w[\w\u0300-\u036f]*""", unicodedata.normalize("NFC", text).lower()).filter { w -> w.chars_.any { ch -> ch.isalnum() } }
-        val each = words.distinct().filter { w -> !words.any { o -> o != w && o.startsWith(w) } }  // "love lo love" is "love": each is a look of its own
+        val first = words.distinct().cut(0, 32)  // each is compared with each
+        val each = first.filter { w -> !first.any { o -> o != w && o.startsWith(w) } }  // "love lo love" is "love": each is a look of its own
         return each.cut(0, 8).map { w -> "(\"$w\"* OR \"${unicodedata.normalize("NFD", w)}\"*)" }.joinToString(" AND ")
     }
 
@@ -582,11 +583,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
         return rows.flatMap { r -> r.values }.map { it as String }.toMutableSet().filter { n -> name in listOf(_spoken(n), _GUEST.sub("", _spoken(n))) }
     }
 
+    val LONGEST_NAME = 500  // letters: nothing longer is looked for as a name
+
     /** The tracks whose whole title, or whole album's title (`column`, as shown), is the search text. */
     fun _called(text: String, column: String): List<Any?> {
         val name = _spoken(text)
         val words = re.findall("""\w[\w\u0300-\u036f]*""", unicodedata.normalize("NFC", name)).joinToString(" ")
-        if (len(name) < 2 || words.isEmpty()) {
+        if (len(name) !in 2..LONGEST_NAME || words.isEmpty()) {
             return listOf()
         }
         val begins = listOf("", "the ").flatMap { the -> listOf("NFC", "NFD").map { form -> "^ \"$the${unicodedata.normalize(form, words)}\"" } }.joinToString(" OR ")
