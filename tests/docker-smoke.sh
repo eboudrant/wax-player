@@ -78,7 +78,7 @@ echo "ok: a shared backup folder keeps its owner"
 # a data folder that its owner may not write in, as a Synology can have it: set to its owner when it is empty, and never else
 docker volume create "$VOL-new" >/dev/null
 try_data() {
-  docker run --rm -v "$VOL-new:/data" "$IMAGE" sh -c 'stat -c "mode %a" /data; touch /data/x 2>/dev/null && rm /data/x && echo written' 2>&1
+  docker run --rm -v "$VOL-new:/data" "$IMAGE" sh -c 'stat -c "mode %a" /data; touch /data/x 2>/dev/null && rm /data/x && echo written; true' 2>&1
 }
 make() { docker run --rm --user 0 --entrypoint sh -v "$VOL-new:/data" "$IMAGE" -c "$1"; }
 make 'rm -rf /data/* /data/.[!.]*; mkdir /data/@eaDir; chown -R 1234:4321 /data; chmod 500 /data'
