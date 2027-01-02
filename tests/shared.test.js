@@ -223,7 +223,8 @@ test('Wax is black, and all its letters are easy to read', () => {
 
 test('the figures of Stats: the cases, on the page\'s own code', () => {
   const c = json('cases/stats.json');
-  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} } });
+  const page = vm.createContext({ Acts, Intl, localStorage: { getItem: () => null, setItem() {} } });
+  for (const f of ['js/texts.js', 'texts/en.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static', f), 'utf8'), page);
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/stats.js'), 'utf8'), page);
   const same = (a, b, what) => assert.equal(JSON.stringify(a), JSON.stringify(b), what);  // made in the page's own world: other Arrays
   for (const [n, text] of c.times) assert.equal(page._hours(n), text);
@@ -335,10 +336,29 @@ test('the discs of a set as one disc: the cases, on the page\'s own code', () =>
   for (const c of numbered) assert.deepEqual(names(OneDisc.numbered(c.tracks.map(ref => ({ ref })), c.track, c.typed)), c.out, c.name);
 });
 
+test('how good the file is that plays: the cases, on the page\'s own code', () => {
+  const src = fs.readFileSync(path.join(SHARED, '../static/js/soundquality.js'), 'utf8').split('\nActs.of(')[0];
+  const SoundQuality = vm.runInContext(`${src};SoundQuality`, vm.createContext({}));
+  for (const { name, track, grade, format } of json('cases/sound-quality.json').cases) {
+    const q = SoundQuality.of(track);
+    assert.equal(JSON.stringify(q), JSON.stringify(grade && { grade, format }), name);
+  }
+});
+
 test('an episode\'s title beside the name of its podcast: the cases, on the page\'s own code', () => {
   const src = fs.readFileSync(path.join(SHARED, '../static/js/podcasts.js'), 'utf8').split('const Podcasts = ')[0];
   const titleBeside = vm.runInContext(`${src};titleBeside`, vm.createContext({}));
   for (const { name, podcast, title, short_title, shown } of json('cases/podcasts.json').beside) assert.equal(titleBeside({ title, short_title, artist: podcast }), shown, name);
+});
+
+test('podcasts by their newest episode: the cases, on the page\'s own code', () => {
+  const src = fs.readFileSync(path.join(SHARED, '../static/js/podcasts.js'), 'utf8').split('const Podcasts = ')[0];
+  const byNewest = vm.runInContext(`${src};byNewest`, vm.createContext({}));
+  for (const { name, podcasts, shown } of json('cases/podcasts.json').order) {
+    const given = podcasts.map(([title, latest]) => ({ title, latest })), before = JSON.stringify(given);
+    assert.equal(byNewest(given).map(p => p.title).join(), shown.join(), name);
+    assert.equal(JSON.stringify(given), before, 'the list itself is left as it is');
+  }
 });
 
 test('music for a device that sleeps: the cases, on the page\'s own code', () => {

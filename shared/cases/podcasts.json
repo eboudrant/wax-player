@@ -26,5 +26,10 @@
     {"name": "a number of its own stays", "podcast": "Small Rooms", "title": "1984: a year in rooms", "short_title": "1984: a year in rooms", "shown": "1984: a year in rooms"},
     {"name": "large and small letters, a number in brackets, another sign", "podcast": "Night Drive", "title": "NIGHT DRIVE (12) – Fog", "short_title": "Fog, shorter", "shown": "Fog"},
     {"name": "what the server left out stays out", "podcast": "Small Rooms", "title": "Ida Lund : Small Rooms : The bakery", "short_title": "The bakery", "shown": "The bakery"}
+  ],
+  "about_order": "Somebody's podcasts: the one with the newest episode (`latest`, seconds since 1970) first. Where two are the same or have none (0), they stay as the server sends them: by name.",
+  "order": [
+    {"name": "the newest first", "podcasts": [["Night Drive", 1794744000], ["Small Rooms", 1794830400], ["The Harbour Hour", 1794139200]], "shown": ["Small Rooms", "Night Drive", "The Harbour Hour"]},
+    {"name": "two at the same moment, and two without an episode", "podcasts": [["A Kitchen", 0], ["Fog", 1794744000], ["Rain", 1794744000], ["Small Rooms", 0], ["Zebra", 1794830400]], "shown": ["Zebra", "Fog", "Rain", "A Kitchen", "Small Rooms"]}
   ]
 }

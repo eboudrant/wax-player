@@ -315,6 +315,8 @@
 </main>
 <div id="toast-container"></div>
 <script src="../js/acts.js"></script>
+<script src="../js/texts.js"></script>
+<script src="../texts/en.js"></script>
 <script src="../js/helpers.js"></script>
 <script src="../js/toasts.js"></script>
 <script src="../js/popmenu.js"></script>
@@ -368,8 +370,8 @@
   document.getElementById('pod-lines').innerHTML = [{ id: 1, title: 'Night Drive 32: Coast road', new: true }, { id: 2, title: 'Night Drive 31: After rain', position: 4740 },
     { id: 3, title: 'Night Drive 29: Empty city', played: true }].map(e => Podcasts.lineHtml({ ...episode, ...e })).join('');
   document.getElementById('pod-go-on').innerHTML = Podcasts.goOnHtml({ ...episode, id: 2, title: 'Night Drive 31: After rain', position: 4740 }, { title: 'Night Drive', art_hash: '' });
-  document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl');
-  document.getElementById('heart-on').innerHTML = heartButton('album', 2, true, 'text-xl');
+  document.getElementById('heart-off').innerHTML = heartButton('album', 1, false, 'text-xl', 'Paper Lanterns');
+  document.getElementById('heart-on').innerHTML = heartButton('album', 2, true, 'text-xl', 'Low Tide');
   const mix = document.getElementById('lab-tracks');
   mix.innerHTML = `<div class="tracklist">${_tracklistHtml({ id: 1, title: 'Harbour Mix', artist: 'Nell Arbor', tracks: [
     { id: 1, track_no: 1, duration: 653, title: '01 Nell Arbor. Lantern Street / 02 The Lowlands with Tomas Reyes. Not Another Winter - Night Ferry Mix / 03 Quill. Copper Wire - The Long Dub / 04 Birch. It Only Just Started' },

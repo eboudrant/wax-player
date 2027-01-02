@@ -212,7 +212,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
 
     /** The tables of library.db, also for a library made by an earlier version. */
     fun _setupLibrary(c: sqlite3.Connection) {
-        c.executescript(SCHEMA)
+        c.executescript(SCHEMA + lyrics.LYRICS_SCHEMA)
         for ((table, name, kind) in NEW_COLUMNS) {
             if (name !in c.execute("PRAGMA table_info(${s(table)})").map { r -> r[1] }.toMutableSet()) {
                 c.execute("ALTER TABLE ${s(table)} ADD COLUMN ${s(name)} ${s(kind)}")
@@ -515,6 +515,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
             albumId,
         )
         album["tracks"] = tracks
+        lyrics.mark(albumId, tracks)  // not in Python
         for (t in tracks) {
             t["liked"] = truthy(t["liked"])  // as everywhere else: a client reads true or false, not 0 or 1
         }
@@ -712,6 +713,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
             val rows = query("$CATALOG WHERE t.album_id BETWEEN ? AND ?$CATALOG_ORDER", ids.first(), ids.last())
             if (scanner._regrouped != grouped) {
                 return false
+            }
+            if (lyrics.ready()) {  // not in Python
+                val kinds = lyrics.ofAlbums(ids.first(), ids.last())
+                for (r in rows) {
+                    kinds[r.long("id")]?.let { k -> r["lyrics"] = k }
+                }
             }
             _catalogAlbums(rows).forEach(take)
         }

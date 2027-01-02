@@ -229,7 +229,9 @@ object backup {
         val tmp = destDir / ".${final.name}.part"
         try {
             _writeZip(tmp, if (includeLibrary!!) libraryDb else null, userDb)
+            _onDisk(tmp)
             tmp.replace(final)
+            _onDisk(destDir)
         } catch (e: Throwable) {
             tmp.unlink(missingOk = true)  // half written (a full disk): not left there
             throw e
@@ -286,11 +288,25 @@ object backup {
         }
     }
 
+    val CLOCK_SET = 1767225600.0  // 1 January 2026: a clock that says an earlier day was never set
+
+    /** Which of these backups are more than the newest `keep`, by their place in the list. A name from more than a day ahead was given while the clock ran
+     * ahead: it pushes no other one out, and until its day has come `keep` of such names stay beside the others, the nearest. With a clock that was
+     * never set nearly every name is ahead: then none of them is removed. */
+    fun _old(names: List<String>, keep: Int): List<Int> {
+        if (keep <= 0) {
+            return listOf()
+        }
+        val tomorrow = time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() + 86400))
+        val (ahead, others) = names.indices.sortedBy { i -> names[i] }.partition { i -> names[i].cut(-19, -4) > tomorrow }
+        return others.cut(0, -keep) + (if (time.time() > CLOCK_SET) ahead.cut(keep) else listOf())
+    }
+
     /** Keep the newest `keep` backups of that kind in dest_dir (only wax-player's own zips are ever removed), and those to `spare`: the one
      * just made, as with a clock that is behind its name is not the newest. */
     fun prune(destDir: Path, keep: Int, prefix: String = PREFIX, spare: List<Path> = listOf()): Int {
-        val found = destDir.glob("$prefix*.zip").filter { p -> truthy(NAME.match(p.name)) }.sorted()
-        val old = (if (keep > 0) found.cut(0, -keep) else listOf()).filter { p -> p !in spare }
+        val found = destDir.glob("$prefix*.zip").filter { p -> truthy(NAME.match(p.name)) }.toList()
+        val old = _old(found.map { p -> p.name }, keep).map { i -> found[i] }.filter { p -> p !in spare }
         for (p in old) {
             p.unlink(missingOk = true)
         }
@@ -334,7 +350,7 @@ object backup {
                             prune(localDir(), s.int("keep"), spare = listOf(p))
                             done.add(dictOf("where" to "local", "name" to p.name, "size" to p.stat().stSize))
                             _setStatus("last_ok" to time.time(), "last_size" to p.stat().stSize, "last_name" to p.name, "last_reason" to reason, "error" to "")
-                        } catch (e: Exception) { if (e !is OSError && e !is ValueError && e !is sqlite3.Error && e !is zipfile.BadZipFile) throw e
+                        } catch (e: Exception) { if (e !is OSError && e !is ValueError && e !is sqlite3.Error && e !is zipfile.BadZipFile && e !is zipfile.LargeZipFile) throw e
                             p = null
                             errors.add("local folder: ${s(e)}")
                             _setStatus("error" to "local backup failed: ${s(e)}", "error_at" to time.time())
@@ -370,9 +386,8 @@ object backup {
 
     /** Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local), and the ids to `spare`, as in `prune`. */
     fun pruneDrive(keep: Int, spare: List<Any?> = listOf()): Int {
-        val found = gdrive.listBackups().filter { f -> truthy(NAME.match(f.str("name"))) && f.str("name").startsWith(PREFIX) }.sortedBy { f -> f.str("name") }
-        var old = if (keep > 0) found.cut(0, -keep) else listOf()
-        old = old.filter { f -> f["id"] !in spare }
+        val found = gdrive.listBackups().filter { f -> truthy(NAME.match(f.str("name"))) && f.str("name").startsWith(PREFIX) }
+        val old = _old(found.map { f -> f.str("name") }, keep).map { i -> found[i] }.filter { f -> f.getValue("id") !in spare }
         for (f in old) {
             gdrive.delete(f.str("id"))
         }
@@ -420,10 +435,16 @@ object backup {
         if (match == null) {
             throw BackupError("no such backup on Google Drive", 404)
         }
+        val size = nearLong(match["size"] or { 0 })
         return with_(tempfile.TemporaryDirectory()) { work ->
+            for (place in listOf(Path(work), config.DATA_DIR)) {  // here it arrives, and there it is unpacked, beside a backup of what is there now
+                if (shutil.diskUsage(place).free < 2 * size) {
+                    throw BackupError("not enough free space for this backup: it needs ${f(2 * size / 1e9, ".1f")} GB, and nothing was changed", 507)
+                }
+            }
             val p: Path
             try {
-                p = gdrive.download(fileId, Path(work) / match.str("name"), nearLong(match["size"] or { gdrive.LARGEST }))
+                p = gdrive.download(fileId, Path(work) / match.str("name"), if (size > 0) size else gdrive.LARGEST)
             } catch (e: gdrive.DriveError) {
                 throw BackupError(str(e), e.status)
             }
@@ -569,7 +590,7 @@ object backup {
         _lock.hold {
             try {
                 safety = makeZip(localDir(), SAFETY_PREFIX, includeLibrary = false)
-            } catch (e: Exception) { if (e !is OSError && e !is ValueError && e !is sqlite3.Error && e !is zipfile.BadZipFile) throw e
+            } catch (e: Exception) { if (e !is OSError && e !is ValueError && e !is sqlite3.Error && e !is zipfile.BadZipFile && e !is zipfile.LargeZipFile) throw e
                 throw BackupError("your data as it is now could not be backed up first, so nothing was restored: ${s(e)}", 500)
             }
             prune(localDir(), 5, SAFETY_PREFIX, spare = listOf(safety, zipPath))  // the one to restore may be the oldest
@@ -779,7 +800,7 @@ object backup {
                 print("  new version (${last or { "unknown" }} -> ${s(config.VERSION)}): your data backed up first, ${s(made.name)}", flush = true)
             }
             mark.writeText(config.VERSION + "\n")
-        } catch (e: Exception) { if (e !is OSError && e !is ValueError && e !is sqlite3.Error && e !is zipfile.BadZipFile) throw e
+        } catch (e: Exception) { if (e !is OSError && e !is ValueError && e !is sqlite3.Error && e !is zipfile.BadZipFile && e !is zipfile.LargeZipFile) throw e
             print("  the backup before version ${s(config.VERSION)} failed: ${s(e)}", flush = true)
             _setStatus("error" to "the backup before ${versions.name(config.VERSION)} failed: ${s(e)}", "error_at" to time.time())
         }

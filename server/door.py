@@ -165,7 +165,7 @@ MOST_COMING = 40  # of those at once
 NOT_KEPT = "signed out, but this server could not write it down"
 MOST_OPEN = 200  # connections at once, all of them. Home has its own, and what the system has left
 MOST_EACH = 120  # answers at once for one person: a page asks for each cover by itself
-MOST_HEADERS = 32 * 1024  # bytes of one request, before its body
+MOST_HEADERS = 32 * 1024  # bytes of one request, before its body, its first line too
 MOST_LINES = 60  # in the log, a minute, about people who are not signed in
 MOST_FILES = 8  # of those that are music
 MOST_HEAVY = 12  # of those that read a lot of the library, being made or waiting for their turn
@@ -192,8 +192,8 @@ _looker: object | None = None  # who looks after the port that was opened last, 
 class _Headers:
     """What is read before anybody is known has an end: Python alone would keep some megabytes for each."""
 
-    def __init__(self, rfile):
-        self.rfile, self.left = rfile, MOST_HEADERS
+    def __init__(self, rfile, first: bytes = b""):  # first: the request's own line, read already
+        self.rfile, self.left = rfile, max(0, MOST_HEADERS - len(first))
 
     def readline(self, most: int = -1) -> bytes:
         line = self.rfile.readline(min(most, self.left + 1) if most >= 0 else self.left + 1)
@@ -391,7 +391,7 @@ class DoorHandler(Handler):
 
     def parse_request(self) -> bool:
         """False: answered already. The one check that nothing comes before."""
-        rest, self.rfile = self.rfile, _Headers(self.rfile)
+        rest, self.rfile = self.rfile, _Headers(self.rfile, self.raw_requestline)
         try:
             if not super().parse_request():
                 return False
@@ -639,7 +639,7 @@ class DoorHandler(Handler):
             with contextlib.suppress(TimeoutError):  # they get their answer all the same
                 while left > 0 and (wait := until - time.monotonic()) > 0:
                     self.connection.settimeout(wait)
-                    if not (part := self.rfile.read1(min(left, 65536))):
+                    if not (part := self.rfile.read1(min(left, 8192))):
                         break
                     left -= len(part)
             self.connection.settimeout(5)

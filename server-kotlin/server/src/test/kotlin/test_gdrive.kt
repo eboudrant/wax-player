@@ -306,12 +306,22 @@ class DriveTest : TestCase() {
         assertTrue(backup.status()["drive_last_ok"])
     }
 
+    /** Kotlin only: a list with a file that has no id makes no sense, and then nothing is removed, also not what comes before it. */
+    @Test fun test_a_file_without_an_id_and_none_is_removed() {
+        val listed = (1 until 10).map { n -> dictOf("id" to "i$n", "name" to "wax-player-backup-2020010$n-030000.zip") }
+        listed[2].remove("id")
+        patch(gdrive, "listBackups", { wait: Any? -> listed }) { _ -> patch(gdrive, "delete") { gone ->
+            assertRaises<KeyError> { backup.pruneDrive(5) }
+            gone.assertNotCalled()
+        } }
+    }
+
     @Test fun test_the_one_just_sent_stays_when_the_clock_is_behind() {
         val listed = (1 until 7).map { n -> dictOf("id" to "i$n", "name" to "wax-player-backup-203001${f(n, "02")}-030000.zip") }.toMutableList()
         listed.add(dictOf("id" to "new", "name" to "wax-player-backup-20200101-030000.zip"))
         patch(gdrive, "listBackups", { wait: Any? -> listed }) { _ -> patch(gdrive, "delete") { gone ->
             assertEqual(backup.pruneDrive(5, spare = listOf("new")), 1)
-            gone.assertCalledOnceWith("i1")
+            gone.assertCalledOnceWith("i6")
         } }
         connect()
         patch(gdrive, "upload", returnValue = dictOf("id" to "new")) { _ -> patch(gdrive, "delete") { gone ->
@@ -319,7 +329,7 @@ class DriveTest : TestCase() {
                 backup.saveSettings("drive_on" to true, "local_on" to false, "drive_keep" to 5)
                 backup.run()
             }
-            gone.assertCalledOnceWith("i1")
+            gone.assertCalledOnceWith("i6")
         } }
     }
 
@@ -402,6 +412,21 @@ class DriveTest : TestCase() {
         assertRaisesRegex<gdrive.DriveError>("File not found") {
             gdrive.download("gone", there)
         }
+    }
+
+    @Test fun test_a_backup_from_the_drive_needs_room_and_may_be_as_large_as_google_says() {
+        val listed = listOf(dictOf("id" to "big", "name" to "wax-player-backup-20260101-030000.zip", "size" to 6_000_000_000L))
+        val there = shutil.diskUsage(data).free
+        patch(backup, "listDrive", returnValue = Pair(listed, "")) { _ -> patch(gdrive, "download") { download ->
+            if (there < 12_000_000_000L) {  // the disk of this machine decides which of the two is seen
+                assertRaisesRegex<backup.BackupError>("not enough free space .* 12.0 GB") { backup.restoreDrive("big") }
+                download.assertNotCalled()
+            }
+            patch(backup, "listDrive", returnValue = Pair(listOf(dictOf(*listed[0].pairs, "size" to there)), "")) { _ ->
+                assertRaisesRegex<backup.BackupError>("not enough free space") { backup.restoreDrive("big") }
+                download.assertNotCalled()
+            }
+        } }
     }
 
     @Test fun test_tokens_are_never_in_a_backup_and_disconnect_forgets_them() {
@@ -490,6 +515,51 @@ class AnswersTest : TestCase() {
 
     fun code(vararg more: Pair<String, Any?>) {
         gdrive._pending.putAll(dictOf("user_code" to "U", "verification_url" to "v", "device_code" to "d", "interval" to 0, "expires" to time.time() + 60, *more))
+    }
+
+    @Test fun test_a_file_that_cannot_be_read_is_never_written_over() {
+        val f = data / "google-drive.json"
+        val kept = json.dumps(dictOf("client_id" to CLIENT, "client_secret" to "s", "refresh_token" to "r", "access_token" to "a", "expires" to 1)).encode()
+        val other = "9-other.apps.googleusercontent.com"
+        val ways = listOf<() -> Any?>(
+            { gdrive.setClient(other, "x") }, { gdrive.startConnect() }, { gdrive.pollOnce() }, { gdrive.disconnect() }, { gdrive._token() }, { gdrive._folder() },
+        )
+        code()
+        for (content in listOf(kept.cut(0, 40), b("[1]"))) {
+            f.writeBytes(content)
+            for (way in ways) {
+                val e = assertRaises<gdrive.DriveError> { way() }
+                assertEqual(Pair(e.status, f.readBytes().decode()), Pair(503, content.decode()))
+                assertIn("try again", str(e))
+            }
+            assertFalse(gdrive.state()["connected"], "to show something it is as if there were none")
+        }
+        f.unlink()
+        f.mkdir()
+        for (way in ways) {
+            assertRaises<gdrive.DriveError> { way() }
+        }
+        assertTrue(f.isDir())
+        f.rmdir()
+        gdrive.setClient(other, "x")  // no file at all is a beginning
+        assertEqual(gdrive._load()["client_id"], other)
+    }
+
+    @Test fun test_what_changed_while_google_answered_counts() {
+        for (broken in listOf(false, true)) {
+            (data / "google-drive.json").unlink(missingOk = true)
+            gdrive.setClient(CLIENT, "old")
+            code()
+            patch(gdrive, "_form", { url: Any?, fields: Any?, wait: Any? ->
+                gdrive.setClient(CLIENT, "new")
+                if (broken) {
+                    (data / "google-drive.json").writeText("{")
+                }
+                Pair(200, dictOf("refresh_token" to "r", "access_token" to "a"))
+            }) { _ -> assertTrue(gdrive.pollOnce()) }
+            val d = gdrive._load()
+            assertEqual(Pair(d["client_secret"], d["refresh_token"]), Pair(if (broken) "old" else "new", "r"), "its one answer is kept either way")
+        }
     }
 
     @Test fun test_a_credentials_file_that_says_nothing_is_none() {
@@ -683,6 +753,21 @@ class AnswersTest : TestCase() {
         assertEqual(refused { gdrive.delete("f") }, Pair(502, "Google Drive: error 403"))
         answers = mutableListOf<Any>(Pair(404, dictOf()))
         gdrive.delete("f")
+    }
+
+    /** Kotlin only: a backup is read from its file while it goes out, and is never in memory as a whole. Its length is said before. */
+    @Test fun test_a_backup_is_read_as_it_goes_out() {
+        connectedAs("folder_id" to "f")
+        val file = data / "a.zip"; file.writeBytes(ByteArray(300_000) { (it % 251).toByte() })
+        var sent: Any? = null
+        fun takes(method: String, url: String, body: Any?, headers: Any?, timeout: Any?, most: Any?, to: Any?): Any? {
+            if (method == "PUT") {
+                sent = Triple(body is IO, (headers as Map<*, *>)["Content-Length"], (body as? IO)?.read())
+            }
+            return Triple(200, b("""{"id": "f"}"""), dictOf("Location" to "https://example.invalid/session"))
+        }
+        patch(gdrive, "_request", ::takes) { _ -> assertEqual(gdrive.upload(file), dictOf("id" to "f")) }
+        assertEqual(sent, Triple(true, "300000", file.readBytes()))
     }
 
     @Test fun test_an_upload_that_does_not_start_is_said_and_nothing_is_sent() {

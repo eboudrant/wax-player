@@ -10,15 +10,13 @@ const AlbumSets = (() => {
   let done = null;       // what to do with the album once it is saved
   let drag = null;       // the disc being moved: {key, pointer}
 
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
   async function post(path, body = {}) {
     const r = await fetch(path, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }).catch(() => null);
     const data = await r?.json().catch(() => null) || (r && !r.ok ? {} : null);
     if (!data) {  // no answer, or one that was cut off: done or not, nobody knows
-      throw Object.assign(new Error('No answer from Wax Player. It may be done all the same: look at your library before you try again.'), { lost: true });
+      throw Object.assign(new Error(say('common.maybe_done')), { lost: true });
     }
-    if (!r.ok) throw new Error(data.error || `error ${r.status}`);
+    if (!r.ok) throw new Error(data.error || say('common.error_status', { status: String(r.status) }));
     return data;
   }
 
@@ -44,11 +42,11 @@ const AlbumSets = (() => {
     const data = r ? await r.json().catch(() => ({})) : {};
     if (turn !== opening) return;  // tapped again: the last one counts
     if (!r?.ok) {
-      toast(data.error || 'Could not open the grouping step', 'error');
+      toast(data.error || say('sets.not_opened'), 'error');
       return;
     }
     if (alone && !data.tracks) {  // an older server, behind a page of a newer one
-      toast('This Wax Player cannot do that: reload the page', 'error');
+      toast(say('sets.old_server'), 'error');
       return;
     }
     draft = data;
@@ -59,7 +57,7 @@ const AlbumSets = (() => {
     draft.was = draft.set ? JSON.stringify(body(draft)) : '';
     if (alone) draft.merged = true;
     draft.alone = alone || (draft.merged && draft.discs.length === 1);
-    $('set-heading').textContent = draft.set ? 'Edit set' : alone ? 'Make one disc' : 'Group discs';
+    $('set-heading').textContent = say(draft.set ? 'sets.edit' : alone ? 'sets.make_one' : 'sets.group');
     $('set-title').value = draft.title;
     $('set-artist').value = draft.artist;
     $('set-year').value = draft.year || '';
@@ -70,7 +68,7 @@ const AlbumSets = (() => {
     $('set-news').textContent = '';
     $('set-error').textContent = '';
     $('set-ungroup').classList.toggle('hidden', !draft.set);
-    $('set-ungroup').textContent = draft.alone ? `Back to ${plural(draft.discs[0].disc_count, 'disc')}` : 'Ungroup';
+    $('set-ungroup').textContent = draft.alone ? say('sets.back_to', { n: draft.discs[0].disc_count }) : say('sets.ungroup');
     $('set-adding').classList.toggle('hidden', !!draft.alone);
     render();
     AppModal.show('set-modal');
@@ -109,59 +107,61 @@ const AlbumSets = (() => {
 
   function render() {
     const c = coverDisc();
-    $('set-cover').innerHTML = `${thumb(c || {}, 'w-full h-full')}<span class="set-cover-label">Change</span>`;
+    $('set-cover').innerHTML = `${thumb(c || {}, 'w-full h-full')}<span class="set-cover-label">${esc(say('sets.cover_change'))}</span>`;
     const covers = new Set(draft.discs.map(d => d.art_hash).filter(Boolean));
-    $('set-cover').disabled = covers.size < 2;  // every disc has the same one: the set's page can look for others
+    Locked.set($('set-cover'), covers.size < 2 ? say('sets.cover_same') : '');
     const tracks = draft.discs.reduce((n, d) => n + d.track_count, 0);
     const nums = numbers();
     const last = nums.length ? nums[nums.length - 1].split('-').pop() : '0';
     const choice = !!draft.tracks && Number(last) >= 2 && !(draft.alone && draft.set);  // an older server does not know it; one album made one disc has "Back to 2 discs"
     if (!choice && !draft.alone && draft.discs.length < 2) draft.merged = false;  // an ordinary album is one disc already
     const one = !!draft.merged, all = draft.tracks?.length ?? 0;
-    $('set-count').textContent = one ? plural(all, 'track') : `${plural(Number(last), 'disc')} · ${plural(tracks, 'track')}`;
+    $('set-count').textContent = one ? say('count.tracks', { n: all }) : `${say('count.discs', { n: Number(last) })} · ${say('count.tracks', { n: tracks })}`;
     $('set-one').classList.toggle('hidden', !choice);
-    const words = (long, short) => `<span class="hidden sm:inline">${long}</span><span class="sm:hidden">${short}</span>`;
-    const [many, single] = [plural(Number(last), 'disc'), words('All on one disc', 'One disc')];
-    put('set-one', [[false, draft.alone ? many : words('Each album is a disc', many)], [true, single]].map(([v, text]) =>
+    const words = (long, short) => `<span class="hidden sm:inline">${esc(long)}</span><span class="sm:hidden">${esc(short)}</span>`;
+    const many = say('count.discs', { n: Number(last) }), single = words(say('sets.all_on_one'), say('sets.one_disc'));
+    put('set-one', [[false, draft.alone ? esc(many) : words(say('sets.each_a_disc'), many)], [true, single]].map(([v, text]) =>
       `<button type="button" role="radio" aria-checked="${v === one}" tabindex="${v === one ? 0 : -1}" data-one="${v}">${text}</button>`).join(''));
     $('set-discs').classList.toggle('hidden', one);
     $('set-tracks').classList.toggle('hidden', !one);
     $('set-order').classList.toggle('hidden', !one);
     if (one) {
-      put('set-order', `Order: <b>${OneDisc.orderName(draft.order_from, draft.alone)}</b> <i class="bi bi-chevron-down" aria-hidden="true"></i>`);
+      put('set-order', `${sayHtml('sets.order', { order: OneDisc.orderName(draft.order_from, draft.alone) }, { order: v => `<b>${v}</b>` })} <i class="bi bi-chevron-down" aria-hidden="true"></i>`);
       drawTracks();
     }
     $('set-discs').innerHTML = draft.discs.map((d, i) => `
       <li class="set-disc ${d.missing ? 'missing' : ''} ${drag?.key === KEY(d) ? 'dragging' : ''}" data-key="${esc(KEY(d))}">
-        <button class="set-grip" type="button" aria-label="Move ${esc(d.name || d.title)}: drag, or the arrow keys" title="Drag to change the order"><i class="bi bi-grip-vertical"></i></button>
+        <button class="set-grip" type="button" aria-label="${esc(say('sets.move', { title: d.name || d.title }))}" title="${esc(say('sets.move_about'))}"><i class="bi bi-grip-vertical"></i></button>
         <span class="set-number">${nums[i]}</span>
         ${thumb(d)}
         <span class="min-w-0">
-          <input class="set-name" type="text" autocomplete="off" spellcheck="false" maxlength="300" value="${esc(d.name)}" placeholder="${esc(d.title)}" aria-label="Name of disc ${nums[i]}">
-          <span class="block text-xs text-outline truncate">${d.missing ? 'Not in the library right now' : `${plural(d.track_count, 'track')} · ${esc(d.title)}`}</span>
+          <input class="set-name" type="text" autocomplete="off" spellcheck="false" maxlength="300" value="${esc(d.name)}" placeholder="${esc(d.title)}" aria-label="${esc(say('sets.name_of', { n: nums[i] }))}">
+          <span class="block text-xs text-outline truncate">${esc(d.missing ? say('album.not_here') : `${say('count.tracks', { n: d.track_count })} · ${d.title}`)}</span>
         </span>
-        ${draft.alone ? '' : `<button class="track-action set-remove" type="button" aria-label="Take ${esc(d.name || d.title)} out" title="Take out"><i class="bi bi-x-lg"></i></button>`}
+        ${draft.alone ? '' : `<button class="track-action set-remove" type="button" aria-label="${esc(say('sets.take_out_name', { title: d.name || d.title }))}" title="${esc(say('sets.take_out'))}"><i class="bi bi-x-lg"></i></button>`}
       </li>`).join('');
     $('set-more').classList.toggle('hidden', !draft.more.length || !!draft.alone);
     $('set-more-list').innerHTML = draft.more.map(d => addRow(d)).join('');
     const save = $('set-save');
-    if (draft.busy) put('set-save', `<span class="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"></span> ${draft.busy}`);
-    else put('set-save', draft.set ? 'Save' : one ? `Make one disc<span class="hidden sm:inline"> of ${plural(all, 'track')}</span>` : draft.discs.length < 2 ? 'Group discs' : `Group ${plural(Number(last), 'disc')}`);
+    if (draft.busy) put('set-save', `<span class="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"></span> ${esc(draft.busy)}`);
+    else put('set-save', draft.set ? esc(say('common.save')) : one ? words(say('sets.make_one_of', { n: all }), say('sets.make_one'))
+      : esc(draft.discs.length < 2 ? say('sets.group') : say('sets.group_n', { n: Number(last) })));
     if (!draft.busy) save.style.minWidth = '';
     const enough = one ? all > 1 : draft.discs.length > 1;
-    save.disabled = !!draft.busy || !enough || (one && !!draft.reading);
+    save.disabled = !!draft.busy || (one && !!draft.reading);
+    Locked.set(save, enough ? '' : say(draft.alone ? 'sets.nothing_new' : 'sets.needs_two'));
     $('set-ungroup').disabled = !!draft.busy;
-    $('set-hint').textContent = one ? `Drag a track, or type its number. Your music files are not changed.${draft.alone ? '' : ' You can ungroup at any time.'}`
-      : draft.alone ? 'As it is now: nothing to save.'
-        : draft.discs.length < 2 ? 'Add another disc to make a set.' : 'Your music files are not changed. You can ungroup at any time.';
-    $('set-cancel').textContent = draft.busy ? 'Close' : 'Cancel';  // what runs goes on without the step
+    $('set-hint').textContent = one ? `${say('sets.hint_one')}${draft.alone ? '' : ` ${say('sets.hint_ungroup')}`}`
+      : draft.alone ? say('sets.nothing_new')
+        : draft.discs.length < 2 ? say('sets.needs_two_about') : `${say('sets.hint_files')} ${say('sets.hint_ungroup')}`;
+    $('set-cancel').textContent = say(draft.busy ? 'common.close' : 'common.cancel');  // what runs goes on without the step
   }
 
   function addRow(d) {
     return `<button class="set-add" type="button" data-id="${d.id}">
       ${thumb(d)}
       <span class="min-w-0 text-left"><span class="block text-sm text-on-surface truncate">${esc(d.title)}</span>
-        <span class="block text-xs text-on-surface-v truncate">${esc(d.artist)}${d.year ? ` · ${d.year}` : ''} · ${plural(d.track_count, 'track')}</span></span>
+        <span class="block text-xs text-on-surface-v truncate">${esc(d.artist)}${d.year ? ` · ${d.year}` : ''} · ${esc(say('count.tracks', { n: d.track_count }))}</span></span>
       <i class="bi bi-plus-lg text-primary"></i></button>`;
   }
 
@@ -177,8 +177,8 @@ const AlbumSets = (() => {
     const says = a => foldText(`${a.title} ${a.artist} ${a.year || ''} ${a.folder}`);
     const found = albums.filter(a => !a.set && !a.arriving && !inside.has(a.id) && words.every(w => says(a).includes(w)));
     box.innerHTML = found.length
-      ? found.slice(0, 12).map(addRow).join('') + (found.length > 12 ? `<p class="text-xs text-outline py-2">${found.length - 12} more: type more words.</p>` : '')
-      : '<p class="text-xs text-outline py-2">No album matches.</p>';
+      ? found.slice(0, 12).map(addRow).join('') + (found.length > 12 ? `<p class="text-xs text-outline py-2">${esc(say('sets.more_found', { n: found.length - 12 }))}</p>` : '')
+      : `<p class="text-xs text-outline py-2">${esc(say('common.no_album_matches'))}</p>`;
   }
 
   function add(id) {
@@ -221,7 +221,7 @@ const AlbumSets = (() => {
     if (!mine.discs.includes(d)) return stillOpen(mine) && render();  // taken out again meanwhile
     if (!read?.tracks) {
       mine.discs = mine.discs.filter(x => x !== d);
-      if (stillOpen(mine)) { toast(`“${d.title}” could not be added`, 'error'); render(); }
+      if (stillOpen(mine)) { toast(say('sets.not_added', { title: d.title }), 'error'); render(); }
       return;
     }
     d.own = read.discs[0].ref;
@@ -255,7 +255,7 @@ const AlbumSets = (() => {
     draft.tracks = draft.hand = tracks;
     draft.order_from = 'hand';
     const t = tracks.find(x => x.ref === ref);
-    $('set-say').textContent = `${t.title} is now ${tracks.indexOf(t) + 1} of ${tracks.length}`;
+    $('set-say').textContent = say('sets.moved', { title: t.title, n: tracks.indexOf(t) + 1, total: tracks.length });
   }
 
   /** The number typed in this field counts now, before anything else is done with the tracks. By itself it draws nothing. */
@@ -391,14 +391,14 @@ const AlbumSets = (() => {
     button.style.minWidth = `${button.offsetWidth}px`;  // it keeps its place under the finger
     render();
     clearTimeout(slow);  // of a try before this one
-    slow = setTimeout(() => { if (sent.busy && stillOpen(sent)) $('set-news').textContent = 'It takes longer than usual. You can close this, it goes on.'; }, SLOW);
+    slow = setTimeout(() => { if (sent.busy && stillOpen(sent)) $('set-news').textContent = say('sets.slow'); }, SLOW);
   }
 
   /** Not done: said in the step, or in passing when it is gone. */
   function refused(sent, e) {
     sent.busy = '';
     if (e.lost) reload().catch(() => {});  // the wall shows it, once wax-player answers again
-    if (!stillOpen(sent)) return toast(e.lost ? e.message : `The set was not changed: ${e.message}`, 'error');
+    if (!stillOpen(sent)) return toast(e.lost ? e.message : say('sets.not_changed', { why: e.message }), 'error');
     $('set-news').textContent = '';
     $('set-error').textContent = e.message;
     render();
@@ -418,7 +418,7 @@ const AlbumSets = (() => {
     if (draft.busy) return;
     if (draft.merged) take(typing());
     const sent = draft, then = done, title = $('set-title').value.trim();
-    working(draft.set ? 'Saving…' : 'Grouping…');
+    working(say(draft.set ? 'sets.saving' : 'sets.grouping'));
     let r;
     try {
       r = await post(draft.set ? `/api/sets/${draft.set}` : '/api/sets', body({
@@ -429,9 +429,9 @@ const AlbumSets = (() => {
     }
     Selection.stop();
     const made = sent.merged && !(sent.was && JSON.parse(sent.was).merged);
-    if (!made) toast(sent.set ? 'Set saved' : `Grouped into “${title}”`, 'success');
+    if (!made) toast(sent.set ? say('sets.saved') : say('sets.grouped', { title }), 'success');
     await finish(sent, r.album, then);
-    if (made) actionToast({ kind: 'done', cover: pictureOf(r.album), label: `Made one disc of ${plural(sent.tracks.length, 'track')}`, text: title, key: `one:${r.album}`, action: undo(sent, r) });
+    if (made) actionToast({ kind: 'done', cover: pictureOf(r.album), label: say('sets.made_one', { n: sent.tracks.length }), text: title, key: `one:${r.album}`, action: undo(sent, r) });
   }
 
   const pictureOf = id => artUrl(albums.find(a => a.id === id) || {});
@@ -440,7 +440,7 @@ const AlbumSets = (() => {
   function undo(sent, r) {
     const was = sent.was ? JSON.parse(sent.was) : null;
     if (was && was.discs.some(d => !sent.discs.some(x => x.ref === d.ref))) return null;
-    return ['Undo', async () => {
+    return [say('common.undo'), async () => {
       try {
         const set = sent.set || (await apiGet(`/api/albums/${r.album}`)).set_id;
         const back = await post(was ? `/api/sets/${set}` : `/api/sets/${set}/ungroup`, was || {});
@@ -468,7 +468,7 @@ const AlbumSets = (() => {
     if (draft.busy) return;
     const sent = draft;
     const { set, title } = sent;
-    working('Ungrouping…');
+    working(say('sets.ungrouping'));
     let r;
     try {
       r = await post(`/api/sets/${set}/ungroup`);
@@ -476,7 +476,7 @@ const AlbumSets = (() => {
       return refused(sent, e);
     }
     await finish(sent, r.albums[0]);
-    actionToast({ kind: 'done', cover: pictureOf(r.albums[0]), label: 'Ungrouped', text: title, sub: `${sent.alone ? plural(sent.discs[0].disc_count, 'disc') : plural(r.albums.length, 'album')} again`, key: `set:${set}`, action: ['Undo', () => restore(set)] });
+    actionToast({ kind: 'done', cover: pictureOf(r.albums[0]), label: say('sets.ungrouped'), text: title, sub: sent.alone ? say('sets.discs_again', { n: sent.discs[0].disc_count }) : say('sets.albums_again', { n: r.albums.length }), key: `set:${set}`, action: [say('common.undo'), () => restore(set)] });
   }
 
   async function restore(set) {
@@ -495,15 +495,15 @@ const AlbumSets = (() => {
     const h = album.set_hint;
     if (!h) return '';
     const text = h.album
-      ? [`Another disc of “${esc(h.title)}”?`, 'It is in the same folder as the discs of that set.']
-      : [`Disc ${h.disc} of a set of ${h.count}?`, `Its folder holds ${h.count} discs, shown as ${h.count} albums.`];
+      ? [say('sets.another_disc', { title: h.title }), say('sets.another_disc_about')]
+      : [say('sets.disc_of_set', { n: h.disc, total: h.count }), say('sets.disc_of_set_about', { n: h.count })];
     return `
       <div class="set-hint">
         <i class="bi bi-collection text-primary text-lg"></i>
-        <div class="set-hint-text"><p class="text-sm font-bold text-on-surface">${text[0]}</p><p class="text-xs text-outline">${text[1]}</p></div>
+        <div class="set-hint-text"><p class="text-sm font-bold text-on-surface">${esc(text[0])}</p><p class="text-xs text-outline">${esc(text[1])}</p></div>
         <div class="flex gap-2">
-          <button class="btn-primary-new" data-on-click="AlbumSets.open([${h.album ? `${h.album}, ` : ''}${album.id}])">${h.album ? 'Add it' : 'Group discs'}</button>
-          <button class="btn-ghost-new" data-place="${esc(h.place)}" data-on-click="AlbumSets.refuse(this.dataset.place, this)">Not a set</button>
+          <button class="btn-primary-new" data-on-click="AlbumSets.open([${h.album ? `${h.album}, ` : ''}${album.id}])">${esc(say(h.album ? 'sets.add_it' : 'sets.group'))}</button>
+          <button class="btn-ghost-new" data-place="${esc(h.place)}" data-on-click="AlbumSets.refuse(this.dataset.place, this)">${esc(say('sets.not_a_set'))}</button>
         </div>
       </div>`;
   }
@@ -518,7 +518,7 @@ const AlbumSets = (() => {
     }
     el.remove();
     renderSummary();
-    actionToast({ kind: 'done', timeout: 30000, text: 'It is not suggested again', key: 'set-refused', action: ['Undo', async () => {
+    actionToast({ kind: 'done', timeout: 30000, text: say('sets.not_again'), key: 'set-refused', action: [say('common.undo'), async () => {
       await post('/api/sets/allow', { place }).catch(e => toast(e.message, 'error'));
       renderSummary();
       if (currentView === 'album' && _currentAlbum) openAlbumPage(_currentAlbum.id);
@@ -534,11 +534,11 @@ const AlbumSets = (() => {
     try {
       suggestions = await apiGet('/api/sets/suggestions');
     } catch (e) {
-      line.textContent = 'Discs to group: could not check.';
+      line.textContent = say('sets.not_checked');
       return;
     }
     SettingsNav.tidy({ sets: suggestions.length });
-    line.textContent = suggestions.length ? `${plural(suggestions.length, 'likely set')} of discs shown as separate albums` : 'No discs to group.';
+    line.textContent = suggestions.length ? say('sets.likely', { n: suggestions.length }) : say('sets.none');
     $('sets-review').classList.toggle('hidden', !suggestions.length);
     $('sets-body').innerHTML = suggestions.length ? suggestions.map((s, i) => `
       <article class="set-suggestion bg-surface-low rounded-lg p-4" data-index="${i}">
@@ -547,16 +547,16 @@ const AlbumSets = (() => {
           <div class="min-w-0 flex-1">
             <p class="font-headline font-bold text-on-surface truncate">${esc(s.title)}</p>
             <p class="text-sm text-on-surface-v truncate">${esc(s.artist)}</p>
-            <p class="text-xs text-outline">${s.album ? `${plural(s.discs.length, 'disc')} to add to this set` : plural(s.discs.length, 'disc')}</p>
+            <p class="text-xs text-outline">${esc(say(s.album ? 'sets.to_add' : 'count.discs', { n: s.discs.length }))}</p>
           </div>
         </div>
         <p class="text-xs text-on-surface-v mt-3 line-clamp-2">${s.discs.map(d => esc(d.name)).join(' · ')}</p>
         <p class="font-mono text-2xs text-outline break-all mt-1">${esc(s.folder)}</p>
         <div class="flex gap-2 mt-3">
-          <button class="btn-primary-new" data-on-click="AlbumSets.openSuggestion(${i})">${s.album ? 'Add' : 'Group'}</button>
-          <button class="btn-ghost-new" data-on-click="AlbumSets.refuseSuggestion(${i}, this)">Not a set</button>
+          <button class="btn-primary-new" data-on-click="AlbumSets.openSuggestion(${i})">${esc(say(s.album ? 'common.add' : 'sets.group_short'))}</button>
+          <button class="btn-ghost-new" data-on-click="AlbumSets.refuseSuggestion(${i}, this)">${esc(say('sets.not_a_set'))}</button>
         </div>
-      </article>`).join('') : '<p class="text-sm text-outline">Nothing left to group.</p>';
+      </article>`).join('') : `<p class="text-sm text-outline">${esc(say('sets.none_left'))}</p>`;
   }
 
   function openSuggestion(i) {
@@ -629,7 +629,7 @@ const AlbumSets = (() => {
   /** On the page of an album that has several discs by itself. */
   const oneHtml = album => {
     const discs = new Set(album.tracks.map(t => t.disc_no || 0)).size;
-    return discs < 2 || album.set || album.arriving ? '' : `<div data-home class="one-disc-line"><span>${plural(discs, 'disc')}</span><button type="button" data-on-click="AlbumSets.open([${album.id}], null, true)">Make one disc</button></div>`;
+    return discs < 2 || album.set || album.arriving ? '' : `<div data-home class="one-disc-line"><span>${esc(say('count.discs', { n: discs }))}</span><button type="button" data-on-click="AlbumSets.open([${album.id}], null, true)">${esc(say('sets.make_one'))}</button></div>`;
   };
 
   return { open, pickOrder, oneHtml, init, reload, search, save, ungroup, toggleCovers, hintHtml, refuse, renderSummary, openSuggestion, refuseSuggestion: (i, button) => refuse(suggestions[i].place, button) };
@@ -651,8 +651,8 @@ const Selection = (() => {
     document.getElementById('library-chips').classList.toggle('select-hidden', active());
     document.body.classList.toggle('selecting', active());
     if (!active()) return;
-    document.getElementById('select-count').textContent = ids.length ? `${ids.length} selected` : 'Tap the covers to group';
-    document.getElementById('select-group').disabled = ids.length < 2;
+    document.getElementById('select-count').textContent = ids.length ? say('sets.selected', { n: ids.length }) : say('sets.tap_covers');
+    Locked.set(document.getElementById('select-group'), ids.length < 2 ? say('sets.select_two') : '');
   }
 
   /** The marks on the covers drawn (again). */

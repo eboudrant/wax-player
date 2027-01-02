@@ -1,6 +1,7 @@
 #!/bin/sh
 # wax-player updates itself in the real image (docs/self-update.md): signed releases made from this commit, a pretend GitHub inside
 # the container, a key made for the test. Used by docker.yml and release.yml; locally: sh tests/docker-update-smoke.sh <image>
+# APP: the folder the image was built from (tools/pack_release.sh), where that is not the commit as it is: with the Kotlin server's programs
 set -eu
 IMAGE="${1:-wax-player:smoke}"
 PART="${2:-both}"  # update, night or both: tests/docker-smoke-all.sh runs the two at the same time
@@ -16,16 +17,21 @@ openssl rsa -in "$WORK/key.pem" -pubout -out "$WORK/release-key.pub" 2>/dev/null
 chmod 644 "$WORK/release-key.pub"
 # 9.0.1 is this commit; 9.0.2 loads, then does not start. 9.1.0 and after are this commit in a hurry, for the automatic updates: a night's
 # waits take seconds, and GitHub's latest release is a file of the pretend one
-(cd "$ROOT" && python3 - "$WORK" <<'PY'
+(cd "$ROOT" && python3 - "$WORK" "${APP:-}" <<'PY'
 import json, sys
 from pathlib import Path
 sys.path.insert(0, ".")
 from tools import make_release as m
-work, files, runtime = Path(sys.argv[1]), m.app_files(), json.loads(m.RUNTIME.read_text())["runtime"]
-broken = {**files, "server.py": files["server.py"].replace(b"    start.data()", b"    sys.exit('broken on purpose')\n    start.data()")}
+app = Path(sys.argv[2]) if sys.argv[2] else None
+files = {n: (app / n).read_bytes() for n in json.loads((app / "../files/release.json").read_text())["files"]} if app else m.app_files()
+work, kotlin, runtime = Path(sys.argv[1]), m.has_programs({"files": files}), json.loads(m.RUNTIME.read_text())["runtime"]
+old, new = b"    start.data()", b"    sys.exit('broken on purpose')\n    start.data()"
+if kotlin:
+    old, new = b"def main():\n", b"def main():\n    if '--version' not in sys.argv:\n        sys.exit('broken on purpose')\n"
+broken = {**files, "server.py": files["server.py"].replace(old, new)}
 assert broken != files
 hurry = dict(files)
-for name, old, new in (
+for name, old, new in () if kotlin else (
     ("server/autoupdate.py", b"QUIET = 3600", b"QUIET = 3"),
     ("server/autoupdate.py", b"time.sleep(60)", b"time.sleep(1)"),
     ("server/updates.py", b'API = "https://api.github.com"', b'API = "http://127.0.0.1:8999/api"'),
@@ -67,7 +73,7 @@ outcome() {
 }
 # as the app's user: what the server can do, anyone who takes it over can do
 app() { docker exec -u 1234:4321 "$NAME" sh -c "$1"; }
-FIND='for p in /proc/[0-9]*; do case "$(tr "\0" " " < "$p/cmdline" 2>/dev/null)" in /usr/local/bin/python3*/server.py*) break ;; esac; done'
+FIND='for p in /proc/[0-9]*; do case "$(tr "\0" " " < "$p/cmdline" 2>/dev/null)" in /usr/local/bin/python3*/server.py*|wax-player*) break ;; esac; done'
 # as the page does: the latest release is what the daily check left (GitHub is not asked: UPDATE_CHECK=0)
 latest() {
   app "printf '{\"latest\": \"%s\", \"about\": {\"runtime\": $RUNTIME}, \"checked\": 1}' $1 > /data/update-check.json"
@@ -85,12 +91,14 @@ docker exec "$NAME" chmod -R a+rX /tmp/releases
 docker exec -d "$NAME" python3 -m http.server 8999 --bind 127.0.0.1 -d /tmp/releases
 sleep 1
 
-# the kind of a release is read by the app, checked with the image's key
+# the kind of a release is read by the app, checked with the image's key. The Kotlin server has no module to ask: its own tests do (test_updates.kt)
+if docker exec "$NAME" test -f /app/server/updates.py; then
 about() { docker exec -u 1234:4321 -w /app -e PYTHONDONTWRITEBYTECODE=1 "$NAME" python3 -c "from server import updates; a = updates.about('$1'); print(a['signed'], a['urgent'], a['manual_since'])"; }
 [ "$(about 9.0.2)" = "True True 9.0.1" ] || fail "the kind of 9.0.2 is not read: $(about 9.0.2)"
 docker exec "$NAME" sh -c 'mkdir /tmp/releases/v9.0.3 && sed "s/9\.0\.2/9.0.3/" /tmp/releases/v9.0.2/release.json > /tmp/releases/v9.0.3/release.json && cp /tmp/releases/v9.0.2/release.json.sig /tmp/releases/v9.0.3/ && chmod -R a+rX /tmp/releases'
 [ "$(about 9.0.3)" = "False False " ] || fail "a changed release.json is believed: $(about 9.0.3)"
 echo "ok: a release's kind counts only when it is signed"
+fi
 
 latest 9.0.1
 ask update 9.0.1

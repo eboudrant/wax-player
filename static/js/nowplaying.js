@@ -426,8 +426,11 @@ const NowPlaying = (() => {
     const seek = $('npf-seek');  // every frame: the attributes only when they change
     const max = String(Math.round(dur));
     const now = String(Math.round(pos));
-    if (seek.getAttribute('aria-valuemax') !== max) seek.setAttribute('aria-valuemax', max);
-    if (seek.getAttribute('aria-valuenow') !== now) seek.setAttribute('aria-valuenow', now);
+    if (seek.getAttribute('aria-valuemax') !== max || seek.getAttribute('aria-valuenow') !== now) {
+      seek.setAttribute('aria-valuemax', max);
+      seek.setAttribute('aria-valuenow', now);
+      seek.setAttribute('aria-valuetext', `${fmtDuration(pos)} of ${fmtDuration(dur)}`);  // not "83"
+    }
     if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur, 'full');  // the waveform, when the track has one
   }
 
@@ -547,7 +550,6 @@ const NowPlaying = (() => {
     _showFacts(t, now);
     _showFactsLine(s);
     playIcon($('npf-play'), s?.playing);  // player.js
-    $('npf-play').title = s?.playing ? 'Pause' : 'Play';
     $('npf-play').disabled = idle && !s?.queue_length;
     $('npf-prev').disabled = !t && !s?.has_previous;
     $('npf-next').disabled = !s?.has_next;
@@ -558,7 +560,7 @@ const NowPlaying = (() => {
     const key = t && (!episode || Podcasts.follows(t.podcast)) ? `${t.id}:${t.liked}` : '';
     if (heart.dataset.key !== key) {
       heart.dataset.key = key;
-      heart.innerHTML = key ? heartButton(episode ? 'episode' : 'track', t.id, t.liked, 'text-2xl') : '';
+      heart.innerHTML = key ? heartButton(episode ? 'episode' : 'track', t.id, t.liked, 'text-2xl', shownTitle(t)) : '';
     }
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
@@ -570,6 +572,7 @@ const NowPlaying = (() => {
     if (vol && !_volumeHeld && Date.now() - _volumeTouched > 2000) showVolume(s.volume);
     $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
     $('npf-meters-note').classList.toggle('hidden', !now);
+    SoundQuality.onState(s);
     _fitIfChanged();
     _kick();
   }
@@ -981,6 +984,7 @@ const NowPlaying = (() => {
     el.hidden = false;
     el.inert = false;
     document.body.classList.add('np-full-open');
+    PageTitle.look();
     episodeHas = null;  // nobody has looked: no place to keep but for what is to come
     waits = false;
     _placeMeters();
@@ -1007,6 +1011,7 @@ const NowPlaying = (() => {
     el.inert = true;  // on its way down: nothing to press
     _slide(false, () => { el.hidden = true; });
     document.body.classList.remove('np-full-open');
+    PageTitle.look();
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     lastFrame = 0;

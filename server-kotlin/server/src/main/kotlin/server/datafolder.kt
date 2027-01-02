@@ -30,6 +30,7 @@ object datafolder {
             "google-signin.json",
             "signed-in.json",
             "devices.json",
+            "episode-news.json",  // not in Python (server/tell.kt)
             "update-check.json"))
     }
 

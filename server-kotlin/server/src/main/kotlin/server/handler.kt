@@ -736,6 +736,11 @@ object handler {
                 val data = if (m.group(2) == "meters") otherserver.levels(long(m.group(1))) else otherserver.waveform(long(m.group(1)))
                 return if (!data.isNullOrEmpty()) sendJson(data) else _404()
             }
+            m = re.fullmatch("""/api/tracks/(\d{1,12})/lyrics""", p)
+            if (m != null) {  // not in Python. For who asked alone: nothing on the way keeps it
+                val data = lyrics.get(long(m.group(1)))
+                return if (!data.isNullOrEmpty()) sendJson(data, headers = mapOf("Cache-Control" to "private, no-store")) else _404()
+            }
             m = re.fullmatch("""/api/tracks/(\d+)/waveform""", p)
             if (m != null && podcasts.isOne(long(m.group(1)))) {  // what is here: only an episode that plays gets one
                 val number = long(m.group(1)); val mine = _outside()
@@ -962,6 +967,9 @@ object handler {
             }
             if (p == "/api/settings/podcasts") {
                 return sendJson(podcasts.public())
+            }
+            if (p == "/api/settings/lyrics") {  // not in Python
+                return sendJson(lyrics.public())
             }
             if (p == "/api/settings/jam") {
                 return if (_outside()) _onlyAtHome("a jam") else sendJson(jam.public())
@@ -1210,11 +1218,21 @@ object handler {
                 }
                 return sendJson(dictOf("scan" to scanner.state()))
             }
+            if (p == "/api/settings/podcasts" && tell.there() && "on" !in body && body["news"] is Boolean) {  // not in Python
+                tell.turnOn(body.flag("news"))
+                return sendJson(podcasts.public())
+            }
             if (p == "/api/settings/podcasts") {
                 if (body["on"] !is Boolean) {
                     return sendJson(dictOf("error" to "on: true or false"), 400)
                 }
                 return sendJson(player.switchPodcasts(body.flag("on")))
+            }
+            if (p == "/api/settings/lyrics") {  // not in Python
+                if (body["on"] !is Boolean) {
+                    return sendJson(dictOf("error" to "on: true or false"), 400)
+                }
+                return sendJson(lyrics.turnOn(body.flag("on")))
             }
             if (p.startsWith("/api/jam/")) {
                 return _jam(p, body)
@@ -1634,6 +1652,13 @@ object handler {
         }
 
         open fun _podcastsGet(p: String): Any? {
+            if (p == "/api/podcasts/tell" && tell.ready() && _asks() == null) {  // not in Python
+                return try {
+                    sendJson(tell.public())
+                } catch (e: OSError) {
+                    sendJson(dictOf("error" to "this server cannot tell right now: try again"), 503)
+                }
+            }
             val m = re.fullmatch("/api/podcasts(?:/(?:(liked|bookmarks)|(episodes/)?([0-9]{1,15})))?", p)
             if (m == null) {
                 return _404()
@@ -1663,7 +1688,33 @@ object handler {
             }
         }
 
+        /** Not in Python. The device that asks for itself, at the port for outside ("": nobody that may); null: at home, where it is for the request's profile. */
+        open fun _asks(): String? {
+            return if (access.fromOutside(headers)) "" else null
+        }
+
+        /** Not in Python. Where a client can be told of a new episode while it is not open (server/tell.kt). */
+        open fun _tell(p: String, body: Dict): Any? {
+            if (!tell.ready()) {
+                return _noPodcasts()
+            }
+            val asks = _asks()
+            if (asks == "" || asks != null && p != "/api/podcasts/tell") {
+                return sendJson(dictOf("error" to "this is only possible at home"), 403)
+            }
+            try {
+                return sendJson(if (p == "/api/podcasts/tell") tell.say(body, asks) else tell.end())
+            } catch (e: podcasts.PodcastError) {
+                return sendJson(dictOf("error" to str(e)), e.status)
+            } catch (e: OSError) {
+                return sendJson(dictOf("error" to "this server cannot tell right now: try again"), 503)
+            }
+        }
+
         open fun _podcastsPost(p: String, body: Dict): Any? {
+            if (tell.there() && p in listOf("/api/podcasts/tell", "/api/podcasts/tell/end")) {
+                return _tell(p, body)
+            }
             if (p == "/api/podcasts/bookmark") {
                 return _bookmark(body)
             }
