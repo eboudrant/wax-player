@@ -6017,7 +6017,7 @@ test.describe('Pages', () => {
     await page.goto('/');
     const line = page.locator('#scan-progress'), says = line.locator('.scan-say');
     const badge = page.locator('#nav-badge'), small = line.locator('.scan-now');
-    await expect(badge).toHaveText('1200 albums');
+    await expect(badge).toHaveText('1,200 albums');
     await page.clock.runFor(1600);
     await expect(line).toBeHidden();  // nothing of a scan that is over in a moment
     await page.clock.runFor(2000);
@@ -6072,7 +6072,7 @@ test.describe('Pages', () => {
     await expect(says).toBeVisible();
     await expect(says).toHaveText('Your music is up to date: 1,200 albums');
     await expect(page.locator('#scan-over')).toHaveText('Your music is up to date: 1,200 albums');
-    await expect(badge).toHaveText('1200 albums');
+    await expect(badge).toHaveText('1,200 albums');
     await page.clock.runFor(7000);
     await expect(line).toBeHidden();
   });
