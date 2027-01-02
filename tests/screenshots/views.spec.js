@@ -5685,9 +5685,18 @@ test.describe('Pages', () => {
     const top = await page.locator('#app-name').boundingBox(), at = await line.boundingBox();
     expect(at.y, 'nothing of the top bar lies under it').toBeGreaterThanOrEqual(top.y + top.height - 1);
 
+    if (!isDesktop(page)) {  // nothing moves for the small line, and what stays at the top goes on behind it
+      const tabs = page.locator('#view-library section.sticky'), y = async () => (await tabs.locator('> *').first().boundingBox()).y;
+      const shown = await y();
+      expect(await page.evaluate(() => { const l = document.getElementById('scan-progress'); l.classList.add('hidden'); const at = document.querySelector('#view-library section.sticky > *').getBoundingClientRect().y; l.classList.remove('hidden'); return at; })).toBe(shown);
+      await page.evaluate(() => scrollTo(0, 400));
+      expect(await y()).toBeGreaterThanOrEqual((await small.boundingBox()).y + (await small.boundingBox()).height - 1);
+      await page.evaluate(() => scrollTo(0, 0));
+    }
     await line.click();  // a tap, or with the mouse
     await expect(says).toBeVisible();
     await expect(says).toHaveText(/^Reading your music: 2,668 of/);
+    await expect(small).toBeHidden();  // not both at one place
     const box = await says.boundingBox(), width = page.viewportSize().width;
     expect(box.x >= 0 && box.x + box.width <= width, `inside the window: ${JSON.stringify(box)}`).toBe(true);
     expect(await says.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -5728,11 +5737,21 @@ test.describe('Pages', () => {
     }
   });
 
-  test('an empty library says what the first scan does', async ({ page }) => {
-    const scan = { ...FAKE.LIBRARIES.scan, running: true, phase: 'reading tags', total: 15325, done: 2668 };
+  test('an empty library says what the first scan does, once and with the time', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan, running: true, phase: 'reading tags', total: 15325, done: 1000 };
+    await page.clock.install();
     await mockApi(page, { albums: [], status: { albums: 0, tracks: 0, scan } });
     await page.goto('/');
-    await expect(page.locator('#library-empty-subtitle')).toHaveText('Reading your music: 2,668 of 15,325 files');
+    const middle = page.locator('#library-empty-subtitle');
+    await expect(middle).toHaveText('Reading your music: 1,000 of 15,325 files');
+    await page.clock.runFor(4000);
+    scan.done = 2668;
+    await page.clock.fastForward(95000);
+    await page.clock.runFor(2000);
+    await expect(middle).toHaveText(/^Reading your music: 2,668 of 15,325 files\nAbout \d+ minutes left$/, { useInnerText: true });
+    await expect(page.locator('#nav-badge')).toBeHidden();
+    await expect(page.locator('.scan-now')).toBeHidden();
+    await expect(page.locator('#scan-progress')).toBeVisible();  // the line itself stays
   });
 
   test('a short scan that nobody looked at ends without a word, one that broke off tells it once', async ({ page }) => {
@@ -5758,7 +5777,7 @@ test.describe('Pages', () => {
     await expect(line).toBeHidden();
     const broken = { phase: 'error', error: 'music folder not found: /music' };
     await goes(broken);
-    await expect(line.locator('.scan-say')).toHaveText('The scan broke off: music folder not found: /music');
+    await expect(line.locator('.scan-say')).toHaveText('The scan stopped: music folder not found: /music');
     await line.click();  // a tap closes it
     await expect(line).toBeHidden();
     await goes(broken);

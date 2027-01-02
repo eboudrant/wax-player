@@ -14,6 +14,7 @@ const ScanSays = (() => {
   let seen = null;  // the scan that goes on, by its start
   let since = 0;  // when this page first saw it
   let asked = false;  // somebody opened the words of this one
+  let time = '';  // how long it still takes, while that is known
   let hides = 0;
   let broke = '';  // why the last one broke off: told once, not at each try
 
@@ -33,7 +34,7 @@ const ScanSays = (() => {
   }
 
   function over(scan, albums) {
-    if (scan.phase === 'error') return `The scan broke off: ${scan.error || 'no reason was given'}`;
+    if (scan.phase === 'error') return `The scan stopped: ${scan.error || 'no reason was given'}`;
     return scan.error ? `The scan is done: ${many(albums, 'album')}. Something could not be read: see Settings, Folders and scans` : `Your music is up to date: ${many(albums, 'album')}`;
   }
 
@@ -58,11 +59,15 @@ const ScanSays = (() => {
     document.getElementById('scan-progress').classList.add('hidden');
   }
 
+  /** In the middle of an empty library: the time on a line of its own. */
+  const inFull = scan => [goes(scan), time && time[0].toUpperCase() + time.slice(1)].filter(Boolean).join('\n');
+
   /** What the badge says, '' when it is no matter of a scan. */
   const badge = s => (s.scan?.running && seen !== null && !document.getElementById('scan-progress').classList.contains('hidden') ? goes(s.scan) : '');
 
   /** At each answer of /api/status. */
   function seenStatus(s, now = performance.now()) {
+    time = '';
     const scan = s.scan || {}, box = document.getElementById('scan-progress');
     if (scan.running) {
       if (hides) _hide();
@@ -70,7 +75,8 @@ const ScanSays = (() => {
       if (scan.phase !== 'reading tags') from = null;
       else if (!from || scan.done < from.done) from = { done: scan.done, at: now };
       if (now - since < MOMENT) return;
-      _say(goes(scan, from ? left(now - from.at, scan.done - from.done, scan.total - scan.done) : ''), goes(scan));
+      time = from ? left(now - from.at, scan.done - from.done, scan.total - scan.done) : '';
+      _say(goes(scan, time), goes(scan));
       box.classList.remove('hidden');
       box.querySelector('.scan-bar').style.width = `${scan.total ? Math.round((scan.done / scan.total) * 100) : 0}%`;
       return;
@@ -108,7 +114,7 @@ const ScanSays = (() => {
     document.addEventListener('focusin', () => document.getElementById('scan-progress').classList.remove('shut'));
   }
 
-  return { seenStatus, badge, toggle, goes, over, left };
+  return { seenStatus, badge, inFull, toggle, goes, over, left };
 })();
 
 Acts.of('ScanSays', ScanSays, 'toggle');

@@ -679,6 +679,8 @@ body.selecting .album-play { display: none; }
 }
 .scan-progress:is(.on, :focus-visible:not(.shut)) .scan-say { visibility: visible; opacity: 1; }
 @media (hover: hover) { .scan-progress:hover .scan-say { visibility: visible; opacity: 1; } }
+.scan-progress:is(.on, :focus-visible:not(.shut)) .scan-now { visibility: hidden; }  /* the longer words take its place */
+@media (hover: hover) { .scan-progress:hover .scan-now { visibility: hidden; } }
 @media (min-width: 768px) { .scan-say { left: 32px; } }
 @media (min-width: 1280px) { .scan-say { left: 48px; } }
 /* a phone, or a tablet held upright, has no room for it in the top bar: the words in a small line under it, with the time after a tap. What stays at the top makes room for it */
@@ -689,10 +691,15 @@ body.selecting .album-play { display: none; }
     position: absolute; left: 0; right: 0; top: 10px; max-width: none; padding: 3px 24px 4px; border-radius: 0; box-shadow: none; transition: none;
     background: rgb(var(--wx-bg) / 0.92); color: rgb(var(--wx-on-surface-v)); font-size: var(--wx-text-xs); line-height: 1.3;
   }
+  /* in the library what stays at the top goes on behind the line, as one piece, and nothing moves for it */
+  body:has(#view-library:not(.hidden)) .scan-progress :is(.scan-now, .scan-say) { background: none; }
   .scan-now { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body:has(#scan-progress:not(.hidden)) #view-library section.sticky { top: 78px; }
+  body:has(#scan-progress:not(.hidden)) #view-library section.sticky { margin-top: -21px; padding-top: 33px; }
   body:has(#scan-progress:not(.hidden)) #nav-badge { display: none; }
 }
+/* an empty library says it in its middle: once is enough */
+body:has(#view-library:not(.hidden) #library-empty:not(.hidden)):has(#scan-progress:not(.hidden)) :is(#nav-badge, .scan-now) { display: none; }
+#nav-badge, .scan-now, .scan-say, #library-empty-subtitle { font-variant-numeric: tabular-nums; }
 @media (min-width: 768px) and (max-width: 959px) { .scan-progress :is(.scan-now, .scan-say) { padding-inline: 40px; } }
 .scan-bar {
   position: absolute; left: 0; top: 8px;

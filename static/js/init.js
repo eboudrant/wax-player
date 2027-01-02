@@ -17,7 +17,7 @@ function _renderStatus(s) {
   if (sub) {
     const left = leftOutText(scan);
     if (scan.phase === 'error') sub.textContent = `Scan failed: ${scan.error}`;
-    else if (scan.running) sub.textContent = ScanSays.goes(scan);
+    else if (scan.running) sub.textContent = ScanSays.inFull(scan);
     else sub.textContent = [left ? `${left}\nWax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a).` : `Nothing found in ${s.music_dir}`, scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
   }
 }
