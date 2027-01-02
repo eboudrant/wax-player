@@ -30,7 +30,7 @@ class OrdersTest : TestCase() {
     fun tag(name: String, albums: Int) {
         for (n in 0 until albums) {
             c.execute("INSERT OR IGNORE INTO albums (key, title, artist, folder, added_at) VALUES (?, ?, 'Ada Reyes', 'Folder', 1)", "album $n", "album $n")
-            c.execute("INSERT INTO u.album_tags (album_key, tag) VALUES (?, ?)", "album $n", name)
+            c.execute("INSERT INTO u.album_tags (album_key, tag, created) VALUES (?, ?, 1)", "album $n", name)
         }
         c.commit()
     }
