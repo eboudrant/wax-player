@@ -18,3 +18,4 @@ Only in the Kotlin server, and only on Linux: elsewhere, and in the Python serve
 - `GET /api/log` has `memory`, the number of now: where it is missing there is no chart to offer.
 - The number is what the process has for itself, in memory or put out to the disk. Files that the system keeps in memory are not counted, so a container's own number is often higher.
 - To see whether it grows, compare the lowest values of calm nights. The mean moves with use.
+- It is read every five minutes: a peak between two readings, such as a backup or a large answer, is not seen. `highest` is the highest of the readings, no proof that the limit was never near.
