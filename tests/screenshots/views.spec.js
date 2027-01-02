@@ -8230,6 +8230,7 @@ test.describe('new versions (updates.js)', () => {
     await box.locator('summary').click();
     await expect(box.locator('#memory-says')).toHaveText(/^Highest \d+ MB, average \d+ MB, lowest \d+ MB$/);
     await expect(box.locator('.mem-start')).toHaveCount(2);
+    await expect(box.locator('.mem-high')).toHaveCount(0);  // far from it
     await expect(box.locator('polyline')).toHaveCount(2);  // nothing is drawn where nothing was noted
     await expect(box).toHaveScreenshot('settings-memory-day.png');
     await box.getByRole('button', { name: '3 months' }).click();
@@ -8251,6 +8252,11 @@ test.describe('new versions (updates.js)', () => {
     await page.keyboard.press('Escape');
     await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
     expect(asked).toEqual(['day', 'quarter']);
+    const much = memoryOf('week');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: { ...much, points: much.points.map(p => [p[0], ...p.slice(1).map(n => n * 2)]) } }));
+    await box.getByRole('button', { name: 'Week' }).click();
+    await expect(box.locator('.mem-high')).toHaveCount(1);
+    await expect(box).toContainText('Over 200 MB for long is worth a look.');
     await page.route('**/api/log/memory?*', r => r.fulfill({ json: { ...memoryOf('week'), points: [], starts: [] } }));
     await box.getByRole('button', { name: 'Week' }).click();
     await expect(box).toContainText('No data yet');

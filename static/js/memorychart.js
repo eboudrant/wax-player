@@ -32,7 +32,7 @@ const MemoryChart = (() => {
         <summary class="flex items-center gap-4 px-4 py-3">
           <i class="bi bi-memory text-xl text-primary"></i>
           <span class="flex-1 min-w-0 text-sm text-on-surface">${esc(say('updates.memory'))}</span>
-          <span id="memory-now" class="font-mono text-base text-on-surface whitespace-nowrap">${esc(mb(bytes))}</span>
+          <span id="memory-now" class="text-base text-on-surface tabular-nums whitespace-nowrap">${esc(mb(bytes))}</span>
           <i class="bi bi-chevron-down settings-device-chev"></i>
         </summary>
         <div class="px-4 pb-4">
@@ -53,12 +53,13 @@ const MemoryChart = (() => {
     return out;
   }
 
-  /** The highest line of the axis, and its lines: always with room for `high`. */
+  /** The highest line of the axis, and its lines, from 0. `line`: whether the one at `high` is there: only when it is not far, or it would press the curve down. */
   function axis(points, high) {
-    const most = Math.max(high, ...points.map(p => p[3])) / MB;
-    const size = [50, 100, 200, 500, 1000, 2000, 5000].find(s => most / s <= 5) || 10000;
+    const highest = Math.max(...points.map(p => p[3])), line = highest >= high * 0.75;
+    const most = Math.max(line ? high : 0, highest) / MB;
+    const size = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find(s => most / s <= 5) || 10000;
     const top = Math.ceil((most * 1.05) / size) * size;
-    return { top: top * MB, ticks: Array.from({ length: top / size + 1 }, (_, i) => i * size * MB) };
+    return { line, top: top * MB, ticks: Array.from({ length: top / size + 1 }, (_, i) => i * size * MB) };
   }
 
   /** The steps of the arrow keys, the oldest first, by this browser's clock: each from `from` to `to`, its highest point (or none), and the starts in it. */
@@ -133,18 +134,18 @@ const MemoryChart = (() => {
       return;
     }
     steps = stepsOf(d, RANGES[d.range]);
-    const { top, ticks } = axis(d.points, d.high);
-    const grid = ticks.map(v => `<div class="tl-grid" style="bottom:${(v / top) * 100}%"><span>${v ? esc(Texts.number(v / MB)) : '0'}</span></div>`).join('');
+    const { line, top, ticks } = axis(d.points, d.high);
+    const grid = ticks.map(v => `<div class="tl-grid" style="bottom:${(v / top) * 100}%"><span>${v === top ? esc(mb(v)) : v ? esc(Texts.number(v / MB)) : '0'}</span></div>`).join('');
     const bad = d.starts.filter(s => s.clean === false).slice(-3).reverse();
     box.innerHTML = `<p id="memory-says" class="mem-says text-sm text-on-surface tabular-nums">${esc(_sum(d))}</p>
       <div id="memory-chart" class="tl-chart mem-chart" tabindex="0" role="slider" aria-orientation="horizontal" aria-label="${esc(say('updates.memory'))}"
         aria-valuemin="1" aria-valuemax="${steps.length}" aria-valuenow="${steps.length}" aria-valuetext="${esc(_sum(d))}">
-        <div aria-hidden="true">${grid}<div class="mem-high" style="bottom:${(d.high / top) * 100}%"></div>${_starts(d)}
+        <div aria-hidden="true">${grid}${line ? `<div class="mem-high" style="bottom:${(d.high / top) * 100}%"></div>` : ''}${_starts(d)}
           <svg viewBox="0 0 1000 100" preserveAspectRatio="none">${_svg(d, top)}</svg><div id="memory-at" class="mem-at hidden"></div></div>
       </div>
       <div class="tl-x" aria-hidden="true">${_labels(d)}</div>
       ${bad.map(s => `<p class="text-xs text-amber">${esc(say('updates.memory_killed_at', { when: at(s.at) }))}</p>`).join('')}
-      <p class="text-xs text-outline mt-1">${esc(say('updates.memory_holds', { high: mb(d.high) }))}</p>`;
+      <p class="text-xs text-outline mt-1">${esc([...(line ? [say('updates.memory_high', { high: mb(d.high) })] : []), say('updates.memory_holds')].join(' '))}</p>`;
     const chart = $('memory-chart');
     chart.addEventListener('pointermove', _point);
     chart.addEventListener('pointerdown', _point);
