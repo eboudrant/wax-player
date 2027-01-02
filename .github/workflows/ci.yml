@@ -414,6 +414,7 @@ jobs:
       - name: Build the program
         if: steps.needed.outputs.run == 'true'
         run: |
+          java -version
           server-kotlin/tools/linux.sh server
           { echo "**Kotlin program**, x64:"; echo '```'; cd "$WAX_KEPT/out" && sha256sum server && wc -c server; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
@@ -423,7 +424,60 @@ jobs:
         run: |
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
           code=0
-          PARTS="start pair nolog" server-kotlin/tools/proof.sh "$WAX_KEPT/out/server" || code=$?
+          PARTS="start nolog" server-kotlin/tools/proof.sh "$WAX_KEPT/out/server" || code=$?
+          [ "$code" = 3 ]
+
+      # For the next job of this run alone: in the cache, which nobody can download, and not as an artifact, which would give the program out
+      - name: Hand the program on
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /home/runner/kept/out/server
+          key: kotlin-program-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Some 47,000 raw requests and made-up paths to both servers: the longest part, on a machine of its own
+  kotlin-pair:
+    name: Kotlin program beside Python
+    needs: [kotlin-program]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+        with:
+          paths: server-kotlin .github/workflows/ci.yml .github/actions
+
+      - name: Set up Python
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install ffmpeg (tags, art, test tracks)
+        if: steps.needed.outputs.run == 'true'
+        timeout-minutes: 8
+        uses: ./.github/actions/ffmpeg
+
+      - name: The program of this run
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /home/runner/kept/out/server
+          key: kotlin-program-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+
+      - name: The same requests to both servers
+        if: steps.needed.outputs.run == 'true'
+        run: |
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          code=0
+          PARTS="pair" server-kotlin/tools/proof.sh /home/runner/kept/out/server || code=$?
           [ "$code" = 3 ]
 
   # A pull request can read what main keeps, not what another pull request keeps: main has both ready, also when it has nothing to check
@@ -457,7 +511,7 @@ jobs:
   # request can merge, so that main does not check the same files again.
   screenshot-tests:
     name: Screenshot Tests
-    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin, kotlin-program]
+    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin, kotlin-program, kotlin-pair]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
