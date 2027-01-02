@@ -852,6 +852,8 @@ class Run:
             self.steps += 1
             self.label = f"data: {name}"
             x, y = one.get(name), two.get(name)
+            if x is None and y is not None and name in new_features.FILES:  # tools/new.txt: only Kotlin keeps it
+                continue
             if x != y:
                 found = self.first_difference(x, y, name)
                 self.differs(*found)
