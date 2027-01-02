@@ -2037,6 +2037,9 @@ test.describe('Browse', () => {
     await expect(item('Move right')).toHaveAttribute('aria-disabled', 'true');
     await item('Move left').press('Enter');
     await expect(tagsSeen(page)).toHaveText([/late night/, /sea/, /rain/]);
+    await page.evaluate(() => { allTags = allTags.filter(t => t.tag !== 'sea'); renderChips(); });  // its last album lost it, on another device
+    await item('Move right').click();
+    await expect(tagsSeen(page)).toHaveText([/late night/, /rain/]);
     await page.mouse.click(5, 300);
     await expect(page.locator('.pop-menu')).toHaveCount(0);
     await page.locator('#library-chips > *', { hasText: 'Liked' }).click({ button: 'right' });
