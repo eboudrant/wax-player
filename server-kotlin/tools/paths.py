@@ -12,7 +12,7 @@ The words, what is compared and how it is told are raw.py's. Everything is made 
 Nothing that is asked changes anything: it is read, or it is a POST whose body is refused. So the order does not matter, and WORKERS programs ask at
 the same time. Both servers close the connection after each answer, so each request has one of its own.
 
-SHARE=2/8 in the environment: the second of eight machines, and only every eighth of them. All eight together ask for everything once.
+SHARE=2/6 in the environment: the second of six machines. The first one has the other tools (pair.py), and the five behind it a fifth of these each: together everything, once.
 """
 
 import concurrent.futures
@@ -381,11 +381,13 @@ def compare(places: list[tuple[int, int, str]], some: list[tuple[str, bool, byte
 
 
 def share(of: list, said: str) -> list:
-    """The part of them that one of several machines has: "2/8" is the second of eight."""
+    """The part of them that one of several machines has: "2/6" is the second of six, and the first of those five that share them out."""
     mine, all_ = map(int, said.split("/"))
     if not 1 <= mine <= all_:
         raise ValueError(f"SHARE={said}")
-    return of[mine - 1 :: all_]
+    if all_ == 1:
+        return of
+    return of[mine - 2 :: all_ - 1] if mine > 1 else []
 
 
 def main() -> int:

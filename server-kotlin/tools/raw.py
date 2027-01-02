@@ -291,6 +291,10 @@ def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, 
     found = difference(servers, one, two, data, door)
     if found and (wait := _a_second_later(one, two)):  # the seconds to wait after wrong PINs are counted down: one of them may be a second further
         found = difference(servers, wait, two, data, door)
+        if found:  # "1 second" beside "2 seconds", or 10 beside 9 and so another length: not in the same moment again
+            AGAIN["a wait"] += 1
+            one, two = both(servers, door, data, whole)
+            found = difference(servers, _a_second_later(one, two) or one, two, data, door)
     chosen = found and found[0] == "body" and b" /api/browser/select " in data.partition(b"\r\n")[0]
     if chosen and (b"is not answering" in unpacked(one)) != (b"is not answering" in unpacked(two)):
         # one of them alone says so, and status and headers are the same. These words stay until a player asks its device again, each in its own

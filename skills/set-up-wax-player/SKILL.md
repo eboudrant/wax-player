@@ -70,7 +70,8 @@ devices, folders and albums, so the user looks at it before they send it to anyb
 **It does not start, or the container starts again and again.** Read the log (`docker logs wax-player`; on a Synology Container Manager > Container >
 wax-player > Log). `may not write in its data folder` or a `Permission denied` on `/data`: the user that Wax Player runs as has no right of its own there. The log
 says the user's number. On a Synology, the user ticks Read/Write for themself on the shared folder with the data (Control Panel > Shared Folder > Edit > Permissions), also when their
-group has it. Elsewhere, the owner of the data folder and `PUID` / `PGID` have to be the same user: `ls -ln` and `id <name>` say the numbers. Then it starts by itself within a minute, or start it
+group has it or they are an administrator: Wax Player runs without the user's groups. If that is not enough: the guide, docs/install-synology.md, "Wax Player may not write in its
+data folder". Elsewhere, the owner of the data folder and `PUID` / `PGID` have to be the same user: `ls -ln` and `id <name>` say the numbers. Then it starts by itself within a minute, or start it
 once more. Show the user what is to be changed and let them do it. Never delete the data folder or make a new one in its place: the likes and the history are in it.
 
 **No albums, or some are missing.** Settings > Folders and scans says how many files were left out, and so does

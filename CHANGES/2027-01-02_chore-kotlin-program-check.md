@@ -6,8 +6,8 @@ somebody built it by hand.
 
 ## Design
 - The check **Kotlin program** builds it for Linux (x64) with `tools/linux.sh`, when `server-kotlin/` or the check changes.
-- **Kotlin program beside Python** then tries it with the quick parts of `tools/proof.sh`, in a network that ends at the machine. The longest, `pair`, is shared out to eight
-  machines: `SHARE=2/8` is every eighth of its made-up paths, and the eight together are all of them, each once. It begins when both servers have looked for players. The program is handed on in the run's cache, and its SHA-256 is compared before it starts.
+- **Kotlin program beside Python** then tries it with the quick parts of `tools/proof.sh`, in a network that ends at the machine. The longest, `pair`, is shared out to six
+  machines: the first has the raw requests, the other five (`SHARE=2/6` and on) every fifth of the made-up paths each, together all of them, each once. It begins when both servers have looked for players. The program is handed on in the run's cache, and its SHA-256 is compared before it starts.
 - The compiler and the C sources come from the addresses in `tools/sources.txt`, and each is compared with its sum there before it is opened. They are not kept: they are here in 20 seconds.
 - A browser that comes back is "not answering" until its player asks it again, and each server's player asks in its own moment. So when one
   of them alone says that for `/api/browser/select`, and status and headers are the same, `raw.py` asks once more after half a second. It tells how often: "asked once more: 1".

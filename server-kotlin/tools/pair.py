@@ -13,7 +13,7 @@ Nothing but this machine may be reached: on a Mac this starts itself anew under 
 started without a network, as `python3 shut.py python3 pair.py` does. Either way it looks for itself before it starts anything, and ends if it finds a way out.
 
 --work DIR: where the music is kept between runs, and the data and the logs of the last one (else a new folder, deleted after a run without a difference).
-SHARE=2/8 in the environment: the second of eight machines, with its part of paths.py; raw.py and kinds.py are on the first.
+SHARE=2/6 in the environment: the second of six machines, with its part of paths.py; raw.py and kinds.py are on the first, which has none of paths.py.
 Exit code: 0, 1 when something differs that these three do not know of, 2 when this could not run.
 """
 
@@ -270,8 +270,8 @@ def main() -> int:
             s.until("the end of its search for players", s.has_looked)
         if "server.py" not in args.two:  # Python against Python has nothing new
             codes.append(new_ones(*servers))
-        first = os.environ.get("SHARE", "1/1").startswith("1/")  # of several machines: the two short ones are on the first only
-        for tool in ("raw.py", "paths.py", "kinds.py") if first else ("paths.py",):
+        mine, _, machines = os.environ.get("SHARE", "1/1").partition("/")
+        for tool in ("raw.py", "paths.py", "kinds.py") if machines == "1" else ("raw.py", "kinds.py") if mine == "1" else ("paths.py",):
             codes.append(run(tool, servers, here / "keys"))
             for s in servers:
                 if s.proc.poll() is not None:

@@ -29,7 +29,8 @@ from server import backup, config, fetching, launch, releasenotes, renderers, ve
 REPO = "eboudrant/wax-player"
 API = "https://api.github.com"
 RELEASES = f"https://github.com/{REPO}/releases"
-DOWNLOADS = os.environ.get("WAX_RELEASES_URL") or f"{RELEASES}/download"  # as the launcher's (another one for the tests)
+# as the launcher's (another one for the tests), which does not know data/.env either
+DOWNLOADS = ("WAX_RELEASES_URL" not in config._from_env_file and os.environ.get("WAX_RELEASES_URL")) or f"{RELEASES}/download"
 USER_AGENT = "wax-player"  # nothing else: no version, no address
 TIMEOUT = 10
 CHECK_EVERY = 24 * 3600

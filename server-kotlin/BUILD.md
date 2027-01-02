@@ -16,8 +16,9 @@ second of four parts, as GitHub's checks do it. `-Pcoverage`: which
 lines and branches of each server file ran, as a table and in `build/reports/coverage.json`, with the fields of the Python server's
 `tools/covered.py` and under its file names. Results: `*/build/test-results/eachClass/`.
 
-**On GitHub** the check **Kotlin program** builds the program for Linux (x64) when this folder changes, and tries it beside the Python server: the parts `start` and `nolog` of
-`tools/proof.sh`, with `pair` shared out to eight machines (`SHARE=2/8`). The others, and arm64, are run by hand.
+**On GitHub** the check **Kotlin** (`.github/workflows/ci.yml`) compiles everything and runs these tests on four machines, a quarter each, in about 5 minutes. What the tests
+said is kept with a run that failed. The check **Kotlin program** builds the program for Linux (x64) when this folder changes, and tries it beside the Python server: the parts
+`start` and `nolog` of `tools/proof.sh`, with `pair` shared out to six machines (`SHARE=2/6`). The others, and arm64, are run by hand.
 
 **Without a network**: `./gradlew fetch` once with the internet, then `./gradlew test --offline`.
 
