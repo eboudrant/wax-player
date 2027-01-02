@@ -32,14 +32,14 @@ const OneDisc = (() => {
   }
 
   /** `album`: they are of one album, whose discs become one. */
-  const orderName = (order, album) => ({ files: 'file names', tags: album ? 'disc after disc' : 'track numbers', albums: album ? 'disc after disc' : 'as chosen', hand: 'by hand' })[order];
+  const orderName = (order, album) => say({ files: 'sets.order_files', tags: album ? 'sets.order_discs' : 'sets.order_tags', albums: album ? 'sets.order_discs' : 'sets.order_albums', hand: 'sets.order_hand' }[order]);
 
   function rowHtml(t, i, count, { album = false, dragging = false } = {}) {
-    const from = t.missing ? 'Not in the library right now' : album ? `Disc ${t.tag_disc || 1}, track ${t.tag_number || '?'}` : t.file;
+    const from = t.missing ? say('album.not_here') : album ? say('sets.disc_track', { disc: String(t.tag_disc || 1), track: String(t.tag_number || '?') }) : t.file;
     return `
       <li class="set-disc set-track ${album ? 'of-one' : ''} ${t.missing ? 'missing' : ''} ${dragging ? 'dragging' : ''}" data-key="${esc(t.ref)}">
-        <button class="set-grip" type="button" aria-label="Move ${esc(t.title)}: drag, or the arrow keys" title="Drag to change the order"><i class="bi bi-grip-vertical"></i></button>
-        <input class="track-number" type="text" inputmode="numeric" autocomplete="off" maxlength="4" value="${i + 1}" aria-label="Track number of ${esc(t.title)}, ${i + 1} of ${count}">
+        <button class="set-grip" type="button" aria-label="${esc(say('sets.move', { title: t.title }))}" title="${esc(say('sets.move_about'))}"><i class="bi bi-grip-vertical"></i></button>
+        <input class="track-number" type="text" inputmode="numeric" autocomplete="off" maxlength="4" value="${i + 1}" aria-label="${esc(say('sets.number_of', { title: t.title, n: i + 1, total: count }))}">
         ${album ? '' : t.art_hash ? `<img src="/art/${esc(t.art_hash)}-300.jpg" alt="" loading="lazy" class="set-track-cover w-10 h-10 rounded object-cover">`
           : '<span class="set-track-cover w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>'}
         <span class="min-w-0"><span class="block text-sm text-on-surface truncate">${esc(t.title)}</span><span class="block text-xs text-outline truncate">${esc(from)}</span></span>

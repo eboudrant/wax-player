@@ -5,7 +5,7 @@
 //  A whole sentence is one text, never glued from pieces: another language has another order. What comes back is plain text: in HTML
 //  it goes through esc(), its values too. A text that a language does not have yet is said in English.
 //    sayHtml(key, values, { hour: v => `<b>${v}</b>` })   the same as HTML: text and values are made safe here, then our own code puts an element round a value
-//  What index.html says itself has its key in data-say (an aria-label, and a title with the same words: data-say-label), and its English words, which a test compares.
+//  What index.html says itself has its key in data-say (an aria-label, and a title with the same words: data-say-label; else data-say-title, data-say-placeholder), and its English words, which a test compares.
 //  Numbers and dates: Texts.number, Texts.percent, Texts.date (each way to write one is made once: a new one goes in DATES).
 //  `?texts=long` in the address shows a made-up language: what stays plain English there is not in the texts yet, what is cut off has too little room.
 // ─────────────────────────────────────────────────────────────────
@@ -88,6 +88,8 @@ const Texts = (() => {
       el.setAttribute('aria-label', say(el.dataset.sayLabel));
       if (el.title) el.title = say(el.dataset.sayLabel);  // the same words, when the pointer rests on it
     }
+    for (const el of root.querySelectorAll('[data-say-title]')) el.title = say(el.dataset.sayTitle);  // other words than the spoken ones
+    for (const el of root.querySelectorAll('[data-say-placeholder]')) el.placeholder = say(el.dataset.sayPlaceholder);
   }
 
   function use(name) {

@@ -109,8 +109,8 @@
       <!-- selecting covers to group them (albumsets.js Selection), in place of the chips -->
       <div id="select-bar" class="hidden flex items-center gap-2 pt-2">
         <span id="select-count" class="flex-1 min-w-0 truncate text-sm text-on-surface" aria-live="polite"></span>
-        <button class="btn-ghost-new" data-on-click="Selection.stop()">Cancel</button>
-        <button id="select-group" class="btn-primary-new" data-on-click="Selection.group()"><i class="bi bi-collection"></i> Group</button>
+        <button class="btn-ghost-new" data-on-click="Selection.stop()" data-say="common.cancel">Cancel</button>
+        <button id="select-group" class="btn-primary-new" data-on-click="Selection.group()"><i class="bi bi-collection"></i> <span data-say="sets.group_short">Group</span></button>
       </div>
       <div id="library-chips" class="flex gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar"></div>
     </section>
@@ -364,8 +364,8 @@
           <!-- likely sets: discs shown as separate albums (albumsets.js renderSummary) -->
           <div id="settings-sets" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-collection text-xl text-primary"></i>
-            <p id="sets-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Discs to group: checking…</p>
-            <button id="sets-review" class="btn-ghost-new hidden" data-on-click="AppModal.show('sets-modal')"><i class="bi bi-list-check"></i> Review…</button>
+            <p id="sets-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface" data-say="sets.checking">Discs to group: checking…</p>
+            <button id="sets-review" class="btn-ghost-new hidden" data-on-click="AppModal.show('sets-modal')"><i class="bi bi-list-check"></i> <span data-say="sets.review">Review…</span></button>
           </div>
           <!-- duplicate albums: an error in one folder, a warning across folders; the cleanup is manual (filled by renderDuplicates) -->
           <div id="settings-duplicates" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
@@ -731,23 +731,23 @@
   <div class="app-modal-dialog app-modal-scrollable">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
       <div class="p-5 pb-3 flex items-center justify-between gap-3">
-        <h3 id="set-heading" class="font-headline font-bold text-2xl text-on-surface">Group discs</h3>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <h3 id="set-heading" class="font-headline font-bold text-2xl text-on-surface" data-say="sets.group">Group discs</h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="set-body" class="px-5 pb-4 overflow-y-auto flex-1 min-h-0">
         <div class="flex gap-4">
-          <button id="set-cover" class="set-cover" type="button" data-on-click="AlbumSets.toggleCovers()" title="Choose which disc's cover to show" aria-label="Choose the cover"></button>
+          <button id="set-cover" class="set-cover" type="button" data-on-click="AlbumSets.toggleCovers()" title="Choose which disc's cover to show" aria-label="Choose the cover" data-say-label="sets.cover_choose" data-say-title="sets.cover_choose_about"></button>
           <div class="flex-1 min-w-0 space-y-2">
-            <input id="set-title" class="set-field font-bold" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Title" aria-label="Title of the set">
-            <input id="set-artist" class="set-field" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Artist" aria-label="Artist">
+            <input id="set-title" class="set-field font-bold" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Title" aria-label="Title of the set" data-say-placeholder="album.title" data-say-label="sets.title_of">
+            <input id="set-artist" class="set-field" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Artist" aria-label="Artist" data-say-placeholder="album.artist" data-say-label="album.artist">
             <div class="flex gap-2">
-              <input id="set-year" class="set-field set-year" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Year" aria-label="Year">
-              <input id="set-genre" class="set-field min-w-0" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Genres" aria-label="Genres">
+              <input id="set-year" class="set-field set-year" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Year" aria-label="Year" data-say-placeholder="album.year" data-say-label="album.year">
+              <input id="set-genre" class="set-field min-w-0" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Genres" aria-label="Genres" data-say-placeholder="album.genres" data-say-label="album.genres">
             </div>
           </div>
         </div>
         <div id="set-covers" class="hidden flex flex-wrap gap-2 pt-3"></div>
-        <div id="set-one" class="choice-of-two mt-4 hidden" role="radiogroup" aria-label="How they are shown"></div>
+        <div id="set-one" class="choice-of-two mt-4 hidden" role="radiogroup" aria-label="How they are shown" data-say-label="sets.how_shown"></div>
         <div class="flex items-center justify-between gap-3 pt-3 pb-1">
           <p id="set-count" class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline"></p>
           <button id="set-order" class="order-pick hidden" type="button" aria-haspopup="menu" aria-expanded="false" data-on-click="AlbumSets.pickOrder(this)"></button>
@@ -756,11 +756,11 @@
         <ol id="set-tracks" class="hidden"></ol>
         <p id="set-say" class="sr-only" aria-live="polite"></p>
         <div id="set-more" class="hidden pt-4">
-          <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline pb-1">Perhaps also</p>
+          <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline pb-1" data-say="sets.perhaps">Perhaps also</p>
           <div id="set-more-list"></div>
         </div>
         <div id="set-adding" class="pt-4">
-          <input id="set-search" class="set-field" type="search" autocomplete="off" spellcheck="false" placeholder="Add a disc: search your albums" aria-label="Add a disc: search your albums" data-on-input="AlbumSets.search()">
+          <input id="set-search" class="set-field" type="search" autocomplete="off" spellcheck="false" placeholder="Add a disc: search your albums" aria-label="Add a disc: search your albums" data-say-placeholder="sets.search" data-say-label="sets.search" data-on-input="AlbumSets.search()">
           <div id="set-found" class="pt-1"></div>
         </div>
       </div>
@@ -769,10 +769,10 @@
         <p id="set-news" class="news-line empty:hidden" role="status"></p>
         <p id="set-error" class="news-line failed empty:hidden" role="alert"></p>
         <div class="flex items-center gap-2">
-          <button id="set-ungroup" class="btn-ghost-new hidden" data-on-click="AlbumSets.ungroup()">Ungroup</button>
+          <button id="set-ungroup" class="btn-ghost-new hidden" data-on-click="AlbumSets.ungroup()" data-say="sets.ungroup">Ungroup</button>
           <span class="flex-1"></span>
-          <button id="set-cancel" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
-          <button id="set-save" class="btn-primary-new" data-on-click="AlbumSets.save()">Group discs</button>
+          <button id="set-cancel" data-dismiss="modal" class="btn-ghost-new" data-say="common.cancel">Cancel</button>
+          <button id="set-save" class="btn-primary-new" data-on-click="AlbumSets.save()" data-say="sets.group">Group discs</button>
         </div>
       </div>
     </div>
@@ -821,10 +821,10 @@
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
       <div class="p-5 pb-3 flex items-start justify-between gap-3">
         <div>
-          <h3 class="font-headline font-bold text-2xl text-on-surface">Discs to group</h3>
-          <p class="text-xs text-outline mt-1">Folders that look like one set of discs. Grouping changes no music file, and can be undone.</p>
+          <h3 class="font-headline font-bold text-2xl text-on-surface" data-say="sets.to_group">Discs to group</h3>
+          <p class="text-xs text-outline mt-1" data-say="sets.to_group_about">Folders that look like one set of discs. Grouping changes no music file, and can be undone.</p>
         </div>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="sets-body" class="set-footer px-5 overflow-y-auto space-y-4"></div>
     </div>

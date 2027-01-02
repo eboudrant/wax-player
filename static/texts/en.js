@@ -886,4 +886,110 @@ Texts.add('en', {
   'playlists.with_album': { one: 'With the {n} track of {title}', other: 'With the {n} tracks of {title}' },
   // a tick beside a playlist that has the track already
   'playlists.is_in': 'Is in it',
+
+  // ── for all parts ──
+  'common.add': 'Add',
+  // {status}: a number of the web, such as 500
+  'common.error_status': 'error {status}',
+  'common.maybe_done': 'No answer from Wax Player. It may be done all the same: look at your library before you try again.',
+  'common.no_album_matches': 'No album matches.',
+  'count.discs': { one: '{n} disc', other: '{n} discs' },
+  // the fields of an album
+  'album.title': 'Title',
+  'album.artist': 'Artist',
+  'album.year': 'Year',
+  'album.genres': 'Genres',
+  'album.not_here': 'Not in the library right now',
+
+  // ── sets: several albums, or discs, grouped into one album of many discs, or into one disc (static/js/albumsets.js, onedisc.js) ──
+  // the window, and the buttons that open it. "Group" and "Ungroup": to do it
+  'sets.group': 'Group discs',
+  'sets.edit': 'Edit set',
+  'sets.make_one': 'Make one disc',
+  'sets.not_opened': 'Could not open the grouping step',
+  'sets.old_server': 'This Wax Player cannot do that: reload the page',
+  'sets.ungroup': 'Ungroup',
+  'sets.back_to': { one: 'Back to {n} disc', other: 'Back to {n} discs' },
+  // on the cover
+  'sets.cover_change': 'Change',
+  // spoken, and the other one shown when the pointer rests on the cover
+  'sets.cover_choose': 'Choose the cover',
+  'sets.cover_choose_about': 'Choose which disc\'s cover to show',
+  'sets.cover_same': 'Every disc has the same cover. The album’s own page can look for another one.',
+  'sets.title_of': 'Title of the set',
+  // spoken only: what the two choices below are about
+  'sets.how_shown': 'How they are shown',
+  // two choices beside each other, long ones, and short ones for a phone
+  'sets.each_a_disc': 'Each album is a disc',
+  'sets.all_on_one': 'All on one disc',
+  'sets.one_disc': 'One disc',
+  // {order}: one of the five below
+  'sets.order': 'Order: {order}',
+  'sets.order_files': 'file names',
+  'sets.order_discs': 'disc after disc',
+  'sets.order_tags': 'track numbers',
+  'sets.order_albums': 'as chosen',
+  'sets.order_hand': 'by hand',
+  // spoken only, at the handle of a line: {title} is a disc or a track
+  'sets.move': 'Move {title}: drag, or the arrow keys',
+  'sets.move_about': 'Drag to change the order',
+  // spoken only. {n}: "3", or "3-4"
+  'sets.name_of': 'Name of disc {n}',
+  'sets.take_out': 'Take out',
+  'sets.take_out_name': 'Take {title} out',
+  // where a track comes from
+  'sets.disc_track': 'Disc {disc}, track {track}',
+  // spoken only, at the field with a track's number
+  'sets.number_of': 'Track number of {title}, {n} of {total}',
+  // spoken only, after a track was moved
+  'sets.moved': '{title} is now {n} of {total}',
+  // the button that saves, on a wide screen and on a phone
+  'sets.make_one_of': { one: 'Make one disc of {n} track', other: 'Make one disc of {n} tracks' },
+  'sets.group_n': { one: 'Group {n} disc', other: 'Group {n} discs' },
+  'sets.nothing_new': 'As it is now: nothing to save.',
+  'sets.needs_two': 'Add another disc first.',
+  'sets.needs_two_about': 'Add another disc to make a set.',
+  'sets.hint_one': 'Drag a track, or type its number. Your music files are not changed.',
+  'sets.hint_ungroup': 'You can ungroup at any time.',
+  'sets.hint_files': 'Your music files are not changed.',
+  'sets.perhaps': 'Perhaps also',
+  'sets.search': 'Add a disc: search your albums',
+  'sets.more_found': { one: '{n} more: type more words.', other: '{n} more: type more words.' },
+  'sets.not_added': '“{title}” could not be added',
+  // while it works, and what came of it
+  'sets.saving': 'Saving…',
+  'sets.grouping': 'Grouping…',
+  'sets.ungrouping': 'Ungrouping…',
+  'sets.slow': 'It takes longer than usual. You can close this, it goes on.',
+  // {why}: the server's words
+  'sets.not_changed': 'The set was not changed: {why}',
+  'sets.saved': 'Set saved',
+  'sets.grouped': 'Grouped into “{title}”',
+  'sets.made_one': { one: 'Made one disc of {n} track', other: 'Made one disc of {n} tracks' },
+  'sets.ungrouped': 'Ungrouped',
+  'sets.discs_again': { one: '{n} disc again', other: '{n} discs again' },
+  'sets.albums_again': { one: '{n} album again', other: '{n} albums again' },
+  // a suggestion on an album's page, and its two answers
+  'sets.another_disc': 'Another disc of “{title}”?',
+  'sets.another_disc_about': 'It is in the same folder as the discs of that set.',
+  'sets.disc_of_set': 'Disc {n} of a set of {total}?',
+  'sets.disc_of_set_about': 'Its folder holds {n} discs, shown as {n} albums.',
+  'sets.add_it': 'Add it',
+  'sets.not_a_set': 'Not a set',
+  'sets.not_again': 'It is not suggested again',
+  // Settings > Tidy up
+  'sets.to_group': 'Discs to group',
+  'sets.to_group_about': 'Folders that look like one set of discs. Grouping changes no music file, and can be undone.',
+  'sets.checking': 'Discs to group: checking…',
+  'sets.not_checked': 'Discs to group: could not check.',
+  'sets.likely': { one: '{n} likely set of discs shown as separate albums', other: '{n} likely sets of discs shown as separate albums' },
+  'sets.none': 'No discs to group.',
+  'sets.none_left': 'Nothing left to group.',
+  'sets.to_add': { one: '{n} disc to add to this set', other: '{n} discs to add to this set' },
+  'sets.review': 'Review…',
+  // covers selected in the library: a button, and the line beside it
+  'sets.group_short': 'Group',
+  'sets.selected': { one: '{n} selected', other: '{n} selected' },
+  'sets.tap_covers': 'Tap the covers to group',
+  'sets.select_two': 'Select two albums or more.',
 });
