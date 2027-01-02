@@ -272,6 +272,11 @@ def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, 
     one, two = both(servers, door, data, whole)
     routes.note_bytes(data, one, two)
     found = difference(servers, one, two, data, door)
+    if found and b"/api/browser/select " in data.partition(b"\r\n")[0]:
+        # "is not answering" stays until a player asks its device again, each in its own moment. Choosing it makes both ask at once: after that they agree
+        time.sleep(0.5)
+        one, two = both(servers, door, data, whole)
+        found = difference(servers, one, two, data, door)
     if found and found[0] == "headers" and data.startswith(b"HEAD ") and all(OF_A_BODY.fullmatch(x) for x in found[1:]):
         # the length or the name of a body that is not sent: it may hold the time, or an id made by chance. So the body is looked at
         data = b"GET " + data.removeprefix(b"HEAD ")
