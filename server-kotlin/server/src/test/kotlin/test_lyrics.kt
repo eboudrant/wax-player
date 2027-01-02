@@ -35,9 +35,11 @@ class ReadTest : TestCase() {
         val many = (0 until 20_000).joinToString("\n") { n -> "[${n / 60}:${n % 60}][${n / 60}:${n % 60}.5]x" }
         assertEqual(lyrics.parsed(many, "synced")!!.list<Dict>("lines").size, lyrics.MOST_LINES)
         assertEqual(lyrics.parsed("[9999:59.999]x", "synced")!!.list<Dict>("lines")[0]["at"], lyrics.LATEST)
-        for (odd in listOf("[".repeat(100_000), "[00:01.00]".repeat(50_000), "<00:01.00>".repeat(50_000), "[offset:" + "9".repeat(50_000) + "]")) {
+        for (odd in listOf("[".repeat(100_000), "[00:01.00]".repeat(50_000), "<00:01.00>".repeat(50_000), "[offset:" + "9".repeat(50_000) + "]", "[00:75.00]".repeat(50_000),
+            "[00:75.00]".repeat(50_000) + "\nwords", (1..5_000).joinToString("\n") { n -> "[00:01.00]$n" + "a".repeat(90) })) {
             val began = time.monotonic()
-            lyrics.parsed(odd, "synced")
+            val said = lyrics.parsed(odd, "synced")
+            assertTrue(said == null || said.list<Dict>("lines").all { l -> l.str("text").length <= lyrics.LONGEST })
             assertLess(time.monotonic() - began, 2.0)
         }
     }
@@ -148,6 +150,29 @@ class ScanTest : TestCase() {
         assertEqual(re.findall("\"lyrics\": \"\\w+\"", said), listOf("\"lyrics\": \"synced\""))
         assertEqual(lyrics.kind("Album/01 Boats.flac"), "synced")
         assertEqual(lyrics.kind("Album/02 Tide.mp3"), "")
+    }
+
+    @Test fun test_a_file_that_is_no_track_changes_nothing() {
+        lyrics.turnOn(true)
+        put("Album/03 Other.flac"); put("Album/03 Other.lrc", "[00:01.00]x")
+        patch(scanner, "_probeOne", { libs: List<libraries.Root>, p: String, c: Any?, l: Any? -> if ("03" in p) null else probed(libs, p, c, l) }) {
+            scanner.scan()
+            val before = scanner.groupingCount()
+            scanner.scan(); scanner.scan()
+            assertEqual(scanner.groupingCount(), before, "nobody is told at each scan")
+        }
+        assertEqual(kinds(), mapOf<String, String>())
+    }
+
+    @Test fun test_they_are_told_also_when_the_scan_breaks_off_after_it() {
+        lyrics.turnOn(true)
+        scanner.scan()
+        put("Album/01 Boats.lrc", "[00:01.00]We fold the boats")
+        val before = scanner.groupingCount()
+        patch(moved, "followPlaces", sideEffect = OSError("the disk is full")) { suppress<OSError> { scanner.scan() } }
+        assertEqual(scanner.groupingCount(), before + 1)
+        scanner.scan()
+        assertEqual(scanner.groupingCount(), before + 1, "once")
     }
 
     @Test fun test_what_is_no_file_of_ours_is_not_read() {

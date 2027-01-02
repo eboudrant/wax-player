@@ -328,6 +328,7 @@ object scanner {
         var folders: Set<String>? = folders
         val libs = if (root != null) libraries.single(root) else libraries.roots()
         val quiet = folders != null
+        var untold: Int? = null  // not in Python: the count when lyrics came or went; nobody was told since, as long as it is the same
         if (!quiet) {
             _set("running" to true, "phase" to "walking", "total" to 0, "done" to 0, "started_at" to time.time(), "error" to "")
         }
@@ -539,7 +540,9 @@ object scanner {
                 }
             }
 
-            val lyricsChanged = words != null && lyrics.scanned(found.keys, words)  // not in Python: also when no track is new
+            if (words != null && lyrics.scanned(found.keys, words)) {  // not in Python: also when no track is new
+                untold = _grouped
+            }
             val files = len(found)
             found = mutableMapOf(); known.forget()  // not as Python: nothing looks at them any more, and the steps below read the library anew
             try {
@@ -574,7 +577,7 @@ object scanner {
                     }
                     throw e
                 }
-                if (changed.isNotEmpty() || removed.isNotEmpty() || ready || arts != 0 || lyricsChanged) {
+                if (changed.isNotEmpty() || removed.isNotEmpty() || ready || arts != 0) {
                     albumsChanged()  // once the covers are made: a page that reloads now shows a new album with its cover
                 }
                 // read, and nothing more coming into their folders: a copy over before this look (the files kept their dates)
@@ -608,7 +611,7 @@ object scanner {
                     }
                 }
             } finally {
-                if (grouped || lyricsChanged) {
+                if (grouped) {
                     albumsChanged()  // now, as `follow` gives tracks their ids back: a page that reads before would keep others
                 }
             }
@@ -648,6 +651,9 @@ object scanner {
             }
             throw e
         } finally {
+            if (untold == _grouped) {
+                albumsChanged()  // also when the scan broke off after it
+            }
             if (!quiet) {
                 gc.tidyUpSoon()  // not in Python, which gives back at once what nobody has: the list of all files, and all rows
             }
@@ -1654,8 +1660,14 @@ object scanner {
                         if (tags.isCue(e.name)) {
                             _noteCue(cues, vf, e.name, Path(e.path))
                         }
-                        if (words != null && Path(e.name).suffix.lower() in lyrics.KINDS && !libraries.hidden(e.name) && libraries.readable(e.name) && e.isFile()) {
-                            words.see(_join(vf, e.name))
+                        if (words != null && Path(e.name).suffix.lower() in lyrics.KINDS && !libraries.hidden(e.name) && libraries.readable(e.name)) {
+                            try {
+                                if (e.isFile()) {
+                                    words.see(_join(vf, e.name))
+                                }
+                            } catch (err: OSError) {
+                                words.unsure.add(vf)
+                            }
                         }
                         if (libraries.hidden(e.name) || Path(e.name).suffix.lower() !in config.AUDIO_EXTENSIONS || !e.isFile()) {
                             continue

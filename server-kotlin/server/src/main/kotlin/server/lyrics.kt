@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS lyrics (
     var MOST_BYTES = 512 * 1024  // a longer file is none of lyrics
     var MOST_LINES = 5000
     val LONGEST = 500  // letters of a line
+    val TOGETHER = 8  // lines with the same time
     val LATEST = 100 * 3600.0  // seconds
 
     fun isOn(): Boolean {
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS lyrics (
     /** The names that a scan came by, until it is over. */
     class Found {
         val files: MutableMap<String, String> = mutableMapOf()  // a path without its ending -> the file
+        val unsure: MutableSet<String> = mutableSetOf()  // folders where one could not be looked at
 
         /** `file`: a virtual path that ends as one of KINDS. */
         fun see(file: String) {
@@ -83,16 +85,20 @@ CREATE TABLE IF NOT EXISTS lyrics (
         return unicodedata.normalize("NFC", path.substringBeforeLast("."))
     }
 
-    /** After a scan: of these tracks, which it found, who has lyrics now? True: something changed. A track that was not looked at keeps what it had. */
+    /** After a scan: of these files, which it found, who has lyrics now? Only tracks of the library count: there are files that are not played, or not read yet.
+     * True: something changed. A track that was not looked at keeps what it had. */
     fun scanned(tracks: Collection<String>, found: Found): Boolean {
         val new = mutableListOf<List<Any?>>(); val gone = mutableListOf<List<Any?>>()
         for (some in tracks.chunked(500)) {
-            val had = database.query("SELECT path, file FROM lyrics WHERE path IN (${",".join(List(some.size) { "?" })})", *some.toTypedArray()).associate { r -> r.str("path") to r.str("file") }
-            for (path in some) {
-                val file = found.files[_bare(path)]
-                if (file != null && had[path] != file) {
+            val marks = ",".join(List(some.size) { "?" })
+            for (r in database.query("SELECT t.path, l.file FROM tracks t LEFT JOIN lyrics l ON l.path = t.path WHERE t.path IN ($marks)", *some.toTypedArray())) {
+                val path = r.str("path"); val had = r["file"]; val file = found.files[_bare(path)]
+                if (Path(path).parent.asPosix() in found.unsure) {
+                    continue
+                }
+                if (file != null && had != file) {
                     new.add(listOf(path, file, _kind(file)))
-                } else if (file == null && path in had) {
+                } else if (file == null && had != null) {
                     gone.add(listOf(path))
                 }
             }
@@ -158,13 +164,15 @@ CREATE TABLE IF NOT EXISTS lyrics (
         return if (text == null) null else parsed(text, _kind(row.str("file")))
     }
 
-    /** UTF-8, UTF-16 with its mark, else Latin-1, which every byte is. Null: it is no text. */
+    val WINDOWS = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ"  // what Windows has where Latin-1 has signs that nobody sees
+
+    /** UTF-8, UTF-16 with its mark, else as Windows writes Latin-1, which every byte is. Null: it is no text. */
     fun decoded(data: ByteArray): String? {
         val marked = data.size >= 2 && (data[0] == (-1).toByte() && data[1] == (-2).toByte() || data[0] == (-2).toByte() && data[1] == (-1).toByte())
         val text = try {
             data.decode(if (marked) "utf-16" else "utf-8")
         } catch (e: UnicodeError) {
-            if (marked) return null else data.decode("latin-1")
+            if (marked) return null else data.decode("latin-1").map { ch -> if (ch in '\u0080'..'\u009F') WINDOWS[ch - '\u0080'] else ch }.joinToString("")
         }
         return if ("\u0000" in text) null else text.encode("utf-8", "ignore").decode().removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n")
     }
@@ -202,14 +210,17 @@ CREATE TABLE IF NOT EXISTS lyrics (
             }
             if (timed.isNotEmpty()) {
                 // what has the same time is one line, such as a line and its translation
-                val at = linkedMapOf<Double, String>()
+                val at = linkedMapOf<Double, MutableList<String>>()
                 for ((time_, said) in timed.map { (t, said) -> Pair(round(minOf(LATEST, maxOf(0.0, t - sooner)), 3), said) }.sortedBy { (t, _) -> t }) {
-                    at[time_] = listOf(at[time_] ?: "", said).filter { x -> x.isNotEmpty() }.distinct().joinToString("\n")
+                    val there = at.getOrPut(time_) { mutableListOf() }
+                    if (said.isNotEmpty() && there.size < TOGETHER && said !in there) {
+                        there.add(said)
+                    }
                 }
-                return dictOf("kind" to "synced", "lines" to at.map { (t, said) -> dictOf("at" to t, "text" to said) })
+                return dictOf("kind" to "synced", "lines" to at.map { (t, said) -> dictOf("at" to t, "text" to said.joinToString("\n").chars_.take(LONGEST).joinToString("")) })
             }
         }
-        val plain = lines.filter { l -> kind == "plain" || TAG.fullmatch(l.strip()) == null }.map { l -> _clean(if (kind == "plain") l else BROKEN.sub("", l.strip())) }
+        val plain = lines.map { l -> l.take(4 * LONGEST) }.filter { l -> kind == "plain" || TAG.fullmatch(l.strip()) == null }.map { l -> _clean(if (kind == "plain") l else BROKEN.sub("", l.strip())) }
             .dropWhile { l -> l.isEmpty() }.dropLastWhile { l -> l.isEmpty() }
         return if (plain.isEmpty()) null else dictOf("kind" to "plain", "lines" to plain.map { l -> dictOf("text" to l) })
     }

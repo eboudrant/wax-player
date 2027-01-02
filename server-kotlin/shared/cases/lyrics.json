@@ -78,6 +78,20 @@
    }
   },
   {
+   "name": "the same words at the same time count once",
+   "kind": "synced",
+   "text": "[00:03.00]Der Mond\n[00:03.00]The moon\n[00:03.00]The moon\n[00:03.00]",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 3.0,
+      "text": "Der Mond\nThe moon"
+     }
+    ]
+   }
+  },
+  {
    "name": "an offset: so many milliseconds sooner, and never before the beginning",
    "kind": "synced",
    "text": "[offset:+500]\n[00:00.20]Now\n[00:10.00]later",
@@ -259,6 +273,19 @@
     "lines": [
      {
       "text": "Für dich"
+     }
+    ]
+   }
+  },
+  {
+   "name": "as Windows writes it",
+   "kind": "plain",
+   "bytes": "446f6e927420676f2096206e6f742079657485",
+   "answer": {
+    "kind": "plain",
+    "lines": [
+     {
+      "text": "Don’t go – not yet…"
      }
     ]
    }

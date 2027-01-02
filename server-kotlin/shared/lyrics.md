@@ -13,7 +13,7 @@ download them, and never writes such a file. Use files that you have the right t
 
 - Go by the `kind` of the answer: a file can call itself synchronized and have no time.
 - `at`: seconds from the beginning of the track, in their order, each only once. An offset in the file is counted in already. An empty `text` is a pause.
-- A `text` can have a line break: two lines with the same time, such as a line and its translation.
+- A `text` can have line breaks: lines with the same time, such as a line and its translation, 8 at most.
 - It is a stranger's text: show it as text, never as HTML. At most 5,000 lines of 500 letters; a file over 512 KB is left out.
 - The answer comes from the file as it is now, and nothing on the way keeps it. A client that keeps an album keeps its lyrics as long as the album.
 - Which line is sung: the last one whose `at` is not after the position. The cases are in `cases/lyrics.json`, and how a file is read as well.
