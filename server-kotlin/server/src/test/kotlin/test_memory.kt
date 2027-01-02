@@ -99,11 +99,11 @@ class MemoryTest : TestCase() {
         memory.note(50 * MB, T + 60)
         at(T + 100) { memory.end() }
         begin(T + 200)
-        memory.note(51 * MB, T + 260)
-        at(T + 300) { memory.write() }  // and then it is killed
-        begin(T + 400)
-        assertEqual(told("day", T + 500).list<Dict>("starts").map { x -> x["clean"] }, listOf(null, true, false))
-        assertEqual(told("day", T + 500).list<List<Long>>("points").map { p -> p[1] / MB }, listOf(50L, 51L).takeLast(told("day", T + 500).list<Any>("points").size))
+        memory.note(51 * MB, T + 360)
+        at(T + 400) { memory.write() }  // and then it is killed
+        begin(T + 500)
+        assertEqual(told("day", T + 600).list<Dict>("starts").map { x -> x["clean"] }, listOf(null, true, false))
+        assertEqual(told("day", T + 600).list<List<Long>>("points").map { p -> p[1] / MB }, listOf(50L, 51L))
     }
 
     @Test fun test_a_start_with_another_version_says_which_one() {
