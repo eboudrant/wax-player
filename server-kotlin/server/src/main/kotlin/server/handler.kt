@@ -28,6 +28,8 @@ import server.upnp.didl
  * GET  /api/catalog           the tracks of every album at once, for a client to keep; not sent again to who has it (If-None-Match)
  * GET  /api/tags              tags in use with album counts
  * GET  /api/labels            the record labels, each with its albums (server/labels.py)
+ * GET, POST /api/labels/hidden  {"id", "hidden"}: those that are left out of it (server/labels.kt). GET, POST /api/order  {"tabs"?, "tags"?}: the order a
+ *                             profile gave them (server/orders.kt). Not in Python
  * POST /api/albums/<id>/tags  {"tags": [...]} replaces the album's tags
  * GET  /api/albums/<id>/covers?source=files|musicbrainz|apple|deezer|discogs&q=  cover candidates; /api/covers/image?u= thumbnail proxy
  * POST /api/albums/<id>/cover {"url"|"digest", "source"} sets the cover; /cover/reset goes back to the files' art
@@ -824,6 +826,12 @@ object handler {
             if (p == "/api/labels") {
                 return sendJson(labels.listing())
             }
+            if (p == "/api/labels/hidden") {  // not in Python
+                return sendJson(labels.hidden())
+            }
+            if (p == "/api/order") {  // not in Python
+                return sendJson(orders.public())
+            }
             m = re.fullmatch("""/api/albums/(\d+)/covers""", p)
             if (m != null) {
                 val qs = urllib.parse.parseQs(urllib.parse.urlparse(this.path).query)
@@ -1230,6 +1238,20 @@ object handler {
                 }
                 streamed.turnOn(body.flag("on"))
                 return sendJson(streamed.public())
+            }
+            if (p == "/api/order") {  // not in Python
+                try {
+                    return sendJson(orders.choose(body))
+                } catch (e: ValueError) {
+                    return sendJson(dictOf("error" to str(e)), 400)
+                }
+            }
+            if (p == "/api/labels/hidden") {  // not in Python
+                val id = body["id"]; val hide = body["hidden"]
+                if (id !is String || hide !is Boolean) {
+                    return sendJson(dictOf("error" to "id: a label of /api/labels, hidden: true or false"), 400)
+                }
+                return if (labels.hide(id, hide)) sendJson(labels.hidden()) else _404()
             }
             if (p == "/api/settings/theme") {
                 try {

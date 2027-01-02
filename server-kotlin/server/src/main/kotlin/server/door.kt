@@ -35,6 +35,7 @@ object door {
             "GET",
             re.compile("""/static/(?!(?i:lab)(?:/|$))[\w-][\w.-]*(?:/[\w-][\w.-]*)*"""),
         ),  // the page's files by their plain names; the component lab is for home only
+        Pair("GET", re.compile("/api/order")),  // not in Python: of their own profile (server/orders.kt)
         Pair("GET", re.compile("/api/(?:hello|status|setup|profiles|albums|tracks|catalog|search|tags|labels|liked/tracks|history|stats(?:/library|/listening)?)")),
         Pair("GET", re.compile("""/api/albums/\d{1,12}|/api/tracks/\d{1,12}/(?:waveform|meters)""")),
         Pair("GET", re.compile("/api/(?:playing|renderers|events|player|player/queue)")),

@@ -245,6 +245,7 @@ open class OutsideTest : test_door.Doors() {
                 "/api/backup/download/x.zip",
                 "/api/log",
                 "/api/log/file",
+                "/api/labels/hidden",
                 "/calibration/clicks.wav",
                 "/api/outside",
                 "/api/settings",
@@ -252,7 +253,7 @@ open class OutsideTest : test_door.Doors() {
         asked += listOf(
             "/api/albums/1/cover", "/api/albums/1/cover/upload", "/api/albums/1/details", "/api/renderers/select", "/api/player/wake").map { p -> Pair("POST", p) }
         asked += listOf(
-            "/api/settings/theme", "/api/admin/unlock", "/api/scan", "/api/library/trash/empty", "/api/profiles", "/api/history/limit").map { p -> Pair("POST", p) }
+            "/api/settings/theme", "/api/order", "/api/labels/hidden", "/api/admin/unlock", "/api/scan", "/api/library/trash/empty", "/api/profiles", "/api/history/limit").map { p -> Pair("POST", p) }
         for ((method, path) in asked) {
             val byName = if (path in listOf("/static/", "/static/...", "/api/files/1.1", "/media/1.1", "/art/1-1.jpg")) Pair("GET", path) else null
             if (Pair(method, path.rstrip("/")) in there || Pair(method, path) == byName) {  // music, pictures and the page's files: these are there
