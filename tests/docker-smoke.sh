@@ -93,6 +93,14 @@ said=$(try_data)
 make 'rm /data/settings.json; chmod 777 /data'
 said=$(try_data)
 { echo "$said" | grep -q "^mode 777" && ! echo "$said" | grep -q "chmod"; } || { echo "FAIL: an empty data folder that works was changed: $said"; exit 1; }
+make 'chmod 500 /data'
+inside() { docker run --rm --entrypoint sh -v "$VOL-new:/data" "$IMAGE" -c "$1" 2>&1; }
+said=$(inside 'ln -s /data /link; DATA_DIR=/link docker-entrypoint.sh stat -c "mode %a" /data')
+{ echo "$said" | grep -q "^mode 500" && ! echo "$said" | grep -q "chmod"; } || { echo "FAIL: done through a link: $said"; exit 1; }
+# somebody who may make a file there and not delete it, and whom chmod does not help: nothing is left behind, so the folder stays empty
+said=$(inside 'printf "#!/bin/sh\\ncase \"\$*\" in *write-test*) : > /data/.write-test ;; esac; echo Permission denied; exit 1\\n" > /usr/local/bin/setpriv; chmod +x /usr/local/bin/setpriv
+  docker-entrypoint.sh true; echo "left: $(ls -A /data)"')
+{ echo "$said" | grep -q "did not help" && echo "$said" | grep -q "^left: @eaDir$"; } || { echo "FAIL: a file was left in the data folder: $said"; exit 1; }
 make 'chown 55:66 /data; chmod 500 /data'
 said=$(docker run --rm -e PUID=1234 -e PGID=4321 --read-only -v "$VOL-new:/data:ro" "$IMAGE" stat -c "mode %a" /data 2>&1)
 { echo "$said" | grep -q "^mode 500" && ! echo "$said" | grep -q "It is now"; } || { echo "FAIL: a read-only data folder: $said"; exit 1; }

@@ -11,7 +11,7 @@ On a Synology a folder in a shared folder that a person made can refuse the very
 - It is in the image, so it is for new installs. The Base keeps its name: a server that runs already needs nothing of it.
 
 ## Verification
-- `tests/docker-smoke.sh`: empty, with something in it, one that works, one that is read-only.
+- `tests/docker-smoke.sh`: empty, with something in it, one that works, one that is read-only, a link, and one where chmod does not help.
 - Not yet tried on a Synology. That has to be done before this is merged.
 
 ## Files modified
