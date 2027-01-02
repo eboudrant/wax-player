@@ -67,7 +67,8 @@ Ask, or read on the screen:
    it. On the signed-in user's row, Read/Write or Read Only must be **ticked**. "Read/Write" under Group Permissions is not
    enough: an administrator gets in through the group, and Wax Player runs as the user without the group. Not ticked: show the
    user the row and let them tick it and save. It gives them nothing they do not have, and the music stays read-only for
-   Wax Player. Look at the `docker` shared folder in the same way: there it must be Read/Write, as the data goes into it.
+   Wax Player. Look at the `docker` shared folder in the same way: there it must be Read/Write, as the data goes into it. Keep the data in
+   `docker`; in another shared folder, that one needs the same.
 5. **The time zone**: Control Panel > Info Center shows it, with the DSM version. As a tz database name (`Europe/Paris`).
 6. **The image to install**: the Base of the last release, in its title on https://github.com/eboudrant/wax-player/releases:
    `base-2026.1` in "app-2026.4 (base-2026.1)". It starts with the last app. Never `latest` or `main`. Updates come from Wax Player's page,
@@ -122,7 +123,9 @@ Configurations**, paste the text again, with the two spaces, save, read it back,
 
 1. The project is running (a green mark), and the container's log says `wax-player: runs as user <n>:<n>`, then
    `Wax Player <version> is running`. The number is not 0 nor 999. `cannot read the music folder`: the permission of step 1.4.
-   `may not write in its data folder`: the same step, for `docker`. Once it is ticked, nothing has to start again.
+   `may not write in its data folder`: the same step, for the shared folder that holds `wax-player-data`. Not enough? File Station, right-click
+   `wax-player-data`, Properties > Permission, Create: the user, all of Read and Write, for this folder, sub-folders and files. The user does it. It
+   starts by itself within 30 seconds.
 2. `http://<nas-ip>:8780` opens. If it does not while the log is fine, the DSM firewall may be on: it must allow TCP 8780 and
    UDP 1900 from the local network. The user changes it.
 3. The first-start wizard: the music folder is `/music`, already filled in. Looking up album info online sends album titles and
