@@ -272,7 +272,7 @@ const Playlists = (() => {
         <div class="min-w-0 space-y-5">
           <div>
             <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">Playlist</p>
-            <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" id="playlist-title">${esc(p.name)}</h3>
+            <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" id="playlist-title" data-page-name>${esc(p.name)}</h3>
           </div>
           <div id="playlist-facts" class="flex flex-wrap gap-1.5"></div>
           <div class="flex flex-wrap items-center gap-2">
@@ -315,7 +315,7 @@ const Playlists = (() => {
         </div>
         <span class="track-end">
           ${gone ? '' : `<span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
-          <span class="track-buttons">${gone ? '' : heartButton(episode ? 'episode' : 'track', i.id, i.liked)}
+          <span class="track-buttons">${gone ? '' : heartButton(episode ? 'episode' : 'track', i.id, i.liked, '', title)}
             <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(title)}"><i class="bi bi-x-lg"></i></button></span>
         </span>
       </div>`;

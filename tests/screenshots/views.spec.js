@@ -5741,7 +5741,7 @@ test.describe('Pages', () => {
     await expect(heart).toHaveAttribute('aria-pressed', 'false');
     await heart.click();
     await expect(heart).toHaveAttribute('aria-pressed', 'true');
-    await expect(heart).toHaveAccessibleName('Like');
+    await expect(heart).toHaveAccessibleName(/^Like ./);
     await page.evaluate(() => openCoverPicker());
     found.covers = await nameless();
     await page.keyboard.press('Escape');
