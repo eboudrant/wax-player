@@ -9,7 +9,7 @@ The guide for Wax Everywhere named Tailscale for who listens alone, and not how.
 
 ## Verification
 - The home port, asked with a Tailscale address, a `.ts.net` name and the short name, from a Tailscale address and from the NAS itself: answered each time, also once Wax Everywhere is on.
-- The rest is from Tailscale's own pages. Not tried over a real Tailscale network.
+- Tried over a real Tailscale network by its address, not yet by its name. The rest is from Tailscale's own pages.
 
 ## Files modified
 - `docs/listen-from-outside.md`, `README.md`

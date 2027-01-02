@@ -19,12 +19,14 @@ In Wax Player this is called **Wax Everywhere**, and so is its page in the setti
 ## Only you listen: Tailscale
 
 [Tailscale](https://tailscale.com) is a private network between your own devices. There is nothing to set in Wax Player and no port to open, and you have all of it, as at home:
-the settings and your players too. Written from Tailscale's pages, and not tried over a real Tailscale network yet.
+the settings and your players too. The address in step 2 is tried over a real Tailscale network, the name not yet.
 
 1. Install Tailscale on the NAS and on your phone or computer, and sign in with the same account on both. For a Synology take the package from
    [Tailscale's page](https://tailscale.com/kb/1131/synology), not from the Package Center: Tailscale no longer supports that one.
    Tailscale signs a device out after about 180 days. Turn that off for the NAS: Tailscale's admin console > **Machines** > the NAS's menu > **Disable key expiry**.
-2. Away from home, with Tailscale on, open `http://100.x.y.z:8780`: the NAS's address, as the Tailscale app shows it. Or by its name, `http://nas.your-tailnet.ts.net:8780`.
+2. Away from home, with Tailscale on, open `http://100.x.y.z:8780`, with the address that the Tailscale app shows beside the NAS.
+   Or by the NAS's own name, which ends in `.ts.net`, for example `http://nas.tail1234.ts.net:8780`: tap the NAS in the Tailscale app and copy it. The name needs Tailscale's
+   *MagicDNS*, which is on unless somebody turned it off.
 
 Everybody in your Tailscale network, and everybody you share the NAS with there, has all of it without signing in, the settings too. For others, use Wax Everywhere.
 
