@@ -369,13 +369,15 @@ jobs:
           retention-days: 14
 
   # The same as one program for Linux, without Java: built from sources that are compared with their sums, then tried beside the Python server in a
-  # network that ends at this machine. Nothing is published, and the program is not kept
+  # network that ends at this machine. Nothing is published
   kotlin-program:
     name: Kotlin program
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     env:
       WAX_KEPT: /home/runner/kept
+    outputs:
+      sum: ${{ steps.built.outputs.sum }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -412,11 +414,13 @@ jobs:
         run: server-kotlin/tools/linux.sh fetch
 
       - name: Build the program
+        id: built
         if: steps.needed.outputs.run == 'true'
         run: |
           java -version
           server-kotlin/tools/linux.sh server
           { echo "**Kotlin program**, x64:"; echo '```'; cd "$WAX_KEPT/out" && sha256sum server && wc -c server; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "sum=$(sha256sum "$WAX_KEPT/out/server" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       # The quick parts; all of them are run by hand before a release. Exit code 3: good, and not all parts were asked for
       - name: Try it beside the Python server
@@ -427,13 +431,13 @@ jobs:
           PARTS="start nolog" server-kotlin/tools/proof.sh "$WAX_KEPT/out/server" || code=$?
           [ "$code" = 3 ]
 
-      # For the next job of this run alone: in the cache, which nobody can download, and not as an artifact, which would give the program out
+      # For the next job of this run alone: in the cache, and not as an artifact, which would offer it to everybody
       - name: Hand the program on
         if: steps.needed.outputs.run == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: /home/runner/kept/out/server
-          key: kotlin-program-${{ github.run_id }}-${{ github.run_attempt }}
+          key: kotlin-program-${{ github.run_id }}
 
   # Some 47,000 raw requests and made-up paths to both servers: the longest part, on a machine of its own
   kotlin-pair:
@@ -469,12 +473,15 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: /home/runner/kept/out/server
-          key: kotlin-program-${{ github.run_id }}-${{ github.run_attempt }}
+          key: kotlin-program-${{ github.run_id }}
           fail-on-cache-miss: true
 
       - name: The same requests to both servers
         if: steps.needed.outputs.run == 'true'
+        env:
+          SUM: ${{ needs.kotlin-program.outputs.sum }}
         run: |
+          echo "$SUM  /home/runner/kept/out/server" | sha256sum -c
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
           code=0
           PARTS="pair" server-kotlin/tools/proof.sh /home/runner/kept/out/server || code=$?
