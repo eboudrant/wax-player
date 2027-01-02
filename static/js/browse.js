@@ -22,6 +22,7 @@ function setBrowse(mode, value = '') {
   if (onScreen) _viewScroll[browseHash()] = window.scrollY;
   browseMode = mode;
   browseValue = value;
+  PageTitle.look();
   if (!_albumsLoaded && !['tracks', 'playlists', 'podcasts'].includes(mode)) return;  // not loaded yet: loadAlbums() renders
   renderLibrary();
   if (mode === 'albums') searchTracks(document.getElementById('filter-input').value);
@@ -275,7 +276,7 @@ function _browseHeaderHtml(crumbs, title, count, whole = false) {
     <div class="mb-8">
       <div class="flex flex-wrap items-center gap-2 mb-2">${path}</div>
       <div class="flex flex-wrap items-baseline gap-x-3 min-w-0">
-        <h2 class="font-headline font-bold text-3xl text-on-surface ${whole ? 'line-clamp-2 break-words' : 'truncate'} max-w-full">${esc(title)}</h2>
+        <h2 class="font-headline font-bold text-3xl text-on-surface ${whole ? 'line-clamp-2 break-words' : 'truncate'} max-w-full" data-page-name>${esc(title)}</h2>
         <span class="font-label text-xs text-outline uppercase tracking-widest shrink-0">${esc(count)}</span>
       </div>
     </div>`;
@@ -487,7 +488,7 @@ function _tlRowHtml(t, i) {
       <span class="tl-xl text-2xs font-label text-outline uppercase tracking-wider truncate">${esc(_quality(t))}</span>
       <span class="flex items-center justify-end gap-1">
         <span class="track-actions" data-on-click="event.stopPropagation()">
-          ${heartButton('track', t.id, !!t.liked)}
+          ${heartButton('track', t.id, !!t.liked, '', t.title)}
           ${Playlists.trackButtons(t.id)}
         </span>
         <span class="font-label text-xs text-outline tabular-nums w-12 text-right">${fmtDuration(t.duration)}</span>

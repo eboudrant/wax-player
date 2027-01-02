@@ -132,7 +132,7 @@ object door {
     val NOT_KEPT = "signed out, but this server could not write it down"
     val MOST_OPEN = 200  // connections at once, all of them. Home has its own, and what the system has left
     val MOST_EACH = 120  // answers at once for one person: a page asks for each cover by itself
-    val MOST_HEADERS = 32 * 1024  // bytes of one request, before its body
+    val MOST_HEADERS = 32 * 1024  // bytes of one request, before its body, its first line too
     var MOST_LINES = 60  // in the log, a minute, about people who are not signed in
     val MOST_FILES = 8  // of those that are music
     var MOST_HEAVY = 12  // of those that read a lot of the library, being made or waiting for their turn
@@ -156,8 +156,8 @@ object door {
     @Volatile var _looker: Any? = null  // who looks after the port that was opened last, also while it waits for its next try. null: nobody, it is closed
 
     /** What is read before anybody is known has an end: Python alone would keep some megabytes for each. */
-    class _Headers(var rfile: IO) : IO {
-        var left = MOST_HEADERS
+    class _Headers(var rfile: IO, first: ByteArray = ByteArray(0)) : IO {  // first: the request's own line, read already
+        var left = maxOf(0, MOST_HEADERS - len(first))
 
         override fun readline(limit: Int): ByteArray {
             val line = rfile.readline(if (limit >= 0) minOf(limit, left + 1) else left + 1)
@@ -390,7 +390,7 @@ object door {
 
         /** False: answered already. The one check that nothing comes before. */
         override fun parseRequest(): Boolean {
-            val rest = rfile; rfile = _Headers(rfile)
+            val rest = rfile; rfile = _Headers(rfile, rawRequestline)
             try {
                 if (!super.parseRequest()) {
                     return false
@@ -669,9 +669,14 @@ object door {
         fun _letIn(path: String): Boolean {
             val method = if (command == "HEAD") "GET" else command
             if (_device) {  // nothing of the sign-in pages: they lead on to other addresses
-                return _signedIn() && _named(INSIDE, method, path)
+                return _signedIn() && (_inside(method, path) || tell.there() && method == "POST" && path == "/api/podcasts/tell")  // the second is not in Python
             }
-            return _named(OPEN, method, path) || (_signedIn() && _named(INSIDE, method, path))
+            return _named(OPEN, method, path) || (_signedIn() && _inside(method, path))
+        }
+
+        /** INSIDE, and what is not in Python: the words of a song, while they are turned on. */
+        fun _inside(method: String, path: String): Boolean {
+            return _named(INSIDE, method, path) || method == "GET" && lyrics.ready() && re.fullmatch("""/api/tracks/\d{1,12}/lyrics""", path) != null
         }
 
         fun _signedIn(): Boolean {
@@ -710,7 +715,7 @@ object door {
                             break
                         }
                         connection.settimeout(wait)
-                        val part = rfile.read1(int(minOf(left, 65536L)))
+                        val part = rfile.read1(int(minOf(left, 8192L)))
                         if (part.isEmpty()) {
                             break
                         }
@@ -1041,6 +1046,10 @@ object door {
         }
 
         // ── what somebody who signed in finds here: the music, what is theirs, and their own browser to play it in ──
+
+        override fun _asks(): String? {
+            return if (_device && _who != null) s(_who!!["device"]) else ""
+        }
 
         override fun _person(): String {
             if (_guest != null) {

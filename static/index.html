@@ -41,7 +41,7 @@
     <div class="flex items-center gap-4">
       <nav class="hidden md:flex items-center gap-6 font-body text-sm font-medium mr-4">
         <a href="#library" class="nav-link-top" data-view="library">Library</a>
-        <a href="#stats" class="nav-link-top" data-view="stats">Stats</a>
+        <a href="#stats" class="nav-link-top" data-view="stats" data-say="stats.stats">Stats</a>
         <a href="#settings" class="nav-link-top" data-view="settings" data-home>Settings</a>
       </nav>
       <button id="fullscreen-btn" data-fullscreen data-on-click="toggleFullscreen()" class="top-icon-btn hidden" title="Full screen" aria-label="Full screen" aria-pressed="false">
@@ -58,7 +58,9 @@
       <button id="shortcuts-btn" class="top-icon-btn -mr-1" data-on-click="Shortcuts.page(this)" title="Shortcuts" aria-label="Shortcuts" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
     </div>
   </div>
-  <div id="scan-progress" class="hidden"><div class="scan-bar" style="width:0%"></div></div>
+  <!-- a scan goes on: what it does in words, under the mouse or after a tap (scan-says.js) -->
+  <button id="scan-progress" type="button" class="scan-progress hidden" data-on-click="ScanSays.toggle()" aria-expanded="false"><span class="scan-bar" style="width:0%"></span><span class="scan-now" aria-hidden="true"></span><span class="scan-say"></span></button>
+  <p id="scan-over" class="sr-only" role="status"></p>
 </header>
 
 <!-- ── VIEW: LIBRARY ───────────────────────────────────────── -->
@@ -107,8 +109,8 @@
       <!-- selecting covers to group them (albumsets.js Selection), in place of the chips -->
       <div id="select-bar" class="hidden flex items-center gap-2 pt-2">
         <span id="select-count" class="flex-1 min-w-0 truncate text-sm text-on-surface" aria-live="polite"></span>
-        <button class="btn-ghost-new" data-on-click="Selection.stop()">Cancel</button>
-        <button id="select-group" class="btn-primary-new" data-on-click="Selection.group()"><i class="bi bi-collection"></i> Group</button>
+        <button class="btn-ghost-new" data-on-click="Selection.stop()" data-say="common.cancel">Cancel</button>
+        <button id="select-group" class="btn-primary-new" data-on-click="Selection.group()"><i class="bi bi-collection"></i> <span data-say="sets.group_short">Group</span></button>
       </div>
       <div id="library-chips" class="flex gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar"></div>
     </section>
@@ -166,14 +168,14 @@
   <main class="px-6 md:px-10 xl:px-14 pt-8 pb-32 w-full">
     <div class="flex flex-wrap items-baseline gap-x-6 gap-y-4 mb-10">
       <div class="flex gap-6" role="tablist">
-        <button class="stats-tab font-headline font-bold text-3xl" data-tab="listening" role="tab" data-on-click="setStatsTab('listening')">Listening</button>
-        <button class="stats-tab font-headline font-bold text-3xl" data-tab="library" role="tab" data-on-click="setStatsTab('library')">Library</button>
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="listening" role="tab" data-on-click="setStatsTab('listening')" data-say="stats.listening">Listening</button>
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="library" role="tab" data-on-click="setStatsTab('library')" data-say="stats.library">Library</button>
       </div>
-      <div id="stats-periods" class="flex gap-2">
-        <button class="filter-chip stats-period" data-days="0" data-on-click="setStatsPeriod(0)">All time</button>
-        <button class="filter-chip stats-period" data-days="365" data-on-click="setStatsPeriod(365)">12 months</button>
-        <button class="filter-chip stats-period" data-days="30" data-on-click="setStatsPeriod(30)">30 days</button>
-        <button class="filter-chip stats-period" data-days="7" data-on-click="setStatsPeriod(7)">7 days</button>
+      <div id="stats-periods" class="flex flex-wrap gap-2">
+        <button class="filter-chip stats-period" data-days="0" data-on-click="setStatsPeriod(0)" data-say="stats.all_time">All time</button>
+        <button class="filter-chip stats-period" data-days="365" data-on-click="setStatsPeriod(365)" data-say="stats.last_year">12 months</button>
+        <button class="filter-chip stats-period" data-days="30" data-on-click="setStatsPeriod(30)" data-say="stats.last_month">30 days</button>
+        <button class="filter-chip stats-period" data-days="7" data-on-click="setStatsPeriod(7)" data-say="stats.last_week">7 days</button>
       </div>
     </div>
     <div id="stats-body"></div>
@@ -362,8 +364,8 @@
           <!-- likely sets: discs shown as separate albums (albumsets.js renderSummary) -->
           <div id="settings-sets" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
             <i class="bi bi-collection text-xl text-primary"></i>
-            <p id="sets-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface">Discs to group: checking…</p>
-            <button id="sets-review" class="btn-ghost-new hidden" data-on-click="AppModal.show('sets-modal')"><i class="bi bi-list-check"></i> Review…</button>
+            <p id="sets-summary" class="flex-1 min-w-[12rem] text-sm text-on-surface" data-say="sets.checking">Discs to group: checking…</p>
+            <button id="sets-review" class="btn-ghost-new hidden" data-on-click="AppModal.show('sets-modal')"><i class="bi bi-list-check"></i> <span data-say="sets.review">Review…</span></button>
           </div>
           <!-- duplicate albums: an error in one folder, a warning across folders; the cleanup is manual (filled by renderDuplicates) -->
           <div id="settings-duplicates" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
@@ -439,8 +441,8 @@
       <section class="settings-page" data-settings-page="outside" data-on-dragover="Outside.drop(event)" data-on-drop="Outside.drop(event)">
         <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
         <h2 class="settings-title">Wax Everywhere</h2>
-        <p class="text-sm text-outline mb-5">Listen when you are away. People sign in with Google, and only those on your list get in. At home nothing changes.
-          <a id="outside-guide" class="block w-fit text-primary underline mt-2" href="https://github.com/eboudrant/wax-player/blob/main/docs/listen-from-outside.md" target="_blank" rel="noopener noreferrer">Read the guide first</a></p>
+        <p class="text-sm text-outline mb-5"><span data-say="outside.about">Listen when you are away. People sign in with Google, and only those on your list get in. At home nothing changes.</span>
+          <a id="outside-guide" class="block w-fit text-primary underline mt-2" href="https://github.com/eboudrant/wax-player/blob/main/docs/listen-from-outside.md" target="_blank" rel="noopener noreferrer" data-say="outside.guide">Read the guide first</a></p>
         <div id="outside-settings"></div>
         <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim mt-6 mb-2">Mobile data</p>
         <div id="settings-small-stream" class="bg-surface-low rounded-lg px-4 py-3"></div>
@@ -457,8 +459,8 @@
 
       <section class="settings-page" data-settings-page="updates">
         <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
-        <h2 class="settings-title">Updates</h2>
-        <p class="text-sm text-outline mb-1">The version that runs and the latest one. In Docker, the update is a button here.</p>
+        <h2 class="settings-title" data-say="updates.title">Updates</h2>
+        <p class="text-sm text-outline mb-1" data-say="updates.about">The version that runs and the latest one. In Docker, the update is a button here.</p>
         <div id="updates-settings"></div>
         <div id="updates-log" data-home></div>
       </section>
@@ -474,7 +476,7 @@
   </a>
   <a href="#stats" data-view="stats" class="bottom-nav-item">
     <i class="bi bi-bar-chart-fill text-xl"></i>
-    <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold">Stats</span>
+    <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold" data-say="stats.stats">Stats</span>
   </a>
   <a href="#settings" data-view="settings" class="bottom-nav-item" data-home>
     <i class="bi bi-gear-fill text-xl"></i>
@@ -543,13 +545,13 @@
 <div class="app-modal app-modal-small" id="playlist-name">
   <div class="app-modal-dialog">
     <form class="app-modal-content bg-surface rounded-xl overflow-hidden p-6" data-on-submit="event.preventDefault(); Playlists.named()">
-      <h3 id="playlist-name-title" class="font-headline font-bold text-2xl text-on-surface">New playlist</h3>
+      <h3 id="playlist-name-title" class="font-headline font-bold text-2xl text-on-surface" data-say="playlists.new">New playlist</h3>
       <p id="playlist-name-sub" class="text-sm text-on-surface-v mt-2 empty:hidden"></p>
-      <input id="playlist-name-field" type="text" maxlength="200" autocomplete="off" aria-label="Name" data-on-input="Playlists.typed()"
+      <input id="playlist-name-field" type="text" maxlength="200" autocomplete="off" aria-label="Name" data-say-label="common.name" data-on-input="Playlists.typed()"
              class="w-full bg-transparent border border-outline rounded-lg mt-5 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
       <div class="flex items-center justify-end gap-2 mt-5">
-        <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
-        <button id="playlist-name-save" type="submit" class="btn-primary-new">Save</button>
+        <button type="button" data-dismiss="modal" class="btn-ghost-new" data-say="common.cancel">Cancel</button>
+        <button id="playlist-name-save" type="submit" class="btn-primary-new" data-say="common.save">Save</button>
       </div>
     </form>
   </div>
@@ -560,8 +562,8 @@
       <h3 id="playlist-ask-title" class="font-headline font-bold text-2xl text-on-surface break-words">Delete?</h3>
       <p id="playlist-ask-text" class="text-sm text-on-surface-v mt-2"></p>
       <div class="flex items-center justify-end gap-2 mt-6">
-        <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
-        <button id="playlist-ask-yes" type="button" class="btn-danger-solid" data-on-click="Playlists.yes()">Delete</button>
+        <button type="button" data-dismiss="modal" class="btn-ghost-new" data-say="common.cancel">Cancel</button>
+        <button id="playlist-ask-yes" type="button" class="btn-danger-solid" data-on-click="Playlists.yes()" data-say="common.delete">Delete</button>
       </div>
     </div>
   </div>
@@ -571,10 +573,10 @@
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
       <div class="p-5 pb-3 flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <h3 class="font-headline font-bold text-2xl text-on-surface">Add to a playlist</h3>
+          <h3 class="font-headline font-bold text-2xl text-on-surface" data-say="playlists.add_to">Add to a playlist</h3>
           <p id="playlist-add-sub" class="text-sm text-on-surface-v truncate mt-1"></p>
         </div>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="playlist-add-list" class="px-3 pb-4 overflow-y-auto flex-1 min-h-0"></div>
     </div>
@@ -593,7 +595,7 @@
       <input id="podcast-link" type="text" inputmode="url" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link" data-on-input="Podcasts.typed()"
              class="w-full bg-transparent border border-outline rounded-lg mt-4 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
       <div id="podcast-found" class="pod-found" aria-live="polite"></div>
-      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4" disabled>Add</button>
+      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4">Add</button>
       <p class="text-xs text-on-surface-v mt-4">Your server fetches the episodes, so the publisher sees your home's address on the internet. If the link holds a key of yours, your backups hold it too.</p>
     </form>
   </div>
@@ -622,7 +624,7 @@
           <h3 id="bookmark-title" class="font-headline font-bold text-xl text-on-surface"></h3>
           <button type="button" data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
         </div>
-        <button type="button" class="btn-ghost-new w-full justify-center" data-on-click="Bookmarks.playIt()"><i class="bi bi-play-fill"></i> Play from here</button>
+        <button id="bookmark-play" type="button" class="btn-ghost-new w-full justify-center" data-on-click="Bookmarks.playIt()"><i class="bi bi-play-fill"></i> Play from here</button>
         <textarea id="bookmark-text" class="mark-field" rows="3" maxlength="200" placeholder="A text, if you like" aria-label="Text"></textarea>
         <p id="bookmark-who" class="text-xs text-on-surface-v mt-2">Anyone at home who opens your profile can read it.</p>
         <div id="bookmark-colors" class="mark-colors" role="radiogroup" aria-label="Color"></div>
@@ -631,6 +633,20 @@
           <button id="bookmark-save" type="submit" class="btn-primary-new justify-center">Save</button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+<div class="app-modal app-modal-small" id="quality-info">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden p-5">
+      <div class="flex items-center justify-between gap-3 mb-1">
+        <h3 id="quality-head" class="quality-head"></h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <p id="quality-device" class="text-on-surface"></p>
+      <p class="text-sm text-on-surface-v mt-5 mb-2">The color: how good it is</p>
+      <ul id="quality-colors" class="quality-colors"></ul>
     </div>
   </div>
 </div>
@@ -715,23 +731,23 @@
   <div class="app-modal-dialog app-modal-scrollable">
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden">
       <div class="p-5 pb-3 flex items-center justify-between gap-3">
-        <h3 id="set-heading" class="font-headline font-bold text-2xl text-on-surface">Group discs</h3>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <h3 id="set-heading" class="font-headline font-bold text-2xl text-on-surface" data-say="sets.group">Group discs</h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="set-body" class="px-5 pb-4 overflow-y-auto flex-1 min-h-0">
         <div class="flex gap-4">
-          <button id="set-cover" class="set-cover" type="button" data-on-click="AlbumSets.toggleCovers()" title="Choose which disc's cover to show" aria-label="Choose the cover"></button>
+          <button id="set-cover" class="set-cover" type="button" data-on-click="AlbumSets.toggleCovers()" title="Choose which disc's cover to show" aria-label="Choose the cover" data-say-label="sets.cover_choose" data-say-title="sets.cover_choose_about"></button>
           <div class="flex-1 min-w-0 space-y-2">
-            <input id="set-title" class="set-field font-bold" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Title" aria-label="Title of the set">
-            <input id="set-artist" class="set-field" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Artist" aria-label="Artist">
+            <input id="set-title" class="set-field font-bold" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Title" aria-label="Title of the set" data-say-placeholder="album.title" data-say-label="sets.title_of">
+            <input id="set-artist" class="set-field" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Artist" aria-label="Artist" data-say-placeholder="album.artist" data-say-label="album.artist">
             <div class="flex gap-2">
-              <input id="set-year" class="set-field set-year" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Year" aria-label="Year">
-              <input id="set-genre" class="set-field min-w-0" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Genres" aria-label="Genres">
+              <input id="set-year" class="set-field set-year" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Year" aria-label="Year" data-say-placeholder="album.year" data-say-label="album.year">
+              <input id="set-genre" class="set-field min-w-0" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Genres" aria-label="Genres" data-say-placeholder="album.genres" data-say-label="album.genres">
             </div>
           </div>
         </div>
         <div id="set-covers" class="hidden flex flex-wrap gap-2 pt-3"></div>
-        <div id="set-one" class="choice-of-two mt-4 hidden" role="radiogroup" aria-label="How they are shown"></div>
+        <div id="set-one" class="choice-of-two mt-4 hidden" role="radiogroup" aria-label="How they are shown" data-say-label="sets.how_shown"></div>
         <div class="flex items-center justify-between gap-3 pt-3 pb-1">
           <p id="set-count" class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline"></p>
           <button id="set-order" class="order-pick hidden" type="button" aria-haspopup="menu" aria-expanded="false" data-on-click="AlbumSets.pickOrder(this)"></button>
@@ -740,11 +756,11 @@
         <ol id="set-tracks" class="hidden"></ol>
         <p id="set-say" class="sr-only" aria-live="polite"></p>
         <div id="set-more" class="hidden pt-4">
-          <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline pb-1">Perhaps also</p>
+          <p class="font-label text-2xs uppercase tracking-[0.12em] font-bold text-outline pb-1" data-say="sets.perhaps">Perhaps also</p>
           <div id="set-more-list"></div>
         </div>
         <div id="set-adding" class="pt-4">
-          <input id="set-search" class="set-field" type="search" autocomplete="off" spellcheck="false" placeholder="Add a disc: search your albums" aria-label="Add a disc: search your albums" data-on-input="AlbumSets.search()">
+          <input id="set-search" class="set-field" type="search" autocomplete="off" spellcheck="false" placeholder="Add a disc: search your albums" aria-label="Add a disc: search your albums" data-say-placeholder="sets.search" data-say-label="sets.search" data-on-input="AlbumSets.search()">
           <div id="set-found" class="pt-1"></div>
         </div>
       </div>
@@ -753,10 +769,10 @@
         <p id="set-news" class="news-line empty:hidden" role="status"></p>
         <p id="set-error" class="news-line failed empty:hidden" role="alert"></p>
         <div class="flex items-center gap-2">
-          <button id="set-ungroup" class="btn-ghost-new hidden" data-on-click="AlbumSets.ungroup()">Ungroup</button>
+          <button id="set-ungroup" class="btn-ghost-new hidden" data-on-click="AlbumSets.ungroup()" data-say="sets.ungroup">Ungroup</button>
           <span class="flex-1"></span>
-          <button id="set-cancel" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
-          <button id="set-save" class="btn-primary-new" data-on-click="AlbumSets.save()">Group discs</button>
+          <button id="set-cancel" data-dismiss="modal" class="btn-ghost-new" data-say="common.cancel">Cancel</button>
+          <button id="set-save" class="btn-primary-new" data-on-click="AlbumSets.save()" data-say="sets.group">Group discs</button>
         </div>
       </div>
     </div>
@@ -805,10 +821,10 @@
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
       <div class="p-5 pb-3 flex items-start justify-between gap-3">
         <div>
-          <h3 class="font-headline font-bold text-2xl text-on-surface">Discs to group</h3>
-          <p class="text-xs text-outline mt-1">Folders that look like one set of discs. Grouping changes no music file, and can be undone.</p>
+          <h3 class="font-headline font-bold text-2xl text-on-surface" data-say="sets.to_group">Discs to group</h3>
+          <p class="text-xs text-outline mt-1" data-say="sets.to_group_about">Folders that look like one set of discs. Grouping changes no music file, and can be undone.</p>
         </div>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="sets-body" class="set-footer px-5 overflow-y-auto space-y-4"></div>
     </div>
@@ -834,7 +850,7 @@
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
       <div class="p-5 pb-3 flex items-start justify-between gap-3">
         <h3 id="update-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="update-body" class="px-5 pb-5 space-y-3 text-sm text-on-surface"></div>
     </div>
@@ -848,7 +864,7 @@
       <div class="p-5 pb-3 flex items-start justify-between gap-3">
         <div class="min-w-0"><h3 id="notes-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
           <p id="notes-date" class="text-xs text-outline mt-0.5"></p></div>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="notes-body" class="px-5 pb-4 overflow-y-auto flex-1 min-h-0"></div>
       <div id="notes-foot" class="px-5 py-3 flex items-center gap-3 border-t border-outline-v/20"></div>
@@ -862,7 +878,7 @@
       <div class="p-5 space-y-4">
         <div class="flex items-center justify-between gap-3">
           <h3 id="calibrate-title" class="font-headline font-bold text-2xl text-on-surface">Timing</h3>
-          <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+          <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
         </div>
         <div id="calibrate-body"></div>
       </div>
@@ -927,7 +943,7 @@
       <button id="np-shuffle" class="np-btn np-mode for-music hidden md:inline-flex" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle text-lg"></i></button>
       <button class="np-btn hidden sm:inline-flex for-episode" data-jump="-1" data-on-click="Jumps.press(-1)" title="10 seconds back" aria-label="Back 10 seconds"><span class="jump-by"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">10</b></span></button>
       <button id="np-prev" class="np-btn for-music hidden sm:inline-flex" data-on-click="playPrevious()" title="Previous"><i class="bi bi-skip-start-fill text-xl"></i></button>
-      <button id="np-play" class="np-btn np-btn-main" data-on-click="togglePlay()" title="Play/Pause"><i class="bi bi-play-fill text-2xl"></i></button>
+      <button id="np-play" class="np-btn np-btn-main" data-on-click="togglePlay()" title="Play" aria-label="Play"><i class="bi bi-play-fill text-2xl"></i></button>
       <button class="np-btn for-episode" data-jump="1" data-on-click="Jumps.press(1)" title="10 seconds forward" aria-label="Forward 10 seconds"><span class="jump-by"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">10</b></span></button>
       <button id="np-next" class="np-btn for-music" data-on-click="playNext()" title="Next"><i class="bi bi-skip-end-fill text-xl"></i></button>
       <button id="np-repeat" class="np-btn np-mode for-music hidden md:inline-flex" data-repeat data-on-click="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat text-lg"></i></button>
@@ -984,7 +1000,7 @@
           <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
         </div>
         <div id="npf-marks" class="npf-marks" role="group" aria-label="Bookmarks"></div>
-        <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
+        <div class="npf-times"><span id="npf-pos"></span><button id="npf-quality" class="npf-quality" data-on-click="SoundQuality.about()" aria-haspopup="dialog" hidden></button><span id="npf-dur"></span></div>
       </div>
       <div id="npf-meters" class="npf-meters">
         <canvas class="npf-meter" data-ch="0" role="img" aria-label="Left level"></canvas>
@@ -1004,7 +1020,7 @@
         <button id="npf-marks-open" class="npf-marks-open for-episode hidden-place" data-on-click="Bookmarks.toggle()" title="Bookmarks" aria-controls="queue-drawer" aria-expanded="false" disabled><i class="bi bi-bookmark-fill" aria-hidden="true"></i><span id="npf-marks-n"></span></button>
         <button class="npf-btn for-episode" data-jump="-1" data-on-click="Jumps.press(-1)" title="10 seconds back" aria-label="Back 10 seconds"><span class="jump-by"><i class="bi bi-arrow-counterclockwise"></i><b aria-hidden="true">10</b></span></button>
         <button id="npf-prev" class="npf-btn for-music" data-on-click="playPrevious()" title="Previous" aria-label="Previous"><i class="bi bi-skip-start-fill"></i></button>
-        <button id="npf-play" class="npf-btn npf-btn-main" data-on-click="togglePlay()" title="Play"><i class="bi bi-play-fill"></i></button>
+        <button id="npf-play" class="npf-btn npf-btn-main" data-on-click="togglePlay()" title="Play" aria-label="Play"><i class="bi bi-play-fill"></i></button>
         <button class="npf-btn for-episode" data-jump="1" data-on-click="Jumps.press(1)" title="10 seconds forward" aria-label="Forward 10 seconds"><span class="jump-by"><i class="bi bi-arrow-clockwise"></i><b aria-hidden="true">10</b></span></button>
         <button id="npf-next" class="npf-btn for-music" data-on-click="playNext()" title="Next" aria-label="Next"><i class="bi bi-skip-end-fill"></i></button>
         <button id="npf-repeat" class="npf-icon npf-mode for-music" data-repeat data-on-click="cycleRepeat()" aria-pressed="false" title="Repeat: off" aria-label="Repeat: off"><i class="bi bi-repeat"></i></button>
@@ -1025,6 +1041,9 @@
   </div>
 </div>
 
+<!-- why a control is locked (locked.js). A child of the body, to lie above every dialog; a screen reader has the reason from the control itself -->
+<div id="why-say" class="why-say" aria-hidden="true"></div>
+
 <!-- volume level shown in the middle of the screen while it changes -->
 <div id="volume-osd" class="volume-osd" aria-hidden="true">
   <i class="bi bi-volume-up-fill text-4xl text-primary"></i>
@@ -1042,10 +1061,10 @@
     <nav class="flex items-baseline gap-4 sm:gap-5 min-w-0" role="tablist" aria-label="Timeline">
       <button id="drawer-tab-history" class="drawer-tab" role="tab" data-on-click="setDrawerTab('history')">History</button>
       <button id="drawer-tab-album" class="drawer-tab" role="tab" data-on-click="setDrawerTab('album')">Album</button>
-      <button id="drawer-tab-queue" class="drawer-tab active" role="tab" data-on-click="setDrawerTab('queue')">Up next</button>
+      <button id="drawer-tab-queue" class="drawer-tab active" role="tab" data-on-click="setDrawerTab('queue')" data-say="queue.up_next">Up next</button>
     </nav>
     <div class="flex items-center gap-1 shrink-0">
-      <button id="jam-start" data-home class="jam-start hidden" data-on-click="Jam.start()" title="Start a jam" aria-label="Start a jam"><i class="bi bi-people-fill" aria-hidden="true"></i><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+      <button id="jam-start" data-home class="jam-start hidden" data-on-click="Jam.start()" title="Start a jam" aria-label="Start a jam" data-say-label="jam.start"><i class="bi bi-people-fill" aria-hidden="true"></i><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
       <button class="detail-overlay-btn shrink-0" data-on-click="closeQueue()" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
     </div>
   </div>
@@ -1061,11 +1080,15 @@
 <div id="toast-container"></div>
 
 <script src="/static/js/acts.js"></script>
+<script src="/static/js/texts.js"></script>
+<script src="/static/texts/en.js"></script>
 <script src="/static/js/helpers.js"></script>
+<script src="/static/js/locked.js"></script>
 <script src="/static/js/toasts.js"></script>
 <script src="/static/js/api.js"></script>
 <script src="/static/js/modal.js"></script>
 <script src="/static/js/popmenu.js"></script>
+<script src="/static/js/scan-says.js"></script>
 <script src="/static/js/keys.js"></script>
 <script src="/static/js/library.js"></script>
 <script src="/static/js/browse.js"></script>
@@ -1073,10 +1096,12 @@
 <script src="/static/js/labels.js"></script>
 <script src="/static/js/linedrag.js"></script>
 <script src="/static/js/playlists.js"></script>
+<script src="/static/js/hello.js"></script>
 <script src="/static/js/podcasts.js"></script>
 <script src="/static/js/jumps.js"></script>
 <script src="/static/js/mark-dots.js"></script>
 <script src="/static/js/bookmarks.js"></script>
+<script src="/static/js/yourbookmarks.js"></script>
 <script src="/static/js/longtitles.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/discs.js"></script>
@@ -1106,6 +1131,7 @@
 <script src="/static/js/sound-levels.js"></script>
 <script src="/static/js/meter-faces.js"></script>
 <script src="/static/js/cover-colors.js"></script>
+<script src="/static/js/soundquality.js"></script>
 <script src="/static/js/nowplaying.js"></script>
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>
@@ -1121,6 +1147,7 @@
 <script src="/static/js/devicetest.js"></script>
 <script src="/static/js/setup.js"></script>
 <script src="/static/js/shortcuts.js"></script>
+<script src="/static/js/pagetitle.js"></script>
 <script src="/static/js/router.js"></script>
 <script src="/static/js/init.js"></script>
 </body>

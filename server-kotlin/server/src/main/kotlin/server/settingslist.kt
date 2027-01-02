@@ -62,7 +62,7 @@ object settingslist {
         if (truthy(u.dict("check")["locked"])) {
             off["update_check"] = "Turned off for this server (UPDATE_CHECK=0)."
         } else if (truthy(u.dict("check")["offline"])) {
-            off["update_check"] = "This server does not go online."
+            off["update_check"] = config.staysOffline("To look for new versions")
         }
         if (truthy(u["self_update"]) && truthy(u["release"])) {
             val night = autoupdate.settings()

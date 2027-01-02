@@ -43,10 +43,10 @@ function tab(store, over = {}, said = {}) {
   const box = {
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
     crypto, Uint8Array, Date, Math, Number, Promise, setTimeout: (fn, ms, v) => setTimeout(fn, Math.min(ms, 50), v),
-    BrowserPlayer: { started: Promise.resolve(), playing: () => false }, ...over,
+    BrowserPlayer: { started: Promise.resolve(), meet: async () => { box.met = box.zone.get(); }, playing: () => false, can: true, get udn() { return `browser:${store['wp.browserId']}`; } }, NowPlaying: { isStand: () => false }, ...over,
   };
   const js = f => fs.readFileSync(path.join(__dirname, '../static/js', f), 'utf8');
-  vm.runInNewContext(`${js('api.js')}\napiGet = async () => (${JSON.stringify(answer([KITCHEN], said))});\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
+  vm.runInNewContext(`${js('api.js')}\napiGet = async () => { if (globalThis.away) throw new Error('away'); return ${JSON.stringify(answer([KITCHEN], said))}; };\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
   return box;
 }
 
@@ -89,4 +89,76 @@ test('with another setting the page waits for nothing else', { timeout: 2000 }, 
   const page = tab({ 'wp.zone': LIVING }, { BrowserPlayer: { started: new Promise(() => {}), playing: () => false }, setTimeout() {} }, { queue_auto: false });
   await page.rooms.asOpened();  // no time limit here: it would never end
   assert.equal(page.zone.get(), LIVING);
+});
+
+const { first } = JSON.parse(fs.readFileSync(path.join(__dirname, '../shared/cases/play-here.json'), 'utf8'));
+for (const c of first) {
+  test(`which device it shows: ${c.name}`, async () => {
+    const me = `browser:client-0123456789`, on = c.on === 'itself' ? me : c.on;
+    const store = { ...(c.new ? {} : { 'wp.browserId': 'client-0123456789' }), ...(on ? { 'wp.zone': on } : {}), ...(c.began ? { 'wp.zoneBegan': '1' } : {}) };
+    const own = () => `browser:${store[c.outside ? 'wp.browserId.sam' : 'wp.browserId']}`;
+    const box = tab(store, {
+      document: { documentElement: { dataset: c.outside ? { outside: 'sam' } : {} } },
+      BrowserPlayer: { started: Promise.resolve(), meet: async () => {}, playing: () => false, can: c.can_play, get udn() { return own(); } },
+      NowPlaying: { isStand: () => c.stand },
+    }, { queue_auto: c.queue === 'auto', queue_mode: c.queue === 'shared' ? 'shared' : 'device', devices: c.plays ? [{ udn: c.plays, name: c.plays, playing: true, ours: true }] : [] });
+    await box.rooms.asOpened();
+    assert.equal(box.zone.get() || c.saved, c.shows === 'itself' ? own() : c.shows);  // '': the server takes its saved one
+  });
+}
+
+const quiet = { devices: [] };
+
+test('a room that was only shown: back to itself at the next opening, and no open tab moves', async () => {
+  const store = {};
+  const shown = tab(store);
+  await shown.rooms.asOpened();
+  assert.equal(shown.zone.get(), KITCHEN);
+  const next = tab(store, {}, quiet);
+  await next.rooms.asOpened();
+  assert.match(next.zone.get(), /^browser:/);
+  assert.equal(next.met, next.zone.get(), 'the server has met it under that name, before the page asks what plays there');
+  assert.equal(shown.zone.get(), KITCHEN, 'somebody looks at it');
+  shown.zone.used();  // Pause, in the tab that shows the kitchen
+  const after = tab(store, {}, quiet);
+  await after.rooms.asOpened();
+  assert.equal(after.zone.get(), KITCHEN, 'pressed there: chosen');
+  assert.match(next.zone.get(), /^browser:/, 'and the other tab stays');
+});
+
+test('what is pressed on itself is no choice of a room, and a device chosen by hand is one', async () => {
+  const store = {};
+  const first = tab(store, {}, quiet);
+  await first.rooms.asOpened();
+  first.zone.used();
+  assert.ok(first.zone.began());
+  first.zone.set(LIVING);
+  assert.ok(!first.zone.began());
+  const again = tab(store, {}, quiet);
+  await again.rooms.asOpened();
+  assert.equal(again.zone.get(), LIVING);
+  delete store['wp.zone'];  // no device any more, but this browser is not new
+  const later = tab(store, {}, quiet);
+  await later.rooms.asOpened();
+  assert.equal(later.zone.get(), '');
+});
+
+test('no answer in time at the first opening: the common device, and the next opening decides', async () => {
+  const store = {}, silent = () => tab(store, { away: true }, quiet);
+  const first = silent();
+  await first.rooms.asOpened();
+  assert.equal(first.zone.get(), '', 'one queue for everyone could be set');
+  await silent().rooms.asOpened();
+  const next = tab(store, {}, quiet);
+  await next.rooms.asOpened();
+  assert.match(next.zone.get(), /^browser:/);
+  for (const press of [z => z.used(), z => z.set('')]) {
+    for (const key of Object.keys(store)) delete store[key];
+    const page = silent();
+    await page.rooms.asOpened();
+    press(page.zone);
+    const later = tab(store, {}, quiet);
+    await later.rooms.asOpened();
+    assert.equal(later.zone.get(), '', 'used meanwhile: it stays where it was');
+  }
 });

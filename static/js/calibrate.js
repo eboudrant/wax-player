@@ -31,46 +31,46 @@ const Calibration = (() => {
   function _otherSource() {
     const s = playerState;
     if (!s?.external || s.zone !== udn) return '';
-    return s.now?.source || 'Another source';
+    return s.now?.source || say('timing.another_source');
   }
 
+  const _bold = v => `<b>${v}</b>`;
+  const _ms = n => say('time.milliseconds', { n: Texts.short(n) });
+
   function _intro() {
+    const source = _otherSource(), stops = source ? say('timing.stops', { source, device: name }) : say('timing.comes_back');
     _body(`
-      <p class="text-sm text-on-surface">A click plays on <b>${esc(name)}</b> for about 20 seconds: a few seconds of quiet, then one
-        click a second. Tap along with the clicks, in rhythm, as you hear them.</p>
-      <p class="text-xs text-outline mt-3">${_otherSource() ? `${esc(_otherSource())} on ${esc(name)} stops and does not come back by itself.`
-        : 'What plays now stops and comes back afterwards, at the same place.'} The click plays at the volume set now: turn it down first if
-        you need to.</p>
+      <p class="text-sm text-on-surface">${sayHtml('timing.intro', { device: name }, { device: _bold })}</p>
+      <p class="text-xs text-outline mt-3">${esc(stops)} ${esc(say('timing.volume'))}</p>
       <div class="flex justify-end gap-2 mt-6">
-        <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
-        <button class="btn-primary-new" data-on-click="Calibration.start()"><i class="bi bi-play-fill"></i> Start</button>
+        <button class="btn-ghost-new" data-dismiss="modal">${esc(say('common.cancel'))}</button>
+        <button class="btn-primary-new" data-on-click="Calibration.start()"><i class="bi bi-play-fill"></i> ${esc(say('common.start'))}</button>
       </div>`);
   }
 
   function _tapScreen() {
     _body(`
-      <p id="cal-hint" class="text-sm text-on-surface text-center">Starting…</p>
-      <button id="cal-tap" class="cal-tap" aria-label="Tap along with the clicks">Tap</button>
+      <p id="cal-hint" class="text-sm text-on-surface text-center">${esc(say('timing.starting'))}</p>
+      <button id="cal-tap" class="cal-tap" aria-label="${esc(say('timing.tap_along'))}">${esc(say('timing.tap'))}</button>
       <div id="cal-dots" class="flex justify-center gap-1.5 mt-4" aria-hidden="true"></div>
       <p id="cal-estimate" class="text-center text-xs text-outline mt-3 h-4"></p>
-      <div class="flex justify-end mt-5"><button class="btn-ghost-new" data-on-click="Calibration.stop()">Stop</button></div>`);
+      <div class="flex justify-end mt-5"><button class="btn-ghost-new" data-on-click="Calibration.stop()">${esc(say('common.stop'))}</button></div>`);
     $('cal-tap').addEventListener('pointerdown', e => { e.preventDefault(); _tap(e.timeStamp); });
   }
 
   function _result() {
     const r = run;
     const good = r.ok;
-    const verdict = r.delay_ms === null ? 'Not enough taps to measure.'
-      : `${esc(name)} plays the sound <b>${r.delay_ms} ms</b> ${r.delay_ms >= 0 ? 'after' : 'before'} its count
-         <span class="text-outline">(${r.taps} taps, within ${r.spread_ms} ms)</span>.`;
-    const advice = good ? '' : r.delay_ms === null || r.taps < 6
-      ? '<p class="text-xs text-outline mt-2">Tap along with every click, from the first ones.</p>'
-      : '<p class="text-xs text-outline mt-2">The taps were irregular: try again, tapping steadily with the beat.</p>';
+    const verdict = r.delay_ms === null ? esc(say('timing.too_few'))
+      : sayHtml(r.delay_ms >= 0 ? 'timing.after' : 'timing.before',
+        { device: name, ms: _ms(r.delay_ms), detail: say('timing.detail', { n: r.taps, ms: _ms(r.spread_ms) }) },
+        { ms: _bold, detail: v => `<span class="text-outline">${v}</span>` });
+    const advice = good ? '' : `<p class="text-xs text-outline mt-2">${esc(say(r.delay_ms === null || r.taps < 6 ? 'timing.every_click' : 'timing.irregular'))}</p>`;
     _body(`
       <p class="text-sm text-on-surface">${verdict}</p>${advice}
       <div class="flex justify-end gap-2 mt-6">
-        <button class="btn-ghost-new" data-on-click="Calibration.start()"><i class="bi bi-arrow-repeat"></i> Try again</button>
-        ${good ? '<button class="btn-primary-new" data-on-click="Calibration.save()"><i class="bi bi-check2"></i> Save as timing</button>' : ''}
+        <button class="btn-ghost-new" data-on-click="Calibration.start()"><i class="bi bi-arrow-repeat"></i> ${esc(say('common.try_again'))}</button>
+        ${good ? `<button class="btn-primary-new" data-on-click="Calibration.save()"><i class="bi bi-check2"></i> ${esc(say('timing.save'))}</button>` : ''}
       </div>`);
   }
 
@@ -79,12 +79,12 @@ const Calibration = (() => {
     const first = run.clicks[0];
     const pos = run.position;
     const hint = run.state === 'error' ? run.error
-      : pos === null || pos < first - 0.3 ? `Get ready: the clicks start in ${Math.max(1, Math.ceil(first - (pos || 0)))}…`
-      : 'Tap along with the clicks';
+      : pos === null || pos < first - 0.3 ? say('timing.get_ready', { n: Math.max(1, Math.ceil(first - (pos || 0))) })
+      : say('timing.tap_along');
     $('cal-hint').textContent = hint;
     const n = run.clicks.length;
     $('cal-dots').innerHTML = Array.from({ length: n }, (_, i) => `<span class="cal-dot ${i < taps ? 'on' : ''}"></span>`).join('');
-    $('cal-estimate').textContent = run.delay_ms !== null && run.taps >= 3 ? `about ${run.delay_ms} ms` : '';
+    $('cal-estimate').textContent = run.delay_ms !== null && run.taps >= 3 ? say('timing.about', { ms: _ms(run.delay_ms) }) : '';
   }
 
   async function _poll() {
@@ -97,14 +97,14 @@ const Calibration = (() => {
       if (mine !== round) return;  // closed meanwhile
       if (!r.ok) {  // the run is gone (a server restart): say so, nothing more to follow
         run = null;
-        _body(`<p class="text-sm text-danger">${esc(j.error || 'The calibration stopped')}</p>`);
+        _body(`<p class="text-sm text-danger">${esc(j.error || say('timing.stopped'))}</p>`);
         return;
       }
       run = j;
     } catch (e) { /* offline for a moment: next time */ }
     if (mine !== round) return;
     if (run.state === 'done' || run.state === 'error') {
-      if (run.state === 'error') toast(run.error || 'The calibration stopped', 'error');
+      if (run.state === 'error') toast(run.error || say('timing.stopped'), 'error');
       _result();
       return;
     }
@@ -170,7 +170,7 @@ const Calibration = (() => {
     const who = name;
     try {
       const r = await _post('/api/calibration/save', { token: run.token });
-      toast(`Timing of ${who} set to ${r.delay_ms} ms`, 'success');
+      toast(say('timing.saved', { device: who, ms: _ms(r.delay_ms) }), 'success');
       if (mine === round) AppModal.hide('calibrate-modal');
       if (typeof renderDeviceSettings === 'function') renderDeviceSettings();
       pollPlayer();
@@ -191,7 +191,7 @@ const Calibration = (() => {
     _leave();
     udn = udn_;
     name = name_;
-    $('calibrate-title').textContent = `Timing of ${name}`;
+    $('calibrate-title').textContent = say('timing.title', { device: name });
     _intro();
     AppModal.show('calibrate-modal');
   }

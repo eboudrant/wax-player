@@ -5,46 +5,47 @@
 // ─────────────────────────────────────────────────────────────────
 
 const DeviceTest = (() => {
+  // The words are keys of texts (static/texts/), said when they are shown; the names of formats are the same in every language
   const STEPS = {
-    flac: 'FLAC', mp3: 'MP3', wav: 'WAV', aiff: 'AIFF', hires: 'FLAC 24/96', pause: 'Pause and resume', seek: 'Seek', next: 'Next track',
-    gapless: 'No gap between tracks', stop: 'Stop', volume: 'Volume', screen: 'Title and picture on its screen', standby: 'Standby and wake',
+    flac: 'FLAC', mp3: 'MP3', wav: 'WAV', aiff: 'AIFF', hires: 'FLAC 24/96', pause: 'devicetest.step_pause', seek: 'devicetest.step_seek', next: 'devicetest.step_next',
+    gapless: 'devicetest.step_gapless', stop: 'devicetest.step_stop', volume: 'devicetest.step_volume', screen: 'devicetest.step_screen', standby: 'devicetest.step_standby',
   };
   const ORDER = ['flac', 'mp3', 'wav', 'aiff', 'hires', 'pause', 'seek', 'next', 'gapless', 'volume', 'screen', 'stop', 'standby'];  // as they run
   // green: fine, orange: works but, red: does not work; grey says nothing about the device
   const RESULTS = {
-    ok: ['bi-check2 text-success', ''], failed: ['bi-x-lg text-danger', 'does not work'], gap: ['bi-exclamation-lg text-warning', 'a short gap'],
-    off: ['bi-dash-lg text-outline', "turned off in the device's settings"], no: ['bi-dash-lg text-outline', 'not on this device'],
-    skipped: ['bi-dash-lg text-outline', 'skipped'], untested: ['bi-exclamation-lg text-warning', 'could not be tried'],
+    ok: ['bi-check2 text-success', ''], failed: ['bi-x-lg text-danger', 'devicetest.result_failed'], gap: ['bi-exclamation-lg text-warning', 'devicetest.result_gap'],
+    off: ['bi-dash-lg text-outline', 'devicetest.result_off'], no: ['bi-dash-lg text-outline', 'devicetest.result_no'],
+    skipped: ['bi-dash-lg text-outline', 'devicetest.result_skipped'], untested: ['bi-exclamation-lg text-warning', 'devicetest.result_untested'],
   };
   const VERDICTS = {
-    pass: { icon: 'bi-check-circle-fill text-success', title: 'All good', line: 'Everything Wax Player needs works on this device.' },
-    limits: { icon: 'bi-exclamation-circle-fill text-warning', title: 'Works, with limits', line: 'Music plays on this device. What does not work is marked below.' },
-    problems: { icon: 'bi-x-circle-fill text-danger', title: 'Problems', line: 'This device does not play well with Wax Player yet.' },
+    pass: { icon: 'bi-check-circle-fill text-success', title: 'devicetest.pass', line: 'devicetest.pass_about', was: 'devicetest.was_pass' },
+    limits: { icon: 'bi-exclamation-circle-fill text-warning', title: 'devicetest.limits', line: 'devicetest.limits_about', was: 'devicetest.was_limits' },
+    problems: { icon: 'bi-x-circle-fill text-danger', title: 'devicetest.problems', line: 'devicetest.problems_about', was: 'devicetest.was_problems' },
   };
-  const counts = { q: 'How many beeps did you hear?', a: [['0', 'None'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']] };
+  const SCREEN = 'Device test';  // the title that the server gives the sound: the device shows it, so it is never translated
+  const replay = ['replay', 'devicetest.play_again'];
+  const counts = { q: 'devicetest.ask_beeps', a: [['0', 'devicetest.beeps_none'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']] };
   const QUESTIONS = {
-    beeps: { ...counts, a: [...counts.a, ['replay', 'Play again']] },
-    again: { ...counts, q: 'Once more: how many beeps now?' },
-    paused: { q: 'Did the tone stop for a moment, then go on?',
-      a: [['yes', 'Yes'], ['no', 'No, it kept playing'], ['stopped', 'It never came back'], ['replay', 'Play again']] },
-    pitch: { q: 'It jumped ahead. Is the tone high or low now?', a: [['high', 'High'], ['low', 'Low'], ['none', 'I hear nothing']] },
-    ready: { q: 'Now a gap between two tracks',
-      more: 'You will hear one long tone, about 20 seconds. It is two tracks: at the line on the bar, the second takes over. Listen whether the tone breaks off there, even for a moment.',
-      a: [['play', 'Play it']] },
-    steady: { q: 'Did the tone break off at the line?',
-      a: [['steady', 'No, one long tone'], ['gap', 'Yes, for a moment'], ['stopped', 'Yes, and it never came back'], ['replay', 'Play again']] },
-    quieter: { q: 'Did it get quieter?', a: [['yes', 'Yes'], ['no', 'No']] },
-    screen: { q: "Does the device's own screen show \"Device test\" and a picture?", picture: true, a: [['yes', 'Yes'], ['no', 'No'], ['none', 'It has no screen']] },
-    standby: { q: 'Last one: may it go to standby and wake up again? Its amplifier may click.', a: [['yes', 'Yes, try it'], ['skip', 'Skip']] },
+    beeps: { ...counts, a: [...counts.a, replay] },
+    again: { ...counts, q: 'devicetest.ask_again' },
+    paused: { q: 'devicetest.ask_paused', a: [['yes', 'devicetest.yes'], ['no', 'devicetest.paused_no'], ['stopped', 'devicetest.paused_stopped'], replay] },
+    pitch: { q: 'devicetest.ask_pitch', a: [['high', 'devicetest.pitch_high'], ['low', 'devicetest.pitch_low'], ['none', 'devicetest.pitch_none']] },
+    ready: { q: 'devicetest.ask_ready', more: 'devicetest.ready_about', a: [['play', 'devicetest.ready_play']] },
+    steady: { q: 'devicetest.ask_steady',
+      a: [['steady', 'devicetest.steady_no'], ['gap', 'devicetest.steady_gap'], ['stopped', 'devicetest.steady_stopped'], replay] },
+    quieter: { q: 'devicetest.ask_quieter', a: [['yes', 'devicetest.yes'], ['no', 'devicetest.no']] },
+    screen: { q: 'devicetest.ask_screen', picture: true, a: [['yes', 'devicetest.yes'], ['no', 'devicetest.no'], ['none', 'devicetest.screen_none']] },
+    standby: { q: 'devicetest.ask_standby', a: [['yes', 'devicetest.standby_yes'], ['skip', 'devicetest.standby_skip']] },
   };
   const LISTEN = {  // while it plays, before a question
-    pause: 'A low tone plays. In a moment it pauses by itself.', seek: 'The tone jumps ahead: listen whether it is high or low.',
-    next: 'One long tone. Does it break off at the line?', volume: 'A tone, then it should get quieter.', stop: 'It goes quiet.',
+    pause: 'devicetest.listen_pause', seek: 'devicetest.listen_seek', next: 'devicetest.listen_next', volume: 'devicetest.listen_volume', stop: 'devicetest.listen_stop',
   };
   const SOUNDS = {  // under the bar: what its mark is (server/devicetest.py, follow)
-    gap: 'second track', jump: 'jumps to here', quieter: 'turned down here', pause: 'paused here',
+    gap: 'devicetest.mark_gap', jump: 'devicetest.mark_jump', quieter: 'devicetest.mark_quieter', pause: 'devicetest.mark_pause',
   };
-  const PAUSE = { paused: 'Paused now: it should be quiet.', again: 'It goes on: you should hear the tone again.' };
+  const PAUSE = { paused: 'devicetest.now_paused', again: 'devicetest.goes_on' };
+  /** What a key says; a name that is no key ("FLAC", "2") stays as it is. */
+  const _said = (key = '', values) => (key.startsWith('devicetest.') ? say(key, values) : key);
   const MODAL = 'devicetest-modal';
   let device = null;  // as /api/renderers gives it
   let run = null;
@@ -65,7 +66,7 @@ const DeviceTest = (() => {
           <div class="p-5 space-y-4">
             <div class="flex items-center justify-between gap-3">
               <h3 id="devicetest-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
-              <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+              <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="${esc(say('common.close'))}"><i class="bi bi-x-lg text-sm"></i></button>
             </div>
             <div id="devicetest-body"></div>
           </div>
@@ -80,7 +81,7 @@ const DeviceTest = (() => {
     clearTimeout(poll);
     round++;
     if (run?.state === 'running') {
-      _post('stop', { token: run.token }).then(() => toast('Test stopped: your music is back')).catch(() => {});
+      _post('stop', { token: run.token }).then(() => toast(say('devicetest.stopped'))).catch(() => {});
     }
     run = null;
   }
@@ -95,19 +96,19 @@ const DeviceTest = (() => {
     const off = !!(device.capabilities || {}).volume;
     const asleep = device.power === 'standby';  // woken first, apart from the start: the beeps never come as a surprise
     _body(`
-      <p class="text-sm text-on-surface">Wax Player plays soft beeps on <b>${esc(device.name)}</b> and asks what you hear. It takes about 4 minutes: stay near it.</p>
+      <p class="text-sm text-on-surface">${sayHtml('devicetest.intro', { device: device.name }, { device: v => `<b>${v}</b>` })}</p>
       <ul class="text-xs text-outline mt-3 space-y-1.5 list-disc pl-4">
-        <li>What plays now stops and comes back afterwards, at the same place.</li>
-        <li>${off ? 'Wax Player cannot change the volume here: <b class="text-on-surface">turn your amplifier down first</b>, then up until you hear the beeps.'
-          : 'The volume is never turned up. If it is loud now, turn it down first.'}</li>
-        <li>Nothing is sent anywhere. You may send the result yourself afterwards.</li>
+        <li>${esc(say('devicetest.intro_back'))}</li>
+        <li>${off ? sayHtml('devicetest.intro_amplifier', { first: say('devicetest.amplifier_first') }, { first: v => `<b class="text-on-surface">${v}</b>` })
+          : esc(say('devicetest.intro_volume'))}</li>
+        <li>${esc(say('devicetest.intro_private'))}</li>
       </ul>
-      ${asleep ? `<p class="text-sm text-on-surface mt-4"><i class="bi bi-moon-stars text-outline mr-1.5" aria-hidden="true"></i>${esc(device.name)} is asleep.</p>` : ''}
+      ${asleep ? `<p class="text-sm text-on-surface mt-4"><i class="bi bi-moon-stars text-outline mr-1.5" aria-hidden="true"></i>${esc(say('devicetest.asleep', { device: device.name }))}</p>` : ''}
       ${error ? `<p class="text-sm text-danger mt-3">${esc(error)}</p>` : ''}
       <div class="flex justify-end gap-2 mt-6">
-        <button class="btn-ghost-new" data-dismiss="modal">Cancel</button>
-        ${asleep ? '<button id="devicetest-wake" class="btn-primary-new" data-on-click="DeviceTest.wake()"><i class="bi bi-power"></i> Wake it up</button>'
-          : '<button class="btn-primary-new" data-on-click="DeviceTest.start()"><i class="bi bi-play-fill"></i> Start</button>'}
+        <button class="btn-ghost-new" data-dismiss="modal">${esc(say('common.cancel'))}</button>
+        ${asleep ? `<button id="devicetest-wake" class="btn-primary-new" data-on-click="DeviceTest.wake()"><i class="bi bi-power"></i> ${esc(say('devicetest.wake'))}</button>`
+          : `<button class="btn-primary-new" data-on-click="DeviceTest.start()"><i class="bi bi-play-fill"></i> ${esc(say('common.start'))}</button>`}
       </div>`);
   }
 
@@ -125,7 +126,7 @@ const DeviceTest = (() => {
     const udn = device.udn;
     const b = $('devicetest-wake');
     b.disabled = true;
-    b.textContent = 'Waking up…';  // a few seconds
+    b.textContent = say('devicetest.waking');  // a few seconds
     let error = '';
     let all = null;
     try {
@@ -145,8 +146,9 @@ const DeviceTest = (() => {
   function _list(results, current = '', redo = false) {
     return `<ul class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs">${ORDER.map(s => {
       const [icon, note] = RESULTS[results[s]] || [s === current ? 'bi-volume-up-fill text-primary' : 'bi-circle text-outline-v', ''];
+      const name = esc(_said(STEPS[s])), again = esc(say('devicetest.check_again', { check: _said(STEPS[s]) }));
       return `<li class="flex items-baseline gap-2" data-step="${s}" data-result="${esc(results[s] || '')}"><i class="bi ${icon}" aria-hidden="true"></i>
-        <span class="${results[s] || s === current ? 'text-on-surface' : 'text-outline'}">${STEPS[s]}${note ? ` <span class="text-outline">· ${note}</span>` : ''}</span>${redo ? `<button class="devicetest-redo" data-check="${s}" title="Check again: ${STEPS[s]}" aria-label="Check again: ${STEPS[s]}"
+        <span class="${results[s] || s === current ? 'text-on-surface' : 'text-outline'}">${name}${note ? ` <span class="text-outline">· ${esc(say(note))}</span>` : ''}</span>${redo ? `<button class="devicetest-redo" data-check="${s}" title="${again}" aria-label="${again}"
           data-on-click="DeviceTest.start(this.dataset.check)"><i class="bi bi-arrow-repeat"></i></button>` : ''}</li>`;
     }).join('')}</ul>`;
   }
@@ -159,7 +161,7 @@ const DeviceTest = (() => {
         <p class="devicetest-here"></p>
       </div>
       <div id="devicetest-steps" class="border-t border-outline-v/20 pt-4"></div>
-      <div class="flex justify-end mt-5"><button class="btn-ghost-new" data-on-click="DeviceTest.stop()">Stop the test</button></div>`);
+      <div class="flex justify-end mt-5"><button class="btn-ghost-new" data-on-click="DeviceTest.stop()">${esc(say('devicetest.stop'))}</button></div>`);
     shown = '';
     bar = null;
     _show();
@@ -174,7 +176,7 @@ const DeviceTest = (() => {
     el.hidden = !s;
     if (!s) { bar = null; return; }
     const here = el.querySelector('.devicetest-here');
-    const text = s.kind === 'beeps' ? (s.over ? 'That was all of them' : 'Playing…') : s.paused ? 'paused' : s.cut === null ? '' : SOUNDS[s.kind];
+    const text = s.kind === 'beeps' ? say(s.over ? 'devicetest.all_beeps' : 'devicetest.playing') : s.paused ? say('devicetest.paused') : s.cut !== null && SOUNDS[s.kind] ? say(SOUNDS[s.kind]) : '';
     if (here.textContent !== text) here.innerHTML = text ? `<span>${esc(text)}</span>` : '';
     el.dataset.kind = s.kind;
     el.classList.toggle('is-on', s.kind === 'beeps' && !s.over);
@@ -212,20 +214,20 @@ const DeviceTest = (() => {
     shown = key;
     const q = run.ask && QUESTIONS[run.ask.kind];
     $('devicetest-ask').innerHTML = q ? `
-      <p class="text-base text-on-surface text-center">${esc(q.q)}</p>
-      ${q.more ? `<p class="text-sm text-outline text-center mt-2">${esc(q.more)}</p>` : ''}
-      ${q.picture ? `<div class="devicetest-screen" role="img" aria-label="What to look for"><img src="/static/icons/icon-512.png" alt=""><span>Device test</span></div>` : ''}
+      <p class="text-base text-on-surface text-center">${esc(say(q.q, { title: SCREEN }))}</p>
+      ${q.more ? `<p class="text-sm text-outline text-center mt-2">${esc(say(q.more))}</p>` : ''}
+      ${q.picture ? `<div class="devicetest-screen" role="img" aria-label="${esc(say('devicetest.screen_about'))}"><img src="/static/icons/icon-512.png" alt=""><span lang="en">${SCREEN}</span></div>` : ''}
       <div class="flex flex-wrap justify-center gap-2 mt-4">${q.a.map(([value, label]) =>
-        `<button class="filter-chip" data-value="${value}" data-on-click="DeviceTest.answer(this.dataset.value)">${esc(label)}</button>`).join('')}</div>`
-      : `<p class="text-base text-on-surface text-center"><i class="bi bi-ear text-primary mr-2" aria-hidden="true"></i>${esc(STEPS[step])}…</p>
-         <p class="text-sm text-on-surface text-center mt-2">${PAUSE[phase] || LISTEN[step] || 'Listen: a question follows.'}</p>`;
+        `<button class="filter-chip" data-value="${value}" data-on-click="DeviceTest.answer(this.dataset.value)">${esc(_said(label))}</button>`).join('')}</div>`
+      : `<p class="text-base text-on-surface text-center"><i class="bi bi-ear text-primary mr-2" aria-hidden="true"></i>${esc(_said(STEPS[step]))}…</p>
+         <p class="text-sm text-on-surface text-center mt-2">${esc(say(PAUSE[phase] || LISTEN[step] || 'devicetest.listen'))}</p>`;
   }
 
   function verdictHtml(verdict, results, redo = false) {
     const v = VERDICTS[verdict];
     return `
       <div class="flex items-center gap-3 mb-4"><i class="bi ${v.icon} text-3xl" aria-hidden="true"></i>
-        <div><p class="text-base text-on-surface">${v.title}</p><p class="text-xs text-outline">${v.line}</p></div></div>
+        <div><p class="text-base text-on-surface">${esc(say(v.title))}</p><p class="text-xs text-outline">${esc(say(v.line))}</p></div></div>
       ${_list(results, '', redo)}`;
   }
 
@@ -233,13 +235,13 @@ const DeviceTest = (() => {
     const t = _tested();
     const asleep = device.power === 'standby';
     _body(`${verdictHtml(t.verdict, t.steps, !asleep)}
-      <p class="text-xs text-outline mt-4">${asleep ? `<i class="bi bi-moon-stars mr-1.5" aria-hidden="true"></i>${esc(device.name)} is asleep: wake it up to check something again.`
-        : `<i class="bi bi-arrow-repeat mr-1.5" aria-hidden="true"></i>does one check again, on its own.${(device.capabilities || {}).volume ? ' Turn your amplifier down first.' : ''}`}</p>
+      <p class="text-xs text-outline mt-4">${asleep ? `<i class="bi bi-moon-stars mr-1.5" aria-hidden="true"></i>${esc(say('devicetest.asleep_again', { device: device.name }))}`
+        : `<i class="bi bi-arrow-repeat mr-1.5" aria-hidden="true"></i>${esc(say('devicetest.redo_about'))}${(device.capabilities || {}).volume ? ` ${esc(say('devicetest.redo_amplifier'))}` : ''}`}</p>
       ${error ? `<p class="text-sm text-danger mt-3">${esc(error)}</p>` : ''}
       <div class="flex flex-wrap justify-end gap-2 mt-6">
-        ${asleep ? '<button id="devicetest-wake" class="btn-ghost-new" data-on-click="DeviceTest.wake()"><i class="bi bi-power"></i> Wake it up</button>'
-          : '<button class="btn-ghost-new" data-on-click="DeviceTest.all()">Test everything again</button>'}
-        <button class="btn-primary-new" data-on-click="DeviceTest.report()"><i class="bi bi-send"></i> Send the report…</button>
+        ${asleep ? `<button id="devicetest-wake" class="btn-ghost-new" data-on-click="DeviceTest.wake()"><i class="bi bi-power"></i> ${esc(say('devicetest.wake'))}</button>`
+          : `<button class="btn-ghost-new" data-on-click="DeviceTest.all()">${esc(say('devicetest.all_again'))}</button>`}
+        <button class="btn-primary-new" data-on-click="DeviceTest.report()"><i class="bi bi-send"></i> ${esc(say('devicetest.send_more'))}</button>
       </div>`);
   }
 
@@ -259,21 +261,21 @@ const DeviceTest = (() => {
     } catch (e) {
       return toast(e.message, 'error');
     }
-    $('devicetest-title').textContent = 'Send the report';
+    $('devicetest-title').textContent = say('devicetest.send');
     _body(`
-      <p class="text-sm text-on-surface">Good or bad, it helps: others see whether this model works, and it can be certified. This is all that is sent:</p>
-      <textarea id="devicetest-report" readonly rows="9" spellcheck="false" aria-label="The report"
+      <p class="text-sm text-on-surface">${esc(say('devicetest.report_about'))}</p>
+      <textarea id="devicetest-report" readonly rows="9" spellcheck="false" aria-label="${esc(say('devicetest.report'))}"
         class="w-full mt-3 bg-surface-low border border-outline-v/40 rounded-md text-xs text-on-surface font-mono p-3">${esc(r.text)}</textarea>
-      ${r.volume_off ? `<p class="text-xs text-outline mt-2">The volume is off in your device's settings. That is your choice, not a fault: the report only says that this model's volume can be turned on or off.</p>` : ''}
-      ${r.name_in_model ? `<p class="text-xs text-danger mt-2">The model carries the name you see for this device. If that name is personal, do not send the report.</p>` : ''}
+      ${r.volume_off ? `<p class="text-xs text-outline mt-2">${esc(say('devicetest.report_volume'))}</p>` : ''}
+      ${r.name_in_model ? `<p class="text-xs text-danger mt-2">${esc(say('devicetest.report_name'))}</p>` : ''}
       ${r.ask_firmware ? `
-      <label class="flex flex-wrap items-center gap-3 mt-3 text-xs text-outline"><span>Firmware, if you know it (the maker's app says it)</span>
+      <label class="flex flex-wrap items-center gap-3 mt-3 text-xs text-outline"><span>${esc(say('devicetest.firmware'))}</span>
         <input id="devicetest-firmware" maxlength="60" value="${esc(r.firmware)}" data-on-input="DeviceTest.firmware()"
           class="w-40 bg-surface border border-outline-v/40 rounded-md text-xs text-on-surface py-1 px-2"></label>` : ''}
-      <p class="text-xs text-outline mt-3">GitHub opens with the report filled in, and you press Create there. You need a GitHub account. The report is public, with your GitHub name.</p>
+      <p class="text-xs text-outline mt-3">${esc(say('devicetest.github_about'))}</p>
       <div class="flex flex-wrap justify-end gap-2 mt-6">
-        <button class="btn-ghost-new" data-on-click="DeviceTest.copy()"><i class="bi bi-clipboard"></i> Copy</button>
-        <a class="btn-primary-new" id="devicetest-send" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" data-on-click="DeviceTest.reported()"><i class="bi bi-github"></i> Open GitHub</a>
+        <button class="btn-ghost-new" data-on-click="DeviceTest.copy()"><i class="bi bi-clipboard"></i> ${esc(say('devicetest.copy'))}</button>
+        <a class="btn-primary-new" id="devicetest-send" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" data-on-click="DeviceTest.reported()"><i class="bi bi-github"></i> ${esc(say('devicetest.github'))}</a>
       </div>`);
     AppModal.show(MODAL, { staticBackdrop: true });
   }
@@ -289,7 +291,7 @@ const DeviceTest = (() => {
       const r = await _post('report', { firmware: said }).catch(() => null);
       if ($('devicetest-firmware')?.value !== said) return;  // typed on, or closed
       wait(false);
-      if (!r) return toast('The firmware could not be added to the report', 'error');
+      if (!r) return toast(say('devicetest.firmware_failed'), 'error');
       $('devicetest-report').value = r.text;
       $('devicetest-send').href = r.url;
     }, 250);
@@ -298,11 +300,11 @@ const DeviceTest = (() => {
 
   async function copy() {
     const el = $('devicetest-report');
-    if (await copyText(el.value)) toast('Report copied', 'success');
+    if (await copyText(el.value)) toast(say('devicetest.copied'), 'success');
     else {
       el.focus();
       el.select();
-      toast('Report selected, copy it with the keyboard');
+      toast(say('devicetest.selected'));
     }
   }
 
@@ -320,7 +322,7 @@ const DeviceTest = (() => {
       if (run?.token !== token) return;  // closed meanwhile
       if (!r.ok) {  // the server restarted: nothing more to follow
         run = null;
-        return _first('The test stopped before its end.');
+        return _first(say('devicetest.broke_off'));
       }
       run = j;
     } catch (e) { /* offline for a moment: next time */ }
@@ -331,7 +333,7 @@ const DeviceTest = (() => {
     } else if (run.state === 'done') {
       _result();
     } else {
-      const why = run.error || 'The test stopped before its end.';
+      const why = run.error || say('devicetest.broke_off');
       run = null;
       _first(why);
     }
@@ -344,7 +346,7 @@ const DeviceTest = (() => {
     let began;
     run = null;
     document.querySelectorAll('#devicetest-body button:not([data-dismiss])').forEach(b => { b.disabled = true; });  // a double click is one start; every way on draws them anew
-    $('devicetest-title').textContent = 'Test this device';
+    $('devicetest-title').textContent = say('devicetest.title');
     try {
       began = await _post('start', step ? { step } : {}, udn);
     } catch (e) {
@@ -388,34 +390,34 @@ const DeviceTest = (() => {
     run = null;  // closing the page asks nothing more
     try { await _post('stop', { token }); } catch (e) { /* already over */ }
     if (mine === round) AppModal.hide(MODAL);
-    toast('Test stopped: your music is back');
+    toast(say('devicetest.stopped'));
   }
 
   async function _load(udn) {
     _leave();
     const all = await apiGet('/api/renderers').catch(() => null);
     device = all?.renderers.find(r => r.udn === udn);
-    if (!device) toast('Could not load the device', 'error');
+    if (!device) toast(say('devicetest.not_loaded'), 'error');
     else _modal();
     return !!device;
   }
 
   async function open(udn) {
     if (!await _load(udn)) return;
-    $('devicetest-title').textContent = 'Test this device';
+    $('devicetest-title').textContent = say('devicetest.title');
     _first();
     AppModal.show(MODAL, { staticBackdrop: true });  // a tap beside it must not end the test
   }
 
   // ── certified models (server/certified.py): people who own one tested it, and their reports were read ──
 
-  const _people = n => `${n} ${n === 1 ? 'person' : 'people'}`;
+  const _certified = whole => esc(say(whole ? 'devicetest.certified' : 'devicetest.certified_limits'));
 
   /** Beside a model's name, in the device picker. */
   function markHtml(d) {
     if (!d.certified || d.rooms?.length) return '';
     const whole = d.certified.status === 'certified';
-    const text = whole ? 'Certified for Wax Player' : 'Works with Wax Player, with limits';
+    const text = _certified(whole);
     return ` <i class="bi ${whole ? 'bi-patch-check-fill text-primary' : 'bi-patch-check text-outline'}" role="img" title="${text}" aria-label="${text}"></i>`;
   }
 
@@ -425,9 +427,9 @@ const DeviceTest = (() => {
     if (!d) return '';
     return `
       <div data-ask-test class="flex items-center gap-3 mt-3 px-3 py-2 rounded-lg bg-surface-low text-xs text-outline">
-        <span class="flex-1">${esc(d.model || d.name)} is not certified yet. Test it? About 4 minutes, soft beeps.</span>
-        <button class="text-primary hover:underline shrink-0" data-udn="${esc(d.udn)}" data-on-click="AppModal.hide('renderer-modal'); DeviceTest.open(this.dataset.udn)">Test it</button>
-        <button class="shrink-0 hover:text-on-surface" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.later(this)" aria-label="Do not ask again for this device"><i class="bi bi-x-lg"></i></button>
+        <span class="flex-1">${esc(say('devicetest.offer', { model: d.model || d.name }))}</span>
+        <button class="text-primary hover:underline shrink-0" data-udn="${esc(d.udn)}" data-on-click="AppModal.hide('renderer-modal'); DeviceTest.open(this.dataset.udn)">${esc(say('devicetest.offer_test'))}</button>
+        <button class="shrink-0 hover:text-on-surface" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.later(this)" aria-label="${esc(say('devicetest.offer_later'))}"><i class="bi bi-x-lg"></i></button>
       </div>`;
   }
 
@@ -443,13 +445,14 @@ const DeviceTest = (() => {
   function _certifiedHtml(c) {
     if (!c) return '';
     const whole = c.status === 'certified';
-    const not = Object.entries(c.not_ok).map(([s, v]) => (v === 'gap' ? 'A short gap between tracks'
-      : v === 'off' ? "The volume can be turned on or off in the device's settings" : `${STEPS[s]}: ${RESULTS[v][1]}`));
+    const known = ([s, v]) => v === 'gap' || v === 'off' || (STEPS[s] && RESULTS[v]);  // a newer server may know more checks
+    const not = Object.entries(c.not_ok).filter(known).map(([s, v]) => (v === 'gap' ? say('devicetest.certified_gap')
+      : v === 'off' ? say('devicetest.certified_off') : `${_said(STEPS[s])}: ${_said(RESULTS[v][1])}`));
     return `
       <div data-part="certified" class="w-full pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
         <i class="bi ${whole ? 'bi-patch-check-fill text-primary' : 'bi-patch-check text-outline'}" aria-hidden="true"></i>
-        <span class="text-sm text-on-surface">${whole ? 'Certified for Wax Player' : 'Works with Wax Player, with limits'}</span>
-        · <a class="hover:underline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">tested by ${_people(c.people)}</a>${c.firmware.length ? ` · firmware ${esc(c.firmware.join(', '))}` : ''}
+        <span class="text-sm text-on-surface">${_certified(whole)}</span>
+        · <a class="hover:underline" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(say('devicetest.tested_by', { n: c.people }))}</a>${c.firmware.length ? ` · ${esc(say('devicetest.certified_firmware', { versions: c.firmware.join(', ') }))}` : ''}
         ${not.length ? `<span class="block mt-1">${esc(not.join(' · '))}</span>` : ''}
       </div>`;
   }
@@ -458,14 +461,14 @@ const DeviceTest = (() => {
   function settingsHtml(d) {
     if (d.udn.startsWith('browser:')) return '';
     const t = d.tested && VERDICTS[d.tested.verdict] ? d.tested : null;
-    const day = t && new Date(t.at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+    const day = t && Texts.date(new Date(t.at * 1000), 'day_month');
     return `${_certifiedHtml(d.certified)}
       <div data-part="test" class="w-full flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 mt-2 border-t border-outline-v/20 text-xs text-outline">
-        <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">Device test</span> · ${t
-          ? `<i class="bi ${VERDICTS[t.verdict].icon}" aria-hidden="true"></i> tested on ${esc(day)}: ${VERDICTS[t.verdict].title.toLowerCase()}`
-          : `${d.certified ? '' : 'not certified yet. '}What works with Wax Player: about 4 minutes, soft beeps`}</span>
-        ${t ? `<button class="text-primary hover:underline" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.report(this.dataset.udn)">${t.reported ? 'Report opened on GitHub: again' : 'Send the report'}</button>` : ''}
-        <button class="text-primary hover:underline" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.open(this.dataset.udn)">${t ? 'Test again' : 'Test this device'}</button>
+        <span class="flex-1 min-w-[10rem]"><span class="text-sm text-on-surface">${esc(say('devicetest.name'))}</span> · ${t
+          ? `<i class="bi ${VERDICTS[t.verdict].icon}" aria-hidden="true"></i> ${esc(say(VERDICTS[t.verdict].was, { day }))}`
+          : `${d.certified ? '' : `${esc(say('devicetest.not_certified'))} `}${esc(say('devicetest.what_it_is'))}`}</span>
+        ${t ? `<button class="text-primary hover:underline" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.report(this.dataset.udn)">${esc(say(t.reported ? 'devicetest.sent_again' : 'devicetest.send'))}</button>` : ''}
+        <button class="text-primary hover:underline" data-udn="${esc(d.udn)}" data-on-click="DeviceTest.open(this.dataset.udn)">${esc(say(t ? 'devicetest.test_again' : 'devicetest.title'))}</button>
       </div>`;
   }
 

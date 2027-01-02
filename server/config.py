@@ -81,6 +81,14 @@ SCAN_INTERVAL_MIN = int(os.environ.get("SCAN_INTERVAL_MIN", 60))
 SCAN_CHECK_MIN = int(os.environ.get("SCAN_CHECK_MIN", 5))
 # Album editorial from MusicBrainz + Wikipedia after each scan (album titles and artists are sent to those services)
 METADATA_ONLINE = os.environ.get("METADATA_ONLINE", "1").lower() not in ("0", "false", "no", "off")
+
+
+def stays_offline(use: str) -> str:
+    """Why something cannot be had, and what to do: for a person. `use`: "To use podcasts"."""
+    how = "set METADATA_ONLINE=1 in its project file" if Path("/.dockerenv").exists() else "start it without --offline, and without METADATA_ONLINE=0"
+    return f"This server is set to stay offline. {use}, {how}."
+
+
 METADATA_LANG = os.environ.get("METADATA_LANG", "en")  # Wikipedia language, English as the fallback
 
 # Renderers: only devices whose manufacturer/model/name contains this are listed ("" = every MediaRenderer, the default)

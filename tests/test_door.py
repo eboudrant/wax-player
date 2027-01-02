@@ -142,6 +142,7 @@ class NobodyGetsIn(Doors):
         self.assertIn(b" 401 ", self.raw(ok))
         self.assertIn(b" 431 ", self.raw("GET /api/status HTTP/1.1\r\nHost: x\r\n" + f"X-A: {'a' * 7000}\r\n" * 5 + "\r\n"))
         self.assertIn(b" 431 ", self.raw(f"GET /api/status HTTP/1.1\r\nX-A: {'a' * 40000}\r\n\r\n"))
+        self.assertIn(b" 431 ", self.raw(f"GET /{'a' * 20000} HTTP/1.1\r\nX-A: {'a' * 20000}\r\n\r\n"), "the first line counts as well")
 
     def test_the_log_has_an_end(self):
         lines, now = door._Lines("requests of people who are not signed in"), 600.0
@@ -271,6 +272,12 @@ class HandlerDecisionsTest(unittest.TestCase):
                 self.assertEqual(door._Headers(io.BytesIO(b"abcdefghij\n")).readline(most), got)
             with self.assertRaises(http.client.LineTooLong):
                 door._Headers(io.BytesIO(b"x" * 30)).readline()
+            self.assertEqual(door._Headers(io.BytesIO(b"abcdefghij\n"), b"GET / X\r\n").readline(), b"abcdefghij\n")
+            for first in (b"GET /a X\r\n", b"x" * 20, b"x" * 50):  # the first line counts as well, also one that is longer than all
+                rest = io.BytesIO(b"abcdefghij\n" * 9)
+                with self.assertRaises(http.client.LineTooLong):
+                    door._Headers(rest, first).readline()
+                self.assertLessEqual(rest.tell(), max(0, 20 - len(first)) + 1)
 
     def test_who_is_counted_as_which_person(self):
         device = {"device": "abc", "address": "", "profile": "p"}

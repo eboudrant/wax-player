@@ -58,6 +58,7 @@ object outward {
     val EPISODE = Kind(1_000_000_000, 30.0, false, false, threading.BoundedSemaphore(4))
 
     var SOUND = Kind(600_000_000, 1800.0, true, false, threading.BoundedSemaphore(1))  // all of an episode, for its outline (server/episodewave.py)
+    val TELL = Kind(1024, 10.0, true, false, threading.BoundedSemaphore(1))  // not in Python: a message for a relay (server/tell.kt). Of its answer only the status is read
 
     val _SAFE = "".join((0x21 until 0x7F).map { it.toChar().toString() })  // what stays as it is in an address
     val _LABEL = re.compile("[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
@@ -426,6 +427,36 @@ object outward {
             }
             kind.room.release()
             throw e
+        }
+    }
+
+    /** Not in Python. Gives `data`, JSON, to an address of ours, the same strict way, and says the status that came back. No redirect is followed, and nothing of the answer
+     * is read but its first line and headers. */
+    fun post(address: String, data: ByteArray, kind: Kind = TELL): Int {
+        val until = time.monotonic() + kind.seconds
+        if (!kind.room.acquire(timeout = kind.seconds)) {
+            throw Refused("busy")
+        }
+        var connection: http.client.HTTPConnection? = null
+        try {
+            val (host, target) = _read(address)
+            val line = _connect(host, until)
+            connection = _Connection(host, 443)
+            connection.sock = line as socket.socket
+            connection.request("POST", target, data, dictOf("User-Agent" to USER_AGENT, "Accept-Encoding" to "identity", "Content-Type" to "application/json"))
+            val response = connection.getresponse()
+            response.close()
+            return response.status
+        } catch (e: TimeoutError) {
+            throw Refused("slow")
+        } catch (e: Exception) {
+            if (e is OSError || e is http.client.HTTPException || e is ValueError) throw Refused("answer")
+            throw e
+        } finally {
+            if (connection != null) {
+                connection.close()
+            }
+            kind.room.release()
         }
     }
 

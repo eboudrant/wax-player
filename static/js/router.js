@@ -27,6 +27,7 @@ function navigateTo(view) {
   if (leaving !== view && !['album', 'playlist', 'podcast'].includes(view)) window.scrollTo(0, _viewScroll[_scrollKey(view)] || 0);
   if (leaving !== 'library' && view === 'library' && browseMode === 'playlists') Playlists.draw();
   if (leaving !== 'library' && view === 'library' && browseMode === 'podcasts') Podcasts.draw();
+  PageTitle.look();
   CoverFlight.home(cover);
   if (leaving === 'album' && view === 'library' && _currentAlbum) Keys.home(_currentAlbum.id);
 }

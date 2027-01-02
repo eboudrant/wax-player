@@ -19,7 +19,7 @@ const Shortcuts = (() => {
     return [
       ...home([{ name: 'Theme', icon: 'bi-palette', says: nameOf(WaxDesign.themes, WaxDesign.theme()), list: themes }]),
       { name: 'Text size', icon: 'bi-fonts', says: nameOf(WaxDesign.textSizes, WaxDesign.textSize()), list: sizes },
-      ...(Sleep.choices().length ? [{ name: 'Sleep timer', icon: 'bi-moon-stars', says: Sleep.says(), list: Sleep.choices }] : []),
+      ...(Sleep.choices().length ? [{ name: say('sleep.timer'), icon: 'bi-moon-stars', says: Sleep.says(), list: Sleep.choices }] : []),
       ..._fullScreen(),
     ];
   }

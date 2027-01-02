@@ -39,7 +39,7 @@ class WorkflowsTest(unittest.TestCase):
         """Each job has a time limit, and what is slow is not here."""
         ci = (GITHUB / "workflows" / "ci.yml").read_text().split("\njobs:\n")[1]
         jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*|  #.*)?\n)+)", ci, re.M))
-        limits = {}
+        limits, after = {}, {}
         for name, job in jobs.items():
             with self.subTest(job=name):
                 self.assertNotIn("runs-on: macos", job)
@@ -47,9 +47,14 @@ class WorkflowsTest(unittest.TestCase):
                 self.assertTrue(m, "a time limit")
                 if "if: github.event_name == 'push'" not in job:
                     limits[name] = int(m[1])
-        last = limits.pop("screenshot-tests")  # waits for the others
+                    after[name] = re.findall(r"[\w-]+", m[1]) if (m := re.search(r"^    needs: \[?([^\]\n]*)", job, re.M)) else []
         self.assertGreater(len(limits), 5)
-        self.assertLess(max(limits.values()) + last, 15)
+
+        def ends(name: str) -> int:  # with all that it waits for
+            return limits[name] + max(map(ends, after[name]), default=0)
+
+        self.assertIn("kotlin-pair", after["screenshot-tests"])
+        self.assertLess(max(map(ends, limits)), 15)
 
     def test_no_workflow_runs_on_a_mac(self):
         """A Mac's minutes cost ten times those of Linux."""

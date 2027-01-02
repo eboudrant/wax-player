@@ -8,12 +8,18 @@ const OUTSIDE = (typeof document !== 'undefined' && document.documentElement?.da
 
 // Each browser has an id (kept in localStorage) and plays on the device it chose (server/player.py zones). Player
 // requests name both, so the server answers about that device: X-Wax-Client and X-Wax-Zone.
+let waxClientIsNew = false;  // it has no id yet: opened here for the first time, or all that it knew was cleared
 const WAX_CLIENT = (() => {
   const key = OUTSIDE ? `wp.browserId.${OUTSIDE}` : 'wp.browserId';  // somebody else who signs in here has another queue
   let v = localStorage.getItem(key);
   if (!v || !/^[A-Za-z0-9_-]{8,64}$/.test(v)) {
     v = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
     localStorage.setItem(key, v);
+    waxClientIsNew = true;
+  }
+  if (localStorage.getItem('wp.firstOpening')) {  // the server had no answer then: this one decides (rooms.js)
+    waxClientIsNew = true;
+    localStorage.removeItem('wp.firstOpening');
   }
   return v;
 })();
@@ -34,11 +40,29 @@ const WaxZone = (() => {
       if (OUTSIDE) return;
       if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone');
       localStorage.removeItem('wp.zoneBy');
+      localStorage.removeItem('wp.zoneBegan');
+      localStorage.removeItem('wp.firstOpening');
     },
     show(udn) {
       if (OUTSIDE) return;
       localStorage.setItem('wp.zoneBy', tab);
       localStorage.setItem('wp.zone', udn);
+    },
+    /** A new browser begins with itself. Until a device is chosen, a room that it is shown is no choice (rooms.js). */
+    begin() {
+      this.set(`browser:${WAX_CLIENT}`);
+      localStorage.setItem('wp.zoneBegan', '1');
+    },
+    /** Whether a new browser begins with itself could not be decided: at the next opening, unless something is chosen or pressed before. */
+    later: () => localStorage.setItem('wp.firstOpening', '1'),
+    began: () => !!localStorage.getItem('wp.zoneBegan'),
+    /** Something was pressed here. In a room that was only shown, that is a choice: it stays. */
+    used() {
+      localStorage.removeItem('wp.firstOpening');
+      const at = this.get();
+      if (!this.began() || at === `browser:${WAX_CLIENT}`) return;
+      this.show(at);
+      localStorage.removeItem('wp.zoneBegan');
     },
   };
 })();

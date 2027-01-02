@@ -10,7 +10,7 @@
 # What it must be told:
 #   KOTLIN_NATIVE  the folder of the compiler (bin/konanc is in it)
 #   OUT            a folder for all that it makes
-#   C_LIBS         a folder with include/ and lib/: OpenSSL 3 as .a files, and for Linux SQLite and zlib too, made with a glibc no newer than the compiler's
+#   C_LIBS         a folder with include/ and lib/: OpenSSL 3 as .a files, and for Linux one of OpenSSL (linux.sh), SQLite and zlib, made with a glibc no newer than the compiler's
 # What it may be told:
 #   TARGET         macos_arm64 (as it is), linux_x64, linux_arm64. For Linux KONAN_DATA_DIR/dependencies must have the gcc of that system
 #   FAST=1         not made fast: a quick build, to look for mistakes
@@ -58,6 +58,7 @@ interop() {
     X=(-compiler-option -Qn) A="" from=$C_LIBS def=$K/base/src/native/cinterop/$n.def; [ $n = zlib ] && X+=(-no-default-libs)
     # on a Mac zlib is the system's, and SQLite when there is no SQLITE_SOURCE; for Linux all three go into the program
     case $T-$n in
+      linux*-openssl) A=libopenssl.a ;; # both in one (linux.sh)
       *-openssl) A="libssl.a libcrypto.a" ;;
       linux*-sqlite) A=libsqlite3.a ;;
       linux*-zlib) A=libz.a ;;
