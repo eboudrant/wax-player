@@ -1144,4 +1144,67 @@ Texts.add('en', {
   'setup.online_hint': 'Your library is scanned next',
   'setup.not_saved': 'Could not save the setup',
   'setup.scanning': 'Scanning your music',
+
+  // ── the Now Playing screen and the bar at the foot (static/js/nowplaying.js, index.html) ──
+  // the name of the screen, as a screen reader says it
+  'player.now': 'Now playing',
+  // the button that opens it
+  'player.screen': 'Now playing screen',
+  'common.close_esc': 'Close (Esc)',
+  // spoken only: the place in the track, "1:23 of 4:05"
+  'player.time_of': '{at} of {length}',
+  'player.seek': 'Seek',
+  'player.previous': 'Previous',
+  'player.next': 'Next',
+  'player.volume': 'Volume',
+  'player.volume_about': 'Volume (drag, or scroll anywhere on this screen)',
+  'player.quieter': 'Quieter',
+  'player.louder': 'Louder',
+  'player.shortcuts': 'Shortcuts',
+  // in the place of a title: the device plays something that is not from here, and does not say what
+  'player.another_source': 'Another source',
+  // in the place of a title, with the line under it, while nothing plays
+  'player.queued': { one: '{n} track queued', other: '{n} tracks queued' },
+  'player.press_play': 'Press play to start',
+  'player.nothing': 'Nothing playing',
+  'player.choose_album': 'Choose an album in the library',
+  // the cover turns over and shows them
+  'player.details': 'The album\'s details',
+  'player.show_details': 'Show the album\'s details',
+  'player.about_episode': 'About this episode',
+  'player.show_cover': 'Show the cover',
+  // the two level meters with needles, as large as the cover
+  'player.big_meters': 'Big meters',
+  'player.level_left': 'Left level',
+  'player.level_right': 'Right level',
+  'player.meters_library': 'The meters follow the tracks of your library',
+  // small words in a list of facts, so no capital: the volume is changed a little so that all albums sound as loud. {gain}: "+1.5"
+  'player.levelling': 'levelling: measuring this album',
+  'player.levelled_by': 'levelled {gain} dB',
+  'player.levelled': 'levelled',
+  'player.track_of': 'Track {number} of {total}',
+  'player.disc_of': 'Disc {number} of {total}',
+  // {name}: a disc's own title
+  'player.disc_of_named': 'Disc {number} of {total}, {name}',
+  'count.plays': { one: '{n} play', other: '{n} plays' },
+  'device.this_browser': 'This browser',
+  'device.choose': 'Choose a device',
+  'device.choose_about': 'Choose the device to play on',
+
+  // ── the lyrics on that screen (static/js/lyrics.js) ──
+  'lyrics.lyrics': 'Lyrics',
+  // the button that goes back to the line that is sung
+  'lyrics.current': 'Current line',
+  'lyrics.failed': 'The lyrics did not come. Trying again.',
+
+  // ── the library while it loads and is scanned (static/js/init.js) ──
+  // {error}: from the server, in English
+  'library.scan_failed': 'Scan failed: {error}',
+  'library.reads': 'Wax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a).',
+  'library.nothing_in': 'Nothing found in {folder}',
+  // in the place of the number of albums: the server does not answer
+  'library.offline': 'Offline',
+  'library.resyncing': 'Re-syncing the library',
+  'library.no_scan': 'Could not start a scan',
+  'library.not_loaded': 'Could not load the library',
 });
