@@ -223,7 +223,8 @@ test('Wax is black, and all its letters are easy to read', () => {
 
 test('the figures of Stats: the cases, on the page\'s own code', () => {
   const c = json('cases/stats.json');
-  const page = vm.createContext({ Acts, localStorage: { getItem: () => null, setItem() {} } });
+  const page = vm.createContext({ Acts, Intl, localStorage: { getItem: () => null, setItem() {} } });
+  for (const f of ['js/texts.js', 'texts/en.js']) vm.runInContext(fs.readFileSync(path.join(SHARED, '../static', f), 'utf8'), page);
   vm.runInContext(fs.readFileSync(path.join(SHARED, '../static/js/stats.js'), 'utf8'), page);
   const same = (a, b, what) => assert.equal(JSON.stringify(a), JSON.stringify(b), what);  // made in the page's own world: other Arrays
   for (const [n, text] of c.times) assert.equal(page._hours(n), text);
