@@ -214,8 +214,10 @@ const Updates = (() => {
       log = await apiGet('/api/log');
     } catch {
       box.innerHTML = '';
+      MemoryChart.row();
       return;
     }
+    MemoryChart.row(log.memory);
     const at = l => `<span class="text-on-surface-v">${esc(l.at.slice(0, 10) === log.today ? l.at.slice(11) : l.at)}</span>  ${esc(l.text)}`;
     box.innerHTML = `<p class="settings-sub">${esc(say('updates.log'))}</p>
       <div class="bg-surface-low rounded-lg px-4 py-3">
