@@ -3756,7 +3756,7 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     await expect(bubble).not.toHaveClass(/on/);
     await input.focus();
     await expect(bubble).toHaveClass(/on/);
-    await expect(input).toHaveAttribute('aria-describedby', 'why-say');
+    await expect(input).toHaveAttribute('aria-description', 'Turn on Wax Everywhere first.');
     await page.keyboard.press('Space');
     await expect(input).not.toBeChecked();
     if (info.project.name === 'desktop') {
@@ -3769,6 +3769,40 @@ test.describe('Nothing cut, covered or in a colour of the browser', () => {
     expect(sent).toEqual([]);
     await box.getByRole('link', { name: 'Wax Everywhere' }).click();
     await expect(page).toHaveURL(/#settings\/outside$/);
+  });
+
+  test('why a button is locked is seen above its dialog, and goes when the keyboard goes on', async ({ page }) => {
+    await openLibrary(page, { live: true });
+    await page.locator('#browse-tabs [data-mode="playlists"]').click();
+    const names = async name => {
+      await expect(page).toHaveURL(/#library\/playlists$/);
+      await expect(page.locator('#browse-body [data-playlist]').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => { Playlists.make(); });
+      await expect(page.locator('#playlist-name')).toHaveClass(/active/);
+      const save = page.locator('#playlist-name-save'), bubble = page.locator('#why-say');
+      await page.locator('#playlist-name-field').fill('');
+      await save.click({ force: true });
+      await expect(bubble).toHaveText('Type a name first.');
+      expect(await bubble.evaluate(b => {  // nothing lies over it
+        b.style.pointerEvents = 'auto';
+        const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        b.style.pointerEvents = '';
+        return top === b;
+      })).toBe(true);
+      await page.locator('#playlist-name-field').focus();
+      await expect(bubble).not.toHaveClass(/on/);
+      await page.keyboard.press('Enter');  // the form's button is locked: nothing is sent
+      await expect(bubble).toHaveClass(/on/);
+      await page.locator('#playlist-name-field').fill(name);
+      await expect(bubble).not.toHaveClass(/on/);
+      await save.click();
+      await expect(page.locator('#playlist-name')).not.toHaveClass(/active/);
+    };
+    await names('For the harbour');
+    await expect(page).toHaveURL(/#playlist\//);  // it opens
+    await page.goto('/#library/playlists');
+    await names('For the night');  // the same button once more
   });
 
   test('Up next: the length of a track is whole, whatever its names', async ({ page }) => {
@@ -8392,7 +8426,7 @@ test.describe('new versions (updates.js)', () => {
     await say({ ...SELF, can_update: false, auto: { ...AUTO, available: false } });
     await page.goto('/#settings/updates');
     await expect(page.locator('#updates-auto input')).toBeDisabled();
-    await expect(page.locator('#updates-auto')).toContainText('Needs "Tell me about new versions"');
+    await expect(page.locator('#updates-auto')).toContainText('Turn on "Tell me about new versions" first.');
   });
 
   test('a page left open over an update takes the new files, not while somebody types', async ({ page }) => {
@@ -8454,7 +8488,7 @@ test.describe('new versions (updates.js)', () => {
     await page.goto('/#settings/updates');
     await expect(page.locator('#updates-check input')).toBeDisabled();
     await expect(page.locator('#updates-check input')).not.toBeChecked();
-    await expect(page.locator('#updates-check')).toContainText('Offline mode');
+    await expect(page.locator('#updates-check')).toContainText('This server is set to stay offline. To look for new versions, set METADATA_ONLINE=1 in its project file.');
     await expect(page.locator('[data-settings-sum="updates"]')).toHaveText('1.2.3 · not checked');
   });
 

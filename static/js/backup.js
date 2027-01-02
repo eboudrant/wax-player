@@ -28,7 +28,7 @@ async function renderBackupSettings(saved = [], opened = false) {
   clearTimeout(_backupAgain);
   if (st.running) _backupAgain = setTimeout(_backupOver, 10000);
   const lan = b.local;
-  const why = lan ? '' : 'Only on your local network.', locked = Locked.html(why), off = lan ? '' : 'disabled aria-describedby="backup-lan"';
+  const why = lan ? '' : 'You can do this only on your local network.', locked = Locked.html(why), off = lan ? '' : 'disabled aria-describedby="backup-lan"';
   const last = st.last_ok
     ? `Last backup ${_backupWhen(st.last_ok)} · ${fmtSize(st.last_size || 0)}`
     : 'No backup yet';
@@ -56,7 +56,7 @@ async function renderBackupSettings(saved = [], opened = false) {
     <div id="backup-now-row" class="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface-low rounded-lg px-4 py-3">
       <i class="bi bi-cloud-arrow-up text-xl text-primary"></i>
       <span class="flex-1 min-w-[12rem] text-sm text-on-surface">${last}<span class="block text-xs text-outline">${where ? `to ${where}` : 'turn a destination on first'}</span></span>
-      <button id="backup-now" class="btn-primary-new" ${Locked.html(why || (st.running ? 'A backup is being made.' : !s.local_on && !s.drive_on ? 'Choose first where backups go: turn on one below.' : ''))} data-on-click="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
+      <button id="backup-now" class="btn-primary-new" ${Locked.html(why || (st.running ? 'A backup is being made.' : !s.local_on && !s.drive_on ? 'Turn on a place for backups below first.' : ''))} data-on-click="backupNow(this)"><i class="bi bi-cloud-arrow-up"></i> Back up now</button>
     </div>
     ${error}
     ${lan ? '' : '<p id="backup-lan" class="text-xs text-amber">Backups can only be changed, downloaded or restored from your local network.</p>'}

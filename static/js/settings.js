@@ -491,7 +491,7 @@ function _showExperiment(x, s) {
   document.getElementById(x.box).classList.remove('hidden');
   document.getElementById(x.box).innerHTML = `
     <label class="flex items-center gap-4">
-      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs ${s.off ? 'text-on-surface-v' : 'text-outline'} mt-0.5">${s.off ? _whyOff(s.off) : x.says}</span></span>
+      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${x.says}</span>${s.off ? `<span class="block text-xs text-on-surface mt-1">${_whyOff(s.off)}</span>` : ''}</span>
       <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${Locked.html(!s.on && s.off)} data-on-change="setExperiment(this, '${x.path}')">
     </label>`;
   if (!EXPERIMENTS.includes(x)) return;
@@ -745,7 +745,7 @@ async function renderTrash() {
   document.getElementById('settings-removal').classList.toggle('hidden', !t.trash_files);  // the Careful box: only with something to empty
   SettingsNav.tidy({ trash: t.trash_files });
   document.getElementById('trash-usage').textContent = `Trash: ${t.trash_files} file${t.trash_files === 1 ? '' : 's'}, ${fmtSize(t.trash_size)}. Restore them by hand, or empty it.`;
-  Locked.set(document.getElementById('trash-empty'), _canRemove() ? '' : !t.local ? 'Only on your local network.' : 'Wax Player can only read the music folder. To empty the trash, give it write access.');
+  Locked.set(document.getElementById('trash-empty'), _canRemove() ? '' : !t.local ? 'You can do this only on your local network.' : 'Wax Player can only read the music folder. To empty the trash, give it write access.');
 }
 
 function _removalHelp(t) {

@@ -504,6 +504,7 @@ const Playlists = (() => {
     const field = $('playlist-name-field');
     field.value = name;
     $('playlist-name-save').textContent = button;
+    $('playlist-name-save').disabled = false;  // the name before was sent with it
     typed();
     AppModal.show('playlist-name');
     field.focus();

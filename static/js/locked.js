@@ -11,21 +11,21 @@ const Locked = (() => {
   let tapped = false; // shown by a click: the mouse going away does not close it
 
   /** What a control that is drawn gets: `<button ${Locked.html(why)} data-on-click=...>`. '' without a reason: it is not locked. */
-  const html = why => (why ? `aria-disabled="true" aria-describedby="why-say" data-why="${esc(why)}"` : '');
+  const html = why => (why ? `aria-disabled="true" aria-description="${esc(why)}" data-why="${esc(why)}"` : '');
 
   function set(el, why) {
     if (!why) {
       if (!el.dataset.why) return;
       el.removeAttribute('data-why');
       el.removeAttribute('aria-disabled');
-      if (el.getAttribute('aria-describedby') === 'why-say') el.removeAttribute('aria-describedby');
+      el.removeAttribute('aria-description');
       if (of === el) hide();
       return;
     }
     if (el.dataset.why === why) return;
     el.dataset.why = why;
     el.setAttribute('aria-disabled', 'true');
-    if (!el.hasAttribute('aria-describedby')) el.setAttribute('aria-describedby', 'why-say');
+    el.setAttribute('aria-description', why);
     if (of === el) _show(el);
   }
 
@@ -79,21 +79,25 @@ const Locked = (() => {
     });
     document.addEventListener('focusin', e => {
       const el = _at(e);
-      if (el) _show(el);
-      else if (of && !tapped) hide();
+      if (!el) return hide();
+      if (el !== of) tapped = false;
+      _show(el);
     });
-    document.addEventListener('focusout', () => { if (of && !tapped) hide(); });
+    document.addEventListener('focusout', () => { if (!tapped) hide(); });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape' || !of) return;
       hide();
       e.stopPropagation();  // the dialog under it stays
     }, true);
     window.addEventListener('scroll', () => {  // the bubble goes with it: the keyboard's focus scrolls a control into sight
-      const at = of?.getBoundingClientRect();
-      if (at) at.bottom < 0 || at.top > window.innerHeight ? hide() : _show(of);
+      if (!of) return;
+      const at = of.getBoundingClientRect();
+      if (!of.getClientRects().length || at.bottom < 0 || at.top > window.innerHeight) hide();
+      else _show(of);
     }, { capture: true, passive: true });
     window.addEventListener('resize', hide);
-    new MutationObserver(() => { if (of && !(of.isConnected && of.dataset.why)) hide(); }).observe(document.body, { childList: true, subtree: true });  // drawn again meanwhile
+    window.addEventListener('hashchange', hide);
+    new MutationObserver(() => { if (of && !(of.isConnected && of.dataset.why && of.getClientRects().length)) hide(); }).observe(document.body, { childList: true, subtree: true });  // drawn again meanwhile
   }
 
   if (typeof document !== 'undefined' && document.getElementById('why-say')) _listen();

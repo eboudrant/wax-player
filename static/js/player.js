@@ -37,7 +37,7 @@ function _rendererLabel() {
 function _rendererRowHtml({ selected, onclick = 'selectRenderer(this.dataset.udn)', icon, name, subHtml, udn = '', gone = false, asleep = false }) {
   return `
     <button class="flex-1 min-w-0 w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors hover:bg-surface-high/60"
-            data-udn="${esc(udn)}" data-on-click="${onclick}" ${selected ? 'aria-current="true"' : ''} ${Locked.html(gone && 'It does not answer. Turn it on, or look whether it is on the same network.')}>
+            data-udn="${esc(udn)}" data-on-click="${onclick}" ${selected ? 'aria-current="true"' : ''} ${Locked.html(gone && 'This device does not answer. Check that it is on, and on the same network.')}>
       <i class="bi ${icon} ${selected && !gone ? 'text-primary' : 'text-outline'} ${gone ? 'opacity-[0.45]' : ''} text-xl"></i>
       <span class="flex-1 min-w-0">
         <span class="play-on-name block text-sm truncate ${gone ? 'opacity-70' : ''}">${esc(name)}</span>${asleep ? '<span class="sr-only">Asleep</span>' : ''}

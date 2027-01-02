@@ -303,7 +303,7 @@ docker rm wax-player</pre></details>`;
     const s = state, a = s.auto;
     if (!s.self_update || !s.release) return '';
     const off = !a.available || !s.local;
-    const why = !a.available ? 'Turn on "Tell me about new versions" first.' : !s.local ? 'Only on your local network.'
+    const why = !a.available ? 'Turn on "Tell me about new versions" first.' : !s.local ? 'You can do this only on your local network.'
       : 'When nothing plays. Large changes wait for your click.';
     return `<div id="updates-auto" class="bg-surface-low rounded-lg px-4 py-3 mt-2 ${off ? 'opacity-60' : ''}">
         <label class="flex items-start gap-3 ${off ? '' : 'cursor-pointer'}">

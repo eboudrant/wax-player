@@ -61,7 +61,6 @@
   <!-- a scan goes on: what it does in words, under the mouse or after a tap (scan-says.js) -->
   <button id="scan-progress" type="button" class="scan-progress hidden" data-on-click="ScanSays.toggle()" aria-expanded="false"><span class="scan-bar" style="width:0%"></span><span class="scan-now" aria-hidden="true"></span><span class="scan-say"></span></button>
   <p id="scan-over" class="sr-only" role="status"></p>
-  <div id="why-say" class="why-say" role="status"></div>  <!-- why a control is locked (locked.js) -->
 </header>
 
 <!-- ── VIEW: LIBRARY ───────────────────────────────────────── -->
@@ -1027,6 +1026,9 @@
     </div>
   </div>
 </div>
+
+<!-- why a control is locked (locked.js). A child of the body, to lie above every dialog; a screen reader has the reason from the control itself -->
+<div id="why-say" class="why-say" aria-hidden="true"></div>
 
 <!-- volume level shown in the middle of the screen while it changes -->
 <div id="volume-osd" class="volume-osd" aria-hidden="true">

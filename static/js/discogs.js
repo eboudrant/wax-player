@@ -34,7 +34,7 @@ async function renderDiscogsSettings(again = false) {
     return;
   }
   if (again && _discogsInUse()) return _discogsLater();
-  const locked = Locked.html(!d.local && 'Only on your local network.'), off = d.local ? '' : 'disabled aria-describedby="discogs-lan"';
+  const locked = Locked.html(!d.local && 'You can do this only on your local network.'), off = d.local ? '' : 'disabled aria-describedby="discogs-lan"';
   const s = d.search || {};
   const looking = s.running ? `Looking for missing links: ${s.done.toLocaleString()} of ${s.total.toLocaleString()} albums, ${s.found.toLocaleString()} found`
     : s.total ? `Last search: ${s.found.toLocaleString()} link${s.found === 1 ? '' : 's'} found for ${s.done.toLocaleString()} album${s.done === 1 ? '' : 's'}` : '';
