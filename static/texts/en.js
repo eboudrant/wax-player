@@ -1,6 +1,7 @@
 // The page's texts in English, the language that the others are made from. Keys by the part of the page; how they are used: static/js/texts.js.
 // A text is a whole sentence. The exceptions are {when} of the sleep timer and of Wax Everywhere, {weekdays} and {slot} of the
-// statistics, {detail} of the timing and {first} of the device test, pieces that French and Spanish can put there as they are: do not copy them.
+// statistics, {detail} of the timing and {first} of the device test, and sets.can_compare, compare.the_left and compare.the_right, pieces that French and
+// Spanish can put there as they are: do not copy them.
 // A note for who translates stands above a text that needs one: where it is, what a value is, whether it is only spoken by a screen reader.
 Texts.add('en', {
   // ── the sleep timer, in the device picker and in the ... menu (static/js/sleep.js) ──
@@ -826,6 +827,70 @@ Texts.add('en', {
   'common.back_esc': 'Back (Esc)',
   'common.open': 'Open',
   'common.undo': 'Undo',
+  // a line of a list: one place up or down
+  'common.move_up': 'Move up',
+  'common.move_down': 'Move down',
+  // shown over the six dots of a line: press opens "Move up" and "Move down"
+  'common.move_how': 'Move: drag it, press it, or the arrow keys',
+  // ── two albums side by side (static/js/compare.js) ──
+  // the button, and the page's title
+  'compare.title': 'Compare',
+  // spoken behind '{n} selected'
+  'sets.can_compare': ', you can compare them',
+  'compare.loading': 'Loading',
+  'compare.failed': 'The albums could not be loaded',
+  // {title}: an album
+  'compare.left_name': 'Left: {title}',
+  'compare.right_name': 'Right: {title}',
+  'compare.play_left': 'Play, left: {title}',
+  'compare.play_right': 'Play, right: {title}',
+  'compare.about_left': 'About the left album: {title}',
+  'compare.about_right': 'About the right album: {title}',
+  // the names of facts
+  'compare.quality': 'Quality',
+  'compare.length': 'Length',
+  'compare.genre': 'Genre',
+  'compare.label': 'Record label',
+  'compare.tags': 'Tags',
+  'compare.folder': 'Folder',
+  'compare.added': 'Added',
+  'compare.cover': 'Cover',
+  'compare.track_name': 'Tracks',
+  // spoken only, the name of the table with the label, the tags, the folder
+  'compare.facts_name': 'Facts',
+  'compare.play_name': 'Plays',
+  'compare.unknown': 'Not known',
+  // spoken behind the name of a fact that differs, and behind a value: {value} is the other album's
+  'compare.different': 'different',
+  'compare.the_left': ', the left one: {value}',
+  'compare.the_right': ', the right one: {value}',
+  'compare.other_cover': 'Other cover',
+  // spoken only, after the sentence at the top
+  'compare.tracks_length': { one: '{n} track has another length.', other: '{n} tracks have another length.' },
+  'compare.tracks_quality': { one: '{n} track has another quality.', other: '{n} tracks have another quality.' },
+  'compare.tracks_place': { one: '{n} track is at another place.', other: '{n} tracks are at another place.' },
+  // {names}: names of facts, as "Length, Genre"
+  'compare.also': 'Also different: {names}.',
+  // the sentence at the top
+  'compare.none': 'No track is the same.',
+  'compare.some': { one: '{n} track is the same.', other: '{n} tracks are the same.' },
+  'compare.only_each': '{left} only on the left, {right} only on the right.',
+  'compare.same': { one: 'The same {n} track.', other: 'The same {n} tracks.' },
+  'compare.same_one_title': { one: 'The same {n} track, with another title.', other: 'The same {n} tracks, one with another title.' },
+  'compare.same_titles': { one: 'The same {n} track, with another title.', other: 'The same {n} tracks, {titles} with another title.' },
+  // {title}: a track
+  'compare.more_one_left': 'The left one has 1 more: {title}.',
+  'compare.more_one_right': 'The right one has 1 more: {title}.',
+  'compare.more_left': { one: 'The left one has {n} more.', other: 'The left one has {n} more.' },
+  'compare.more_right': { one: 'The right one has {n} more.', other: 'The right one has {n} more.' },
+  // a row of the tracks
+  'compare.row': 'Row {n}',
+  'compare.only_here': 'Only here',
+  'compare.not_here': 'Not on this one',
+  'compare.other_title': 'Other title',
+  'compare.other_length': 'Other length',
+  'compare.other_quality': 'Other quality',
+  'compare.other_place': 'Other place',
   // the library's tabs and tags in an order of one's own. {name}: a tab or a tag, {n}, {of}: its place
   'order.how': 'Hold, right-click or press Shift+F10 to change the order',
   'order.left': 'Move left',
@@ -904,10 +969,8 @@ Texts.add('en', {
   'playlists.file_gone': 'Its file is gone',
   'playlists.lost': { one: '{n} track is no longer in the library. It is skipped.', other: '{n} tracks are no longer in the library. They are skipped.' },
   'playlists.lost_remove': { one: 'Remove it', other: 'Remove them' },
-  // a handle to drag a line by
-  'playlists.move': 'Move',
-  // spoken only, at that handle: the keys that move it
-  'playlists.move_about': 'Move {title}: arrow keys, up or down',
+  // spoken only, at the handle to drag a line by
+  'playlists.move_about': 'Move {title}',
   // spoken only, after it was moved: its place now
   'playlists.moved': '{title}: {n} of {total}',
   // short messages
@@ -980,8 +1043,7 @@ Texts.add('en', {
   'sets.order_albums': 'as chosen',
   'sets.order_hand': 'by hand',
   // spoken only, at the handle of a line: {title} is a disc or a track
-  'sets.move': 'Move {title}: drag, or the arrow keys',
-  'sets.move_about': 'Drag to change the order',
+  'sets.move': 'Move {title}',
   // spoken only. {n}: "3", or "3-4"
   'sets.name_of': 'Name of disc {n}',
   'sets.take_out': 'Take out',
