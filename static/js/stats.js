@@ -287,9 +287,10 @@ function _overTimeHtml(s) {
   const labelEvery = Math.max(1, Math.ceil(series.length / 6));
   const nothing = say('stats.nothing_played');
   const last = series.findLastIndex(b => b.seconds);
+  const names = series.map(b => _bucketLabel(b.date, grain, true));  // once, for the bubbles and the table
   const cols = series.map((b, i) => {
     const h = b.seconds ? Math.max(1.5, (b.seconds / top) * 100) : 0;
-    const tip = `${_bucketLabel(b.date, grain, true)}|${b.seconds ? _hours(b.seconds) : nothing}${b.listens ? ` · ${say('count.tracks', { n: b.listens })}` : ''}`;
+    const tip = `${names[i]}|${b.seconds ? _hours(b.seconds) : nothing}${b.listens ? ` · ${say('count.tracks', { n: b.listens })}` : ''}`;
     return `<div class="tl-col" ${_mark(tip, i === last)}><span style="height:${h}%"></span></div>`;
   }).join('');
   const xlabels = series.map((b, i) => (i % labelEvery === 0 ? `<span style="left:${((i + 0.5) / series.length) * 100}%">${esc(_bucketLabel(b.date, grain))}</span>` : '')).join('');
@@ -311,7 +312,7 @@ function _overTimeHtml(s) {
       <p>${esc(say('stats.empty_left_out'))}</p>
       <table><caption>${about}</caption>
         <thead><tr><th scope="col">${esc(say(`stats.grain_${grain}`))}</th><th scope="col">${esc(say('stats.col_heard'))}</th><th scope="col">${esc(say('stats.col_tracks'))}</th></tr></thead>
-        <tbody>${series.filter(b => b.seconds).map(b => `<tr><th scope="row">${esc(_bucketLabel(b.date, grain, true))}</th><td>${esc(_hours(b.seconds))}</td><td>${esc(Texts.number(b.listens))}</td></tr>`).join('')}</tbody></table>
+        <tbody>${series.map((b, i) => (!b.seconds ? '' : `<tr><th scope="row">${esc(names[i])}</th><td>${esc(_hours(b.seconds))}</td><td>${esc(Texts.number(b.listens))}</td></tr>`)).join('')}</tbody></table>
     </div>`;
 }
 
