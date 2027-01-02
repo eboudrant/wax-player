@@ -205,22 +205,4 @@ class ScanTest : TestCase() {
             assertNotIn("Zirrelwind", (root / f).readBytes().decode("latin-1"))
         }
     }
-
-    // only for the pull request: how much longer a scan takes. Goes away again
-    @Test fun test_seventeen_thousand_tracks() {
-        val told = mutableListOf<String>()
-        for (a in 0 until 1_700) for (t in 0 until 10) put("Big/Album $a/$t.flac")
-        scanner.scan()
-        fun took(what: String) {
-            val times = (1..5).map { val b = time.monotonic(); scanner.scan(); time.monotonic() - b }.sorted()
-            told.add("LOOK $what: ${times.map { x -> (x * 1000).toInt() }} ms")
-        }
-        took("off")
-        lyrics.turnOn(true)
-        took("on, no lyrics")
-        for (a in 0 until 1_700) for (t in 0 until 10) put("Big/Album $a/$t.lrc", "[00:01.00]x")
-        val b = time.monotonic(); scanner.scan(); told.add("LOOK on, 17,000 new: ${((time.monotonic() - b) * 1000).toInt()} ms")
-        took("on, 17,000 known")
-        assertEqual(told.joinToString("; "), "")
-    }
 }

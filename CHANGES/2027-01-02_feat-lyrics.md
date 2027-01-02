@@ -16,6 +16,8 @@ experiment.
 
 ## Verification
 - `test_lyrics.kt`, and the cases for clients in `server-kotlin/shared/cases/lyrics.json`. Every word in them is invented.
+- A scan of 17,000 tracks where nothing changed, on GitHub's machine, five times each, the middle one: 0.9 s turned off, 0.7 s on without any lyrics, 1.1 s on with a file for each
+  track. So with none there is no difference to see, and with all of them 0.2 s more. Not measured on a NAS.
 
 ## Files modified
 - `server-kotlin/server/src/main/kotlin/server/` (`lyrics.kt`, `scanner.kt`, `database.kt`, `player.kt`, `handler.kt`, `door.kt`, `hello.kt`), `server-kotlin/shared/`,
