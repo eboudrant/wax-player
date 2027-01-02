@@ -30,6 +30,12 @@ class Pretend : http.server.BaseHTTPRequestHandler() {
         pretended.answers.getValue(path.split("?")[0])(this)
     }
 
+    /** Not in Python: what is given to an address of ours. */
+    override fun doPOST() {
+        rfile.read(int(headers["Content-Length"] ?: "0"))
+        doGET()
+    }
+
     fun say(status: Int = 200, body: ByteArray = b(""), length: Int? = null, vararg headers: Pair<String, Any?>) {
         sendResponse(status)
         for ((k, v) in headers) {

@@ -28,7 +28,10 @@ ALLOWED = {
 }  # fmt: skip
 BY_NAME = {"public-domain": {"sqlite"}, "GPL-3.0-with-GCC-exception": {"gcc"}}  # allowed for these only
 # what is given to the linker, by the part it is of. glibc's are used from Debian, not inside (its start files by its own exception)
-LINKED = {"libssl.a": "openssl", "libcrypto.a": "openssl", "libsqlite3.a": "sqlite", "libz.a": "zlib", "-lsqlite3": "sqlite", "-lz": "zlib"}
+LINKED = {
+    "libopenssl.a": "openssl", "libssl.a": "openssl", "libcrypto.a": "openssl",
+    "libsqlite3.a": "sqlite", "libz.a": "zlib", "-lsqlite3": "sqlite", "-lz": "zlib",
+}  # fmt: skip
 GLIBC = {"-lc", "-lm", "-ldl", "-lrt", "-lpthread"}
 # what the Gradle builds take beside Kotlin's library: sqlite-jdbc is Java's SQLite, and no Java build is given out
 NOT_SHIPPED = {"libs.sqlite", 'project(":base")'}

@@ -50,6 +50,7 @@ object start {
     fun _podcasts() {
         episodewave.clean()
         podcasts.startBackground()
+        tell.startBackground()  // not in Python, and asleep
     }
 
     fun _devices() {
