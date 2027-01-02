@@ -248,7 +248,8 @@ Texts.add('en', {
   // a countdown in seconds
   'timing.get_ready': 'Get ready: the clicks start in {n}…',
   'timing.tap_along': 'Tap along with the clicks',
-  // a very large button, to tap in time
+  // a very large button, to tap in time. It is spoken as the text 'timing.tap_along' above, which must have this very word in it, in every language:
+  // who speaks to the computer says the word that is seen. The same for every button whose spoken name is longer than the word on it
   'timing.tap': 'Tap',
   'timing.about': 'about {ms}',
   'timing.too_few': 'Not enough taps to measure.',
