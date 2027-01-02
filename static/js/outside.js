@@ -258,7 +258,10 @@ const Outside = (() => {
     </div>`;
 
   /** Its line in the list: what it is for, as the name does not say so, and how it is. Beside a badge there is room for how it is alone. */
-  const _summary = ([alone, after], badge = '') => SettingsNav.summary('outside', badge ? say(alone, { n: _signedIn() }) : `${say('outside.sum')} · ${say(after, { n: _signedIn() })}`, badge);
+  const _summary = ([alone, after], badge = '') => {
+    const n = state.on && state.open ? _signedIn() : 0;  // without an admin PIN the server does not say who is in
+    SettingsNav.summary('outside', badge ? say(alone, { n }) : `${say('outside.sum')} · ${say(after, { n })}`, badge);
+  };
   const CLOSED = ['outside.sum_closed', 'outside.sum_closed_after'], OPEN = ['outside.sum_open', 'outside.sum_open_after'], FAILED = ['outside.sum_failed', 'outside.sum_failed_after'];
 
   function _draw(saved = null) {

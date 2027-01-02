@@ -14,8 +14,9 @@ The owner wants Wax Player in French and Spanish. First the page's texts get out
 
 ## Verification
 - Wax Everywhere and the invitation drawn by the code before and after, in 37 states with sample answers of the server, questions and messages included: the same words and the same HTML.
+- The page tests of this part in their container, 72 of them. They had found what the comparison missed: without an admin PIN the server does not say who is in, and the page counted them.
 - In the made-up language nothing but names and addresses is left in plain English, and nothing is wider than a phone.
 
 ## Files modified
 - `static/js/outside.js`, `static/js/invite.js`, `static/js/devicetest.js`, `static/js/texts.js`, `static/texts/en.js`, `static/index.html`
-- `tests/texts.test.js`, `tests/test_outside_guide.py` and its twin `test_outside_guide.kt` (the guide's words are compared with the texts), `CLAUDE.md`
+- `tests/screenshots/*/devicetest-result.png` (the sentence above), `tests/texts.test.js`, `tests/test_outside_guide.py` and its twin `test_outside_guide.kt` (the guide's words are compared with the texts), `CLAUDE.md`
