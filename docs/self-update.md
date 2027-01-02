@@ -55,7 +55,8 @@ app into a volume, and from then on the app's own updater replaces that copy. `d
 
 ### The image
 
-- `docker-entrypoint.sh` keeps its work: PUID and PGID, the data folder's owner, the message about an unreadable music folder.
+- `docker-entrypoint.sh` keeps its work: PUID and PGID, the data folder's owner, a new and empty one set to its owner when that one is refused, the message about an unreadable
+  music folder.
   Its last line then starts the launcher instead of the server.
 - `launcher/launcher.py`, standard library only, stays running as the container's first process. It starts the server as the NAS
   user (`subprocess` with `user=`, `group=`), passes Docker's stop on to it, and waits. The server's log goes through it,

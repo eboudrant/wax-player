@@ -81,7 +81,7 @@ try_data() {
   docker run --rm -v "$VOL-new:/data" "$IMAGE" sh -c 'stat -c "mode %a" /data; touch /data/x 2>/dev/null && rm /data/x && echo written; true' 2>&1
 }
 make() { docker run --rm --user 0 --entrypoint sh -v "$VOL-new:/data" "$IMAGE" -c "$1"; }
-make 'rm -rf /data/* /data/.[!.]*; mkdir /data/@eaDir; chown -R 1234:4321 /data; chmod 500 /data'
+make 'rm -rf /data/* /data/.[!.]*; mkdir /data/@eaDir; touch /data/.write-test; chown -R 1234:4321 /data; chmod 500 /data'
 said=$(try_data)
 echo "$said" | grep -q "^mode 700" && echo "$said" | grep -q "^written" && echo "$said" | grep -q "Properties > Permission" \
   || { echo "FAIL: an empty data folder was not set to its owner, or it was not said: $said"; exit 1; }
@@ -95,13 +95,20 @@ said=$(try_data)
 { echo "$said" | grep -q "^mode 777" && ! echo "$said" | grep -q "chmod"; } || { echo "FAIL: an empty data folder that works was changed: $said"; exit 1; }
 make 'chmod 500 /data'
 inside() { docker run --rm --entrypoint sh -v "$VOL-new:/data" "$IMAGE" -c "$1" 2>&1; }
-said=$(inside 'ln -s /data /link; DATA_DIR=/link docker-entrypoint.sh stat -c "mode %a" /data')
-{ echo "$said" | grep -q "^mode 500" && ! echo "$said" | grep -q "chmod"; } || { echo "FAIL: done through a link: $said"; exit 1; }
+for link in /link /link/ /link/.; do
+  said=$(inside "ln -s /data /link; DATA_DIR=$link docker-entrypoint.sh stat -c 'mode %a' /data")
+  { echo "$said" | grep -q "^mode 500" && ! echo "$said" | grep -q "chmod"; } || { echo "FAIL: done through the link $link: $said"; exit 1; }
+done
 # somebody who may make a file there and not delete it, and whom chmod does not help: nothing is left behind, so the folder stays empty
 said=$(inside 'printf "#!/bin/sh\\ncase \"\$*\" in *write-test*) : > /data/.write-test ;; esac; echo Permission denied; exit 1\\n" > /usr/local/bin/setpriv; chmod +x /usr/local/bin/setpriv
   docker-entrypoint.sh true; echo "left: $(ls -A /data)"')
 { echo "$said" | grep -q "did not help" && echo "$said" | grep -q "^left: @eaDir$"; } || { echo "FAIL: a file was left in the data folder: $said"; exit 1; }
+# somebody else's folder, as PUID names another user than made it: it stays theirs, at the second start as well
 make 'chown 55:66 /data; chmod 500 /data'
+for start in first second; do
+  said=$(docker run --rm -e PUID=1234 -e PGID=4321 -v "$VOL-new:/data" "$IMAGE" stat -c "%a %u:%g" /data 2>&1)
+  { echo "$said" | grep -q "^500 55:66$" && echo "$said" | grep -q "belongs to user 55"; } || { echo "FAIL: somebody else's data folder, at the $start start: $said"; exit 1; }
+done
 said=$(docker run --rm -e PUID=1234 -e PGID=4321 --read-only -v "$VOL-new:/data:ro" "$IMAGE" stat -c "mode %a" /data 2>&1)
 { echo "$said" | grep -q "^mode 500" && ! echo "$said" | grep -q "It is now"; } || { echo "FAIL: a read-only data folder: $said"; exit 1; }
 echo "ok: only an empty data folder is set to its owner"

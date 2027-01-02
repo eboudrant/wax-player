@@ -39,11 +39,13 @@ give() {
   fi
 }
 mkdir -p "$DATA"
+was=$(stat -c %u:%g "$DATA")  # whose it is, before it is given to our user
 give "$DATA"
 
 # A Synology can refuse a folder to the very user who made it: its own list of permissions counts there, and the folder's owner only in a folder without such a list,
 # which chmod takes away. So at a first start, and never else: an EMPTY data folder (a folder "@eaDir" is DSM's own) that its owner, our user, may not write in, tried by
 # writing, is set to that owner alone. A folder with anything in it, or one that works, keeps its permissions, whatever they are. This one folder, never what is in it, and never through a link.
+# One that was somebody else's (PUID names another user than made it) is given back to them as it was: chmod would shut them out of their own folder.
 may_write() {  # says why not. What it leaves is taken away by root: somebody may be allowed to make a file and not to delete it
   may=0
   LC_ALL=C setpriv --reuid "$PUID" --regid "$PGID" --clear-groups sh -c ': > "$1/.write-test" && rm -f "$1/.write-test"' sh "$DATA" 2>&1 || may=1
@@ -51,12 +53,18 @@ may_write() {  # says why not. What it leaves is taken away by root: somebody ma
   return $may
 }
 is_empty() {
-  inside=$(find "$DATA" -mindepth 1 -maxdepth 1 ! -name @eaDir -print 2>/dev/null) && [ -z "$inside" ]
+  inside=$(find "$DATA" -mindepth 1 -maxdepth 1 ! -name @eaDir ! -name .write-test -print 2>/dev/null) && [ -z "$inside" ]
 }
-if [ -d "$DATA" ] && [ ! -L "$DATA" ] && is_empty && [ "$(stat -c %u "$DATA")" = "$PUID" ] && ! why=$(may_write); then
+no_link() {
+  (cd "$DATA" 2>/dev/null && [ "$(pwd)" = "$(pwd -P)" ])
+}
+if no_link && is_empty && ! why=$(may_write); then
   case "$why" in
     *"Permission denied"*)
-      if ! chmod 700 "$DATA" 2>/dev/null; then
+      if [ "${was%:*}" != "$PUID" ]; then
+        chown "$was" "$DATA" 2>/dev/null || true
+        echo "Wax Player: user $PUID:$PGID may not write in the data folder, which is new and empty and belongs to user ${was%:*}. It stays theirs, with its permissions as they were." >&2
+      elif ! chmod 700 "$DATA" 2>/dev/null; then
         echo "Wax Player: user $PUID:$PGID may not write in the data folder, which is new and empty, and its permissions could not be changed" >&2
       else
         if may_write >/dev/null; then
