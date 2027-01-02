@@ -65,3 +65,15 @@ test('the chosen period and step are said, and the keyboard stays on the step', 
   await expect(page.getByRole('button', { name: 'Week', exact: true })).toBeFocused();
   await expect(page.getByRole('table', { name: 'Time heard per week' })).toHaveCount(1);
 });
+
+test('at 200% on a phone the square with the focus and its bubble are above the player bar', async ({ page }) => {
+  await page.setViewportSize({ width: 195, height: 422 });
+  await open(page);
+  await page.locator('.hm [tabindex="0"]').evaluate(el => el.focus({ focusVisible: true }));
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'End']) await page.keyboard.press(key);
+  await page.waitForTimeout(200);
+  const [mark, bubble, bar] = await Promise.all(['.hm [tabindex="0"]', '#chart-tip', '#now-playing'].map(s => page.locator(s).boundingBox()));
+  expect(mark.y + mark.height).toBeLessThanOrEqual(bar.y);
+  expect(bubble.y + bubble.height).toBeLessThanOrEqual(mark.y + 1);
+  expect(bubble.x + bubble.width).toBeLessThanOrEqual(195);
+});

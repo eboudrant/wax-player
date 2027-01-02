@@ -308,10 +308,10 @@ function _overTimeHtml(s) {
     </div>
     <div class="tl-x" aria-hidden="true">${xlabels}</div>
     <div class="sr-only">
+      <p>${esc(say('stats.empty_left_out'))}</p>
       <table><caption>${about}</caption>
         <thead><tr><th scope="col">${esc(say(`stats.grain_${grain}`))}</th><th scope="col">${esc(say('stats.col_heard'))}</th><th scope="col">${esc(say('stats.col_tracks'))}</th></tr></thead>
         <tbody>${series.filter(b => b.seconds).map(b => `<tr><th scope="row">${esc(_bucketLabel(b.date, grain, true))}</th><td>${esc(_hours(b.seconds))}</td><td>${esc(Texts.number(b.listens))}</td></tr>`).join('')}</tbody></table>
-      <p>${esc(say('stats.empty_left_out'))}</p>
     </div>`;
 }
 

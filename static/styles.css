@@ -367,7 +367,7 @@ body { overscroll-behavior: none; }
 
 /* ── THE KEYBOARD ON CARDS AND ROWS (keys.js) ───────────────
    the title has the focus, the ring goes round what it stands for; what a mouse sees when it is over a row, a keyboard sees too */
-[data-act], .pl-handle, .person-handle { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
+[data-act], .pl-handle, .person-handle, [data-marks] [data-tip] { scroll-margin: 7rem 0 13rem; }  /* clear of the top bar and the player bar */
 .queue-drawer [data-act] { scroll-margin: 3rem 0; }
 [data-act="row"]:focus { outline: none; }
 /* the keyboard's place, in the theme's colour instead of the browser's blue; :where: any rule of its own for something wins */
