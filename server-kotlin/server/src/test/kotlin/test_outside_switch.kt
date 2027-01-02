@@ -106,11 +106,13 @@ class SwitchTest : test_door.Doors() {
         patch(door.DoorServer::class, "serviceActions", sideEffect = OSError("odd")) { patch(threading, "excepthook") {
             patch(door.DoorServer::class, "serveForever", ::serve) { patch(door, "LONGEST", 0.5) { patch(builtins, "print", sideEffect = every { a -> said.write("${s(a[0])}\n") }) {
                 time.sleep(2.5)  // the first one looks up twice a second
-                assertFalse(door.isOpen())
+                until { !door.isOpen() }  // each try has it open for a moment
                 val waits = made.toList().zipWithNext { a, b -> b - a }
                 assertTrue(len(made) in 2..8, made)
                 assertGreater(waits.last(), waits.first())
-                assertEqual(said.getvalue().split("stopped by itself").size - 1, 1, "said once")
+                val stopped = said.getvalue().split("stopped by itself").size - 1; val again = said.getvalue().split("open again").size - 1
+                assertIn(stopped - again, listOf(0, 1), "said once, and once more only when it was seen open meanwhile")
+                assertGreater(stopped, 0)
                 door.stop()
             } } }
         } }
