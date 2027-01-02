@@ -27,7 +27,7 @@ function page() {
   const box = {
     document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [], createElement: () => element(''), addEventListener: none, body: el('body'), hidden: false },
     window: {}, requestAnimationFrame: none, setTimeout: () => 0, clearTimeout: none, performance, Date, Math, JSON, AbortController, AbortSignal, encodeURIComponent,
-    WaxZone: { get: () => p.zone }, waxHeaders: h => h, openNowPlaying: none, drawerTab: 'queue',
+    WaxZone: { used() {}, get: () => p.zone }, waxHeaders: h => h, openNowPlaying: none, drawerTab: 'queue',
     BrowserPlayer: { udn: 'browser:x', press: () => false, comeHere: async () => true, position: () => null, untold: () => false, onState: none },
     Acts: { add: none }, playedEdge: () => 0, Asleep: { hasDevice: async () => true, far: () => false, halted: none, update: none }, Profiles: { heard: none, byMark: () => '' },
     Jam: { queue: none, runsHere: () => false, drawer: none, steps: () => null, mark: () => '' }, Sleep: any, Podcasts: any, Bookmarks: any, CoverColors: any, Playlists: any, PlayingIcon: any, Waveform: any, NowPlaying: any, Marquee: any, Keys: { keep: (at, draw) => draw() },

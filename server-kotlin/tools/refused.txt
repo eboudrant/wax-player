@@ -19,13 +19,13 @@ POST /api/backup/drive/(?:client|connect) | open here: needs Google
 POST /api/outside/(?:check|prove) | open: needs the way back in from outside
 
 # needs a device at home that can do it
-(?:GET|POST) /api/devicetest(?:/(?:start|answer|stop|report|reported|later))? | open: the fake player is not offered for the test of a device
-(?:GET|HEAD) /devicetest/<file> | open: its sounds are only there during that test
-POST /api/renderers/(?:meters|power) | open: needs a device with a standby, or with meters
-POST /api/calibration/save | open: needs taps that agree
-GET /api/player/art | open: needs a device that plays from another source
+(?:GET|POST) /api/devicetest(?:/(?:start|answer|stop|report|reported|later))? | needs a player whose time runs: tools/devices.sh
+(?:GET|HEAD) /devicetest/<file> | its sounds are only there during that test: tools/devices.sh
+POST /api/renderers/(?:meters|power) | needs a player, for power one with a standby: tools/devices.sh
+POST /api/calibration/save | needs taps that agree: tools/devices.sh
+GET /api/player/art | needs a player that plays from another source: tools/devices.sh
 
 # needs a launcher
 POST /api/update(?:/(?:auto|auto/not|back|settings))? | needs a launcher: the parts `launcher` and `starter`
 # more than one album that is there twice
-POST /api/library/remove/batch | open: the sample music has no two such albums
+POST /api/library/remove/batch | the sample music has no two such albums: tools/devices.sh has

@@ -16,6 +16,9 @@ second of four parts, as GitHub's checks do it. `-Pcoverage`: which
 lines and branches of each server file ran, as a table and in `build/reports/coverage.json`, with the fields of the Python server's
 `tools/covered.py` and under its file names. Results: `*/build/test-results/eachClass/`.
 
+**On GitHub** the check **Kotlin** (`.github/workflows/ci.yml`) compiles everything and runs these tests on four machines, a quarter each, in about 5 minutes. What the tests
+said is kept with a run that failed. The program for Linux is built by hand so far.
+
 **Without a network**: `./gradlew fetch` once with the internet, then `./gradlew test --offline`.
 
 ## The program for Linux

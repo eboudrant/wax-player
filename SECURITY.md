@@ -7,6 +7,7 @@ The same button is in this repository's security tab. You need a GitHub account.
 
 - What somebody could do with it, and from where: the home network, a web page opened at home, or the internet.
 - The steps to see it happen.
+- Which server: the one of the releases, in Python, or the one in `server-kotlin/`, which no release has yet. Reports about both are welcome.
 - The version in Settings > Updates (App, and Base if it is shown), and how Wax Player runs: Docker, or from the source.
 
 Leave out passwords, tokens and anything private from your own server.

@@ -90,7 +90,8 @@ const Bookmarks = (() => {
     const now = await sent;
     if (my !== person) return undefined;
     waits--;
-    if (!now) missed = true;
+    if (now) YourBookmarks.changed();
+    else missed = true;
     if (!waits && missed) {
       missed = false;
       read();
@@ -338,12 +339,17 @@ const Bookmarks = (() => {
 
   function open(id) {
     const m = marks?.find(x => x.id === id);
-    if (!m) return;
+    if (m) edit(m, of.names);
+  }
+
+  /** `names`: of its episode; `gone`: that one is in its podcast no longer, and may not play. */
+  function edit(m, names) {
     if (queueIsOpen() && !window.matchMedia('(min-width: 1024px)').matches) closeQueue();  // it would lie over the dialog
-    edits = { ...m, ...of.names };
+    edits = { id: m.id, episode: m.episode, position: m.position, color: m.color, comment: m.comment, ...names };
+    $('bookmark-play').classList.toggle('hidden', !!names.gone);
     $('bookmark-title').textContent = `Bookmark at ${time(m)}`;
     $('bookmark-text').value = m.comment;
-    $('bookmark-who').classList.toggle('hidden', !!localStorage.getItem(_wrote()) || marks.some(x => x.comment));
+    $('bookmark-who').classList.toggle('hidden', !!localStorage.getItem(_wrote()) || !!m.comment || !!marks?.some(x => x.comment));
     $('bookmark-colors').innerHTML = COLORS.map(([c, name]) => `<label class="mark-color" data-color="${c}" title="${name}"><input type="radio" name="bookmark-color" value="${c}" aria-label="${name}" data-on-change="Bookmarks.pick(this.value)"${c === m.color ? ' checked' : ''}></label>`).join('');
     color = m.color;
     AppModal.show('bookmark-edit');
@@ -381,8 +387,8 @@ const Bookmarks = (() => {
     if (now === null && of?.id === m.episode && marks && !marks.some(x => x.id === m.id)) _keep([...marks, mark]);
     if (!now) return;
     Toasts.show({ text: `Bookmark at ${time(m)} removed`, kind: 'done', key: 'bookmark', action: ['Undo', async () => {
-      const again = { ...m, id: newId() };
-      if (await _send({ ...again }) && of?.id === m.episode) read();
+      const { gone, ...mark } = m;  // its podcast and title go along: an episode that left its feed is known by them
+      if (await _send({ ...mark, id: newId() }) && of?.id === m.episode) read();
     }] });
   }
 
@@ -460,7 +466,7 @@ const Bookmarks = (() => {
   }
 
   if ($('npf-marks')) init();
-  return { onState, read, add, toggle, open, fill, pick, save, remove, playIt, again, press, drag, lift, hover, next, hush: _hush };
+  return { onState, read, add, toggle, open, edit, jump: _jump, fill, pick, save, remove, playIt, again, press, drag, lift, hover, next, hush: _hush };
 })();
 
 Acts.of('Bookmarks', Bookmarks, 'add pick playIt remove save toggle');

@@ -139,7 +139,12 @@ class SettingsValuesTest : TestCase() {
     @Test fun test_why_there_is_no_look_for_new_versions() {
         assertIn("UPDATE_CHECK=0", listed(check = dictOf("locked" to true, "offline" to true))["update_check"]["off"])
         val s = listed(check = dictOf("offline" to true))["update_check"]
-        assertEqual(Pair(s["value"], s["off"]), Pair(false, "This server does not go online."))
+        assertEqual(Pair(s["value"], s["off"]), Pair(false, config.staysOffline("To look for new versions")))
+        for ((docker, how) in listOf(true to "set METADATA_ONLINE=1 in its project file.", false to "start it without --offline, and without METADATA_ONLINE=0.")) {
+            patch(Path::class, "exists", returnValue = docker) {
+                assertEqual(config.staysOffline("To use podcasts"), "This server is set to stay offline. To use podcasts, $how")
+            }
+        }
         assertFalse(listed(check = dictOf("on" to false))["update_check"]["value"])
     }
 
