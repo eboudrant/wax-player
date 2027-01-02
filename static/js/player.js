@@ -37,7 +37,7 @@ function _rendererLabel() {
 function _rendererRowHtml({ selected, onclick = 'selectRenderer(this.dataset.udn)', icon, name, subHtml, udn = '', gone = false, asleep = false }) {
   return `
     <button class="flex-1 min-w-0 w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left transition-colors hover:bg-surface-high/60"
-            data-udn="${esc(udn)}" data-on-click="${onclick}" ${selected ? 'aria-current="true"' : ''} ${gone ? 'disabled' : ''}>
+            data-udn="${esc(udn)}" data-on-click="${onclick}" ${selected ? 'aria-current="true"' : ''} ${Locked.html(gone && 'This device does not answer. Check that it is on, and on the same network.')}>
       <i class="bi ${icon} ${selected && !gone ? 'text-primary' : 'text-outline'} ${gone ? 'opacity-[0.45]' : ''} text-xl"></i>
       <span class="flex-1 min-w-0">
         <span class="play-on-name block text-sm truncate ${gone ? 'opacity-70' : ''}">${esc(name)}</span>${asleep ? '<span class="sr-only">Asleep</span>' : ''}
@@ -221,6 +221,7 @@ async function playerCommand(cmd, body = {}, patience = 0) {
   if (playerState?.renderer?.udn === BrowserPlayer.udn && BrowserPlayer.press(cmd)) return _pressedHere();
   if (PLAYS.has(cmd) && !await BrowserPlayer.comeHere()) return;
   try {
+    WaxZone.used();
     const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
       signal: patience ? AbortSignal.timeout?.(patience) : undefined,
@@ -265,12 +266,14 @@ const REPEAT_LABEL = { off: 'Repeat: off', all: 'Repeat: the whole queue', one: 
 /** The repeat and shuffle buttons (the player bar's and the Now Playing screen's): lit when on. */
 function showPlayModes(s) {
   const repeat = s?.repeat || 'off';
-  const ours = !!(s && !s.external && s.queue_length) && !Jam.runsHere();  // in a jam everybody takes turns: the server refuses both
+  const ours = !!(s && !s.external && s.queue_length) && !Jam.runsHere();
+  const why = Jam.runsHere() ? 'Everybody takes turns in a jam.' : s?.external ? 'Something else plays on this device, not your queue.' : '';
   for (const b of document.querySelectorAll('[data-repeat]')) {
     b.setAttribute('aria-pressed', String(repeat !== 'off'));
     b.title = REPEAT_LABEL[repeat];
     b.setAttribute('aria-label', b.title);
-    b.disabled = !ours;
+    b.disabled = !ours && !why;
+    Locked.set(b, why);
     const icon = `bi ${repeat === 'one' ? 'bi-repeat-1' : 'bi-repeat'}${b.id === 'np-repeat' ? ' text-lg' : ''}`;
     if (b.firstElementChild?.className !== icon) b.innerHTML = `<i class="${icon}"></i>`;
   }
@@ -278,7 +281,8 @@ function showPlayModes(s) {
     b.setAttribute('aria-pressed', String(!!s?.shuffle));
     b.title = s?.shuffle ? 'Shuffle: on' : 'Shuffle';
     b.setAttribute('aria-label', b.title);
-    b.disabled = !ours;
+    b.disabled = !ours && !why;
+    Locked.set(b, why);
   }
 }
 
@@ -879,6 +883,7 @@ async function _queueCommand(op, body = {}) {
   }
   if (op === 'jump' && !await BrowserPlayer.comeHere()) return null;
   try {
+    WaxZone.used();
     r = await fetch(`/api/player/queue/${op}`, {
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),

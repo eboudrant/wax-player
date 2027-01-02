@@ -7,7 +7,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 const Marquee = (() => {
-  const AREAS = '.queue-row, .tl-track, .pod-line, .pod-go-on, [data-album-id], .np-words, .npf-info';  // what the mouse is over; its [data-slide] is the title that slides
+  const AREAS = '.queue-row, .tl-track, .pod-line, .pod-go-on, .mark-line, [data-album-id], .np-words, .npf-info';  // what the mouse is over; its [data-slide] is the title that slides
   const SPEED = 50;  // px a second: slow enough to read
   const HOVER_WAIT = 500;  // ms: a mouse on its way elsewhere starts nothing
   const TOUCH_WAIT = 1500;

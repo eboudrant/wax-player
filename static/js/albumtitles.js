@@ -156,7 +156,7 @@ const AlbumTitles = (() => {
     counted();
   }
 
-  function counted() { $('titles-use').disabled = !ticked.size; }
+  function counted() { Locked.set($('titles-use'), ticked.size ? '' : 'Select a title first.'); }
 
   // ── using them, and back ──
 

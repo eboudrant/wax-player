@@ -88,6 +88,13 @@ object config {
     // Album editorial from MusicBrainz + Wikipedia after each scan (album titles and artists are sent to those services)
     @Volatile
     var METADATA_ONLINE = os.environ.get("METADATA_ONLINE", "1").lower() !in listOf("0", "false", "no", "off")
+
+    /** Why something cannot be had, and what to do: for a person. `use`: "To use podcasts". */
+    fun staysOffline(use: String): String {
+        val how = if (Path("/.dockerenv").exists()) "set METADATA_ONLINE=1 in its project file" else "start it without --offline, and without METADATA_ONLINE=0"
+        return "This server is set to stay offline. $use, $how."
+    }
+
     var METADATA_LANG = os.environ.get("METADATA_LANG", "en")  // Wikipedia language, English as the fallback
 
     // Renderers: only devices whose manufacturer/model/name contains this are listed ("" = every MediaRenderer, the default)
