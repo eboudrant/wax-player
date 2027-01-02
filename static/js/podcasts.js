@@ -238,14 +238,20 @@ const Podcasts = (() => {
       return;
     }
     const q = foldText(_filterText());
-    if (likedOn) return _likedTab(box, q);
+    if (likedOn) _likedTab(box, q);
+    else if (YourBookmarks.shows()) box.innerHTML = `${_chipHtml()}${YourBookmarks.allHtml(q)}`;
+    else _ownTab(box, q);
+    YourBookmarks.drawn(q);
+  }
+
+  function _ownTab(box, q) {
     const list = byNewest(mine.podcasts).filter(p => !q || foldText(`${p.title} ${p.author}`).includes(q));
     box.innerHTML = `${_chipHtml()}${mine.go_on && !q ? `<section class="mb-10 max-w-2xl" aria-label="Go on"><h3 class="pod-heading">Go on</h3>${_goOnHtml(mine.go_on)}</section>` : ''}
       <div class="flex items-center justify-between gap-3 mb-5"><h3 class="pod-heading !mb-0">Your podcasts</h3>${adding('btn-ghost-new md:!hidden', 'Add')}</div>
-      ${list.length ? `<div class="${_CARD_GRID}">${list.map(_cardHtml).join('')}</div>` : '<p class="text-sm text-outline">Nothing matches.</p>'}`;
+      ${list.length ? `<div class="${_CARD_GRID}">${list.map(_cardHtml).join('')}</div>` : '<p class="text-sm text-outline">Nothing matches.</p>'}${q ? '' : YourBookmarks.sectionHtml()}`;
   }
 
-  const _chipHtml = () => `<div class="pod-which pod-which-tab"><button class="filter-chip ${likedOn ? 'active' : ''}" aria-pressed="${likedOn}" data-on-click="Podcasts.toggleLiked()"><i class="bi ${likedOn ? 'bi-heart-fill' : 'bi-heart'}" aria-hidden="true"></i>Liked</button></div>`;
+  const _chipHtml = () => `<div class="pod-which pod-which-tab"><button class="filter-chip ${likedOn ? 'active' : ''}" aria-pressed="${likedOn}" data-on-click="Podcasts.toggleLiked()"><i class="bi ${likedOn ? 'bi-heart-fill' : 'bi-heart'}" aria-hidden="true"></i>Liked</button>${YourBookmarks.pillHtml()}</div>`;
 
   /** The liked episodes of all podcasts, the last liked first, in place of what else the tab shows. */
   function _likedTab(box, q) {
@@ -260,6 +266,7 @@ const Podcasts = (() => {
 
   function toggleLiked() {
     likedOn = !likedOn;
+    YourBookmarks.leave();
     likedAt = 0;
     draw();
   }
@@ -723,6 +730,7 @@ const Podcasts = (() => {
     notes.clear();
     clearTimeout(later);
     Bookmarks.again();
+    YourBookmarks.again();
     Toasts.close('podcast');  // its Undo is about somebody else's
     for (const id of ['podcast-add', 'episode-about']) AppModal.hide(id);
     if (currentView === 'podcast') {
@@ -757,6 +765,7 @@ const Podcasts = (() => {
   }
 
   function _listen() {
+    $('browse-body').addEventListener('click', e => { if (_onTab()) YourBookmarks.click(e); });
     for (const [box, items] of [['podcast-body', () => page?.items], ['browse-body', () => _onTab() && liked?.items]]) $(box).addEventListener('click', e => {
       const id = Number(e.target.closest('.pod-line')?.dataset.episode), one = id && (items() || []).find(x => x.id === id);
       if (!one || e.target.closest('.heart-btn')) return;
@@ -772,7 +781,9 @@ const Podcasts = (() => {
   if ($('podcast-body')) _listen();  // the lab has the rows, not the page
   return {
     here, chosen, changes: () => changes, off: () => on === false, draw, load, open, close, show, rest, filter, menu, leave, play, isOne, add, typed, look, yes, withNotes, notesHtml, inDrawer, link, follows, onState, again, day, showLiked, likesChanged, toggleLiked, loadLiked, marksChanged,
-    post: _post,
+    post: _post, cover, onTab: _onTab,
+    drawTab: () => { if (_onTab()) draw(); },
+    showBookmarks: () => { likedOn = false; },
     begun, beside, leftText, bar, lineHtml: _lineHtml, goOnHtml: _goOnHtml,
     nameOf: id => shownTitle(_known(id)[0]),
   };
