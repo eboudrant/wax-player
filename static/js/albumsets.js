@@ -132,7 +132,7 @@ const AlbumSets = (() => {
     }
     $('set-discs').innerHTML = draft.discs.map((d, i) => `
       <li class="set-disc ${d.missing ? 'missing' : ''} ${drag?.key === KEY(d) ? 'dragging' : ''}" data-key="${esc(KEY(d))}">
-        <button class="set-grip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('sets.move', { title: d.name || d.title }))}" title="${esc(say('sets.move_about'))}"><i class="bi bi-grip-vertical"></i></button>
+        <button class="set-grip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('sets.move', { title: d.name || d.title }))}" title="${esc(say('common.move_how'))}"><i class="bi bi-grip-vertical"></i></button>
         <span class="set-number">${nums[i]}</span>
         ${thumb(d)}
         <span class="min-w-0">

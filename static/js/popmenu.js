@@ -104,6 +104,7 @@ const PopMenu = (() => {
   }
 
   document.addEventListener('pointerdown', e => {
+    if (menu) _follow();  // else a press on the button as it is now would close the menu, and its click open it again
     if (menu && !menu.contains(e.target) && !button.contains(e.target)) close();
   }, true);
   document.addEventListener('keydown', e => {

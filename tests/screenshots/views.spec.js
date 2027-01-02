@@ -10407,6 +10407,17 @@ test.describe('playlists', () => {
     await page.mouse.up();
     await page.waitForTimeout(100);
     await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // the playlist is read again while the menu is open, and says something else: the menu still moves its line
+    const now = await titles(page);
+    await handle(1).click();
+    await page.evaluate(() => { const real = apiGet; window.apiGet = apiGet = async path => { const got = await real(path); if (got.items) got.items[0].liked = !got.items[0].liked; return got; }; });
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[1], ...now.slice(3)]);
+    await page.waitForTimeout(300);
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[3], now[1], ...now.slice(4)]);
+    await handle(3).click();  // the button of the menu, drawn again meanwhile: a press closes it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
     // not saved: the lines go back, and the menu goes
     await page.route('**/api/playlists/**', r => r.abort());
     await handle(2).click();
