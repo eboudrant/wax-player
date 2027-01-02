@@ -1,0 +1,41 @@
+name: Same bytes
+
+# A question, not a check: does the same source give the same program on GitHub, whatever Java and however many processors the compiler has? Goes away once it is answered
+on:
+  pull_request:
+    branches: [main]
+    paths: [.github/workflows/try-same-bytes.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: as it is, java: "", cores: "" }
+          - { name: as it is again, java: "", cores: "" }
+          - { name: Java 21, java: "21", cores: "" }
+          - { name: Java 21 and 2 processors, java: "21", cores: "2" }
+    env:
+      WAX_KEPT: /home/runner/kept
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, and say what came out
+        env:
+          JAVA: ${{ matrix.java }}
+          WANTED: ${{ matrix.cores }}
+        run: |
+          if [ "$JAVA" = 21 ]; then export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"; fi
+          export CORES="${WANTED:-4}"
+          java -version 2>&1; nproc; free -m | head -2
+          server-kotlin/tools/linux.sh fetch > /dev/null
+          server-kotlin/tools/linux.sh server
+          { echo "**${{ matrix.name }}**, $(java -version 2>&1 | head -1), CORES=$CORES"; echo '```'; sha256sum "$WAX_KEPT"/out/server; wc -c "$WAX_KEPT"/out/server; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
