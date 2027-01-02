@@ -1318,6 +1318,31 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('.person-handle').first()).toBeFocused();
   });
 
+  test('profiles: moved without dragging, by the menu of the dots', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await expect(page.locator('.person-line')).toHaveCount(1);
+    await page.evaluate(async () => {
+      await apiPost('/api/profiles/main', { name: 'Anna' });
+      for (const name of ['Ben', 'Clara']) await apiPost('/api/profiles', { name });
+      await pollStatus();
+    });
+    const names = () => page.locator('.person-line .truncate').allTextContents(), item = name => page.getByRole('menuitem', { name });
+    await expect.poll(names).toEqual(['Anna', 'Ben', 'Clara']);
+    await page.getByRole('button', { name: 'Move Anna' }).click();
+    await item('Move down').click();
+    await expect(page).toHaveScreenshot('profiles-moved.png');
+    await item('Move down').press('Enter');
+    await expect(page.locator('#profile-say')).toHaveText('Anna, 3 of 3');
+    await item('Move down').press('Enter');  // the last place already
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
+    await expect.poll(known).toEqual(['Ben', 'Clara', 'Anna']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.person-handle').nth(2)).toBeFocused();
+    await expect(page.locator('#settings-profiles')).toBeVisible();  // Esc closed the menu, and nothing else
+  });
+
   test('profiles: a line is held while news come, moved while a failed order is read again, and a late answer', async ({ page }) => {
     await knows(page, 'main');
     await mockApi(page, { live: 'people' });
@@ -7672,6 +7697,21 @@ test.describe('Sets: albums grouped into one', () => {
     await page.keyboard.press('ArrowUp');
     expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
 
+    // without dragging: a tap on the handle, and Enter on it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);  // a drag opens none
+    await grip(0).click();
+    await page.getByRole('menuitem', { name: 'Move down' }).click();
+    expect(await names(page)).toEqual(['Slow Weather', 'Paper Lanterns']);
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await expect(page.getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeVisible();
+    await expect(grip(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Move up' }).press('Enter');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+    await page.keyboard.press('Escape');
+
     await dialog(page).locator('.set-name').nth(1).fill('Slow');
     await dialog(page).locator('#set-search').fill('harbour lights');  // another album added
     await dialog(page).locator('#set-found .set-add').first().click();
@@ -10118,6 +10158,45 @@ test.describe('playlists', () => {
     await expect.poll(() => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title))).toEqual([before[1], before[0], ...before.slice(2)]);
     await page.reload();  // as the server has it
     await expect.poll(() => titles(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+  });
+
+  test('a line is moved without dragging: a tap on its handle opens Move up and Move down', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page), item = name => page.getByRole('menuitem', { name }), handle = n => page.locator('.pl-line').nth(n).locator('.pl-handle');
+    await expect(handle(1)).toHaveAccessibleName(`Move ${before[1]}`);
+    await handle(1).click();
+    await expect(page.locator('.pop-head-name')).toHaveText(before[1].split(/\s+\/\s+/).join('\n'));
+    await item('Move down').click();
+    await item('Move down').click();  // the menu stays, and goes along
+    await expect.poll(() => titles(page)).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[1]}: 4 of ${before.length}`);
+    await expect(handle(3)).toHaveAttribute('aria-expanded', 'true');
+    const known = () => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title));
+    await expect.poll(known).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(3)).toBeFocused();
+    await handle(0).press('Enter');
+    await expect(item('Move up')).toHaveAttribute('aria-disabled', 'true');
+    await item('Move up').press('Enter');  // at the end: it stays, and says where it is
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[0]}: 1 of ${before.length}`);
+    await expect(item('Move up')).toBeFocused();
+    await page.keyboard.press('Escape');
+    // a drag that ends where it began opens no menu
+    await page.evaluate(() => document.querySelectorAll('.pl-line')[2].scrollIntoView({ block: 'center' }));
+    const b = await handle(2).boundingBox();
+    await page.mouse.move(b.x + 8, b.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 8, b.y + 34, { steps: 3 });
+    await page.mouse.move(b.x + 8, b.y + 20, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // not saved: the lines go back, and the menu goes
+    await page.route('**/api/playlists/**', r => r.abort());
+    await handle(2).click();
+    await item('Move up').click();
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
   });
 
   test('review: a double click takes one track out, not two', async ({ page }) => {

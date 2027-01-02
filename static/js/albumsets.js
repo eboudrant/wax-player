@@ -131,7 +131,7 @@ const AlbumSets = (() => {
     }
     $('set-discs').innerHTML = draft.discs.map((d, i) => `
       <li class="set-disc ${d.missing ? 'missing' : ''} ${drag?.key === KEY(d) ? 'dragging' : ''}" data-key="${esc(KEY(d))}">
-        <button class="set-grip" type="button" aria-label="${esc(say('sets.move', { title: d.name || d.title }))}" title="${esc(say('sets.move_about'))}"><i class="bi bi-grip-vertical"></i></button>
+        <button class="set-grip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('sets.move', { title: d.name || d.title }))}" title="${esc(say('sets.move_about'))}"><i class="bi bi-grip-vertical"></i></button>
         <span class="set-number">${nums[i]}</span>
         ${thumb(d)}
         <span class="min-w-0">
@@ -323,13 +323,15 @@ const AlbumSets = (() => {
     if (!grip || e.button > 0) return;
     e.preventDefault();
     take(typing());
-    drag = { key: grip.closest('.set-disc').dataset.key, pointer: e.pointerId };
+    drag = { key: grip.closest('.set-disc').dataset.key, pointer: e.pointerId, y: e.clientY, moving: false };
     shown().setPointerCapture(e.pointerId);  // the list stays while its rows are drawn again
     render();
   }
 
   function dragMove(e) {
     if (!drag || e.pointerId !== drag.pointer) return;
+    drag.moving ||= Math.abs(e.clientY - drag.y) > 4;  // a press alone moves nothing
+    if (!drag.moving) return;
     const rows = [...shown().children];
     const i = rows.findIndex(r => r.dataset.key === drag.key);
     const middle = r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; };
@@ -345,8 +347,18 @@ const AlbumSets = (() => {
 
   function dragEnd(e) {
     if (!drag || e.pointerId !== drag.pointer) return;
+    const { key, moving } = drag;
     drag = null;
     render();
+    if (!moving && e.type === 'pointerup') moveMenu(key);  // here, as no click reaches the handle: its row was drawn again
+  }
+
+  const gripOf = key => [...shown().children].find(r => r.dataset.key === key)?.querySelector('.set-grip');
+  const titleOf = key => { const x = draft.merged ? draft.tracks[place(key)] : draft.discs[place(key)]; return x?.name || x?.title || ''; };
+  const tellPlace = key => sayAgain('set-say', say('sets.moved', { title: titleOf(key), n: place(key) + 1, total: shown().children.length }));
+
+  function moveMenu(key) {
+    MoveMenu(key, { title: titleOf(key), place: () => [place(key), shown().children.length], move: to => { if (move(key, to)) tellPlace(key); }, tell: () => tellPlace(key), grip: () => gripOf(key) });
   }
 
   // ── the cover: one of the discs' ──
@@ -572,6 +584,10 @@ const AlbumSets = (() => {
       l.addEventListener('pointerdown', dragStart);
       l.addEventListener('pointermove', dragMove);
       for (const end of ['pointerup', 'pointercancel']) l.addEventListener(end, dragEnd);
+      l.addEventListener('click', e => {  // Enter on the handle: a press ends in dragEnd
+        const grip = e.detail === 0 && e.target.closest('.set-grip');
+        if (grip) moveMenu(grip.closest('.set-disc').dataset.key);
+      });
       l.addEventListener('keydown', e => {
         const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
         if (!step || !e.target.closest('.set-grip')) return;

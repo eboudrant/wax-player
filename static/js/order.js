@@ -86,9 +86,8 @@ const Order = (() => {
   const _seen = what => [...box(what).querySelectorAll(ITEM[what])].filter(el => el.getClientRects().length);
 
   function _say(what, el) {
-    const box = document.getElementById('order-say'), seen = _seen(what);
-    box.textContent = '';  // the same words again are said again
-    setTimeout(() => { box.textContent = say('order.place', { name: nameOf(el), n: seen.indexOf(el) + 1, of: seen.length }); }, 30);
+    const seen = _seen(what);
+    sayAgain('order-say', say('order.place', { name: nameOf(el), n: seen.indexOf(el) + 1, of: seen.length }));
   }
 
   function move(what, el, to) {

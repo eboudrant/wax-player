@@ -2,12 +2,14 @@
 //  LINE DRAG: a line of a list is lifted by its handle (six dots) and dragged up or down; the others make room, and the page scrolls along
 //  near its edges. Used by a playlist and by Settings > Profiles. What a new order means, and the arrow keys on the handle, are the list's own.
 //
-//    const drag = LineDrag(box, { line: '.pl-line', handle: '.pl-handle', moved: (from, to) => …, stayed: () => … });
+//    const drag = LineDrag(box, { line: '.pl-line', handle: '.pl-handle', moved: (from, to) => …, stayed: () => …, tapped: handle => … });
+//    tapped: the handle was pressed and not dragged, by a finger, a mouse or Enter: there opens its menu (MoveMenu below)
 //    drag.on()      a line is held: do not draw the list again
 //    drag.cancel()  let it go, where it was
 // ─────────────────────────────────────────────────────────────────
-function LineDrag(box, { line, handle, moved, stayed = () => {} }) {
+function LineDrag(box, { line, handle, moved, stayed = () => {}, tapped = null }) {
   const EDGE = 90;  // px: a line dragged this near to the top or the bottom scrolls the page
+  let dragged = false;  // the click that ends a drag is none
   let held = null;  // { pointer, row, from, to, places, step, y, scroll, at, moving, timer }
 
   /** The line follows the pointer; another one makes room once the dragged one covers half of it. */
@@ -52,6 +54,7 @@ function LineDrag(box, { line, handle, moved, stayed = () => {} }) {
 
   box.addEventListener('pointerdown', e => {
     const grip = e.target.closest(handle);
+    dragged = false;
     if (!grip || e.button !== 0 || held) return;
     const rows = [...box.querySelectorAll(line)], row = grip.closest(line), from = rows.indexOf(row);
     const places = rows.map(r => { const { top, bottom } = r.getBoundingClientRect(); return { row: r, top, bottom }; });
@@ -66,10 +69,14 @@ function LineDrag(box, { line, handle, moved, stayed = () => {} }) {
     if (!_mine(e)) return;
     held.at = e.clientY;
     held.moving ||= Math.abs(held.at - held.y) > 4;  // a press alone moves nothing
-    if (held.moving) _follow();
+    if (held.moving) { dragged = true; _follow(); }
   });
   box.addEventListener('pointerup', e => { if (_mine(e)) _drop(true); });
   box.addEventListener('pointercancel', e => { if (_mine(e)) _drop(false); });
+  if (tapped) box.addEventListener('click', e => {
+    const grip = e.target.closest(handle);
+    if (grip && (e.detail === 0 || !dragged)) tapped(grip);  // 0: the keyboard's
+  });
   document.addEventListener('keydown', e => {
     if (!held || e.key !== 'Escape') return;
     e.stopPropagation();  // it lets the line go, and closes nothing
@@ -77,4 +84,31 @@ function LineDrag(box, { line, handle, moved, stayed = () => {} }) {
   }, true);
 
   return { on: () => !!held, cancel: () => { if (held) _drop(false); } };
+}
+
+/**
+ * "Move up" and "Move down" for a line, without dragging it. The menu stays open and goes along with its line, so five places are five taps; at an end it
+ * only says the place again. `title`: the line's; place(): [its place from 0, how many there are]; move(to); tell(): says its place; grip(): its handle as it
+ * is drawn now.
+ */
+function MoveMenu(id, { title, place, move, tell, grip }) {
+  const step = by => () => {
+    const [at, of] = place(), to = at + by;
+    if (to < 0 || to >= of) return tell();
+    move(to);
+    grip()?.scrollIntoView({ block: 'nearest' });
+  };
+  PopMenu.toggle(grip(), `move:${id}`, () => {
+    const [at, of] = place();
+    return [{ head: title },
+      { name: say('common.move_up'), icon: 'bi-arrow-up', stays: true, off: at <= 0, run: step(-1) },
+      { name: say('common.move_down'), icon: 'bi-arrow-down', stays: true, off: at >= of - 1, run: step(1) }];
+  }, { again: grip });
+}
+
+/** Says it also when the same words stand there already. */
+function sayAgain(id, words) {
+  const box = document.getElementById(id);
+  box.textContent = '';
+  setTimeout(() => { box.textContent = words; }, 30);
 }

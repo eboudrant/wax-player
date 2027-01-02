@@ -798,6 +798,9 @@ Texts.add('en', {
   'common.back_esc': 'Back (Esc)',
   'common.open': 'Open',
   'common.undo': 'Undo',
+  // a line of a list: one place up or down
+  'common.move_up': 'Move up',
+  'common.move_down': 'Move down',
   // the library's tabs and tags in an order of one's own. {name}: a tab or a tag, {n}, {of}: its place
   'order.how': 'Hold or right-click to change the order',
   'order.left': 'Move left',
@@ -877,9 +880,9 @@ Texts.add('en', {
   'playlists.lost': { one: '{n} track is no longer in the library. It is skipped.', other: '{n} tracks are no longer in the library. They are skipped.' },
   'playlists.lost_remove': { one: 'Remove it', other: 'Remove them' },
   // a handle to drag a line by
-  'playlists.move': 'Move',
+  'playlists.move': 'Move: drag it, press it, or the arrow keys',
   // spoken only, at that handle: the keys that move it
-  'playlists.move_about': 'Move {title}: arrow keys, up or down',
+  'playlists.move_about': 'Move {title}',
   // spoken only, after it was moved: its place now
   'playlists.moved': '{title}: {n} of {total}',
   // short messages
@@ -951,8 +954,8 @@ Texts.add('en', {
   'sets.order_albums': 'as chosen',
   'sets.order_hand': 'by hand',
   // spoken only, at the handle of a line: {title} is a disc or a track
-  'sets.move': 'Move {title}: drag, or the arrow keys',
-  'sets.move_about': 'Drag to change the order',
+  'sets.move': 'Move {title}',
+  'sets.move_about': 'Move: drag it, press it, or the arrow keys',
   // spoken only. {n}: "3", or "3-4"
   'sets.name_of': 'Name of disc {n}',
   'sets.take_out': 'Take out',
