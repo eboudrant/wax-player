@@ -404,6 +404,21 @@ class DriveTest : TestCase() {
         }
     }
 
+    @Test fun test_a_backup_from_the_drive_needs_room_and_may_be_as_large_as_google_says() {
+        val listed = listOf(dictOf("id" to "big", "name" to "wax-player-backup-20260101-030000.zip", "size" to 6_000_000_000L))
+        val there = shutil.diskUsage(data).free
+        patch(backup, "listDrive", returnValue = Pair(listed, "")) { _ -> patch(gdrive, "download") { download ->
+            if (there < 12_000_000_000L) {  // the disk of this machine decides which of the two is seen
+                assertRaisesRegex<backup.BackupError>("not enough free space .* 12.0 GB") { backup.restoreDrive("big") }
+                download.assertNotCalled()
+            }
+            patch(backup, "listDrive", returnValue = Pair(listOf(dictOf(*listed[0].pairs, "size" to there)), "")) { _ ->
+                assertRaisesRegex<backup.BackupError>("not enough free space") { backup.restoreDrive("big") }
+                download.assertNotCalled()
+            }
+        } }
+    }
+
     @Test fun test_tokens_are_never_in_a_backup_and_disconnect_forgets_them() {
         connect()
 

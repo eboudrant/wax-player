@@ -372,11 +372,11 @@ def delete(file_id: str) -> None:
     _api("DELETE", f"{DRIVE}/files/{urllib.parse.quote(file_id)}", ok=(200, 204, 404))
 
 
-LARGEST = 4_000_000_000  # bytes of a backup: one with the library and its covers can be large
+LARGEST = 4_000_000_000  # bytes of a backup whose size Google does not say
 
 
 def download(file_id: str, dest: Path, size: int = LARGEST) -> Path:
     """`size`: as the list says it."""
     with dest.open("wb") as out:
-        _api("GET", f"{DRIVE}/files/{urllib.parse.quote(file_id)}?alt=media", most=min(size, LARGEST), to=out)
+        _api("GET", f"{DRIVE}/files/{urllib.parse.quote(file_id)}?alt=media", most=size, to=out)
     return dest

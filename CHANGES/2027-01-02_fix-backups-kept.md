@@ -9,6 +9,7 @@ Prompts summary: fix what concerns people's backups before the next release, in 
 - The connection to Google Drive stays when its file cannot be read for a moment. Nothing is written over it, and the message says to try again.
 - A backup whose name is from the future, made while the clock ran ahead, pushes no other one out. As many of them stay as are to be kept, until their day has come.
 - A backup is written to the disk before it gets its name, and only then an old one is removed.
+- A backup on Google Drive can be restored whatever its size. Before it is fetched, the disk must have twice its size free.
 - The Kotlin server reads and writes backups of more than 2 GB, as the Python server does.
 
 ## Changes

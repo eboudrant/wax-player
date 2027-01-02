@@ -435,10 +435,16 @@ object backup {
         if (match == null) {
             throw BackupError("no such backup on Google Drive", 404)
         }
+        val size = nearLong(match["size"] or { 0 })
         return with_(tempfile.TemporaryDirectory()) { work ->
+            for (place in listOf(Path(work), config.DATA_DIR)) {  // here it arrives, and there it is unpacked, beside a backup of what is there now
+                if (shutil.diskUsage(place).free < 2 * size) {
+                    throw BackupError("not enough free space for this backup: it needs ${f(2 * size / 1e9, ".1f")} GB, and nothing was changed", 507)
+                }
+            }
             val p: Path
             try {
-                p = gdrive.download(fileId, Path(work) / match.str("name"), nearLong(match["size"] or { gdrive.LARGEST }))
+                p = gdrive.download(fileId, Path(work) / match.str("name"), if (size > 0) size else gdrive.LARGEST)
             } catch (e: gdrive.DriveError) {
                 throw BackupError(str(e), e.status)
             }

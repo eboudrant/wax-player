@@ -390,9 +390,13 @@ def restore_drive(file_id: str, exit_after: float | None = 1.5) -> dict:
         raise BackupError(error, 502)
     if not match:
         raise BackupError("no such backup on Google Drive", 404)
+    size = int(match.get("size") or 0)
     with tempfile.TemporaryDirectory() as work:
+        for place in (Path(work), config.DATA_DIR):  # here it arrives, and there it is unpacked, beside a backup of what is there now
+            if shutil.disk_usage(place).free < 2 * size:
+                raise BackupError(f"not enough free space for this backup: it needs {2 * size / 1e9:.1f} GB, and nothing was changed", 507)
         try:
-            p = gdrive.download(file_id, Path(work) / match["name"], int(match.get("size") or gdrive.LARGEST))
+            p = gdrive.download(file_id, Path(work) / match["name"], size or gdrive.LARGEST)
         except gdrive.DriveError as e:
             raise BackupError(str(e), e.status) from e
         return restore(p, exit_after)

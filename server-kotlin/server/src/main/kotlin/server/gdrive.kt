@@ -403,12 +403,12 @@ object gdrive {
         _api("DELETE", "$DRIVE/files/${urllib.parse.quote(fileId)}", ok = listOf(200, 204, 404))
     }
 
-    val LARGEST = 4_000_000_000L  // bytes of a backup: one with the library and its covers can be large
+    val LARGEST = 4_000_000_000L  // bytes of a backup whose size Google does not say
 
     /** `size`: as the list says it. */
     fun download(fileId: String, dest: Path, size: Long = LARGEST): Path {
         with_(dest.open("wb")) { out ->
-            _api("GET", "$DRIVE/files/${urllib.parse.quote(fileId)}?alt=media", most = minOf(size, LARGEST), to = out)
+            _api("GET", "$DRIVE/files/${urllib.parse.quote(fileId)}?alt=media", most = size, to = out)
         }
         return dest
     }

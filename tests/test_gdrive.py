@@ -338,6 +338,23 @@ class DriveTest(unittest.TestCase):
         with self.assertRaisesRegex(gdrive.DriveError, "File not found"):
             gdrive.download("gone", there)
 
+    def test_a_backup_from_the_drive_needs_room_and_may_be_as_large_as_google_says(self):
+        listed = [{"id": "big", "name": "wax-player-backup-20260101-030000.zip", "size": 6_000_000_000}]
+        for free, room in ((11_999_999_999, False), (12_000_000_000, True)):
+            with (
+                mock.patch.object(backup, "list_drive", return_value=(listed, "")),
+                mock.patch.object(backup.shutil, "disk_usage", return_value=mock.Mock(free=free)),
+                mock.patch.object(gdrive, "_api") as asked,
+                mock.patch.object(backup, "restore", return_value="restored"),
+            ):
+                if room:
+                    self.assertEqual(backup.restore_drive("big"), "restored")
+                    self.assertEqual(asked.call_args.kwargs["most"], 6_000_000_000)
+                else:
+                    with self.assertRaisesRegex(backup.BackupError, r"not enough free space .* 12\.0 GB"):
+                        backup.restore_drive("big")
+                    asked.assert_not_called()
+
     def test_tokens_are_never_in_a_backup_and_disconnect_forgets_them(self):
         self.connect()
         import zipfile
