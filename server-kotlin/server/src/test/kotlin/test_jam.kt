@@ -109,7 +109,7 @@ class JamTest : Jams() {
         assertIn("jam", hello.answer()["can"])
         outside = false
         assertFalse(jam.ready())
-        assertEqual(jam.public(), dictOf("on" to false, "off" to "Needs Wax Everywhere", "built" to true))
+        assertEqual(jam.public(), dictOf("on" to false, "off" to "Turn on Wax Everywhere first.", "built" to true))
         refuses("off") { jam.start(pl) }
     }
 
@@ -379,7 +379,7 @@ class JamTest : Jams() {
 
     @Test fun test_a_switch_that_was_shut_can_be_turned_off() {
         outside = false
-        assertEqual(jam.turnOn(false), dictOf("on" to false, "off" to "Needs Wax Everywhere", "built" to true))
+        assertEqual(jam.turnOn(false), dictOf("on" to false, "off" to "Turn on Wax Everywhere first.", "built" to true))
         outside = true
         assertFalse(jam.public()["on"])
     }

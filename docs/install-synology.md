@@ -23,7 +23,10 @@ Then in **Control Panel > Shared Folder**, select your music share, **Edit**, **
 
 Do the same for the `docker` shared folder: there it has to be **Read/Write**, as Wax Player keeps its data in it.
 
-Tick both even if *Group Permissions* already says Read/Write: Wax Player does not get the group's. It cannot change your music in any case.
+Tick both even if *Group Permissions* already says Read/Write, also as an administrator: Wax Player runs as your user, without its groups. It cannot change your music
+in any case.
+
+Best keep `wax-player-data` in `docker`. If it has to be in another shared folder, tick **Read/Write** on your user's row of that one.
 
 ## 2. The project
 
@@ -97,11 +100,23 @@ Never use **Clean** or **Delete** for this. Your data is in `wax-player-data`, a
 | A Cambridge player still does not | Add `- RENDERER_HOSTS=192.168.1.50`, with its address, to the file's `environment` list |
 | No albums, or `cannot read the music folder` in the log | Your user has no permission of its own on the music share (step 1). Tick it, then Settings > Folders and scans > Rescan now. Or the location before `:/music` is wrong |
 | Some albums are missing | Wax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a). Settings > Folders and scans says how many other music files were left out |
-| `may not write in its data folder`, or the container stops and starts again and again | Your user has no Read/Write of its own on the `docker` shared folder (step 1). Tick it. If that is not enough: File Station, right-click `wax-player-data`, **Properties > Permission**, give your user Read & Write, and tick *Apply to this folder, sub-folders and files*. Do not delete the folder: your data is in it. If the log says *user 999*, find your user's numbers with `id <user>` over SSH, and add them to the file's `environment` list as `- PUID=` and `- PGID=` (often 1026 and 100) |
+| `may not write in its data folder`, or `Permission denied: '/data/art'` | See [Wax Player may not write in its data folder](#wax-player-may-not-write-in-its-data-folder), below |
 | `Top-level object must be a mapping` | DSM saved an empty file: paste the text again in YAML Configurations, add a space at its end, and save |
 | `manifest ... not found` | The name after `wax-player:` is misspelled |
 | Port 8780 is already in use | Set `HTTP_PORT=8790` in the file, and open that one |
 | The daily backup runs at the wrong hour | `TZ` in the file is misspelled |
+
+### Wax Player may not write in its data folder
+
+Your user needs a permission of its own there. Being an administrator is not enough: Wax Player runs as your user, without its groups.
+
+1. **Control Panel > Shared Folder**: select the shared folder that holds `wax-player-data`, **Edit**, **Permissions**. On your user's row, tick **Read/Write**, then **Save**.
+2. If that is not enough: in **File Station**, right-click `wax-player-data`, **Properties > Permission**, **Create**. Choose your own user, not *Everyone*, tick all of *Read* and *Write*, and save.
+   Tick *Apply to this folder, sub-folders and files*, and save again.
+
+Wax Player looks again every 30 seconds and starts by itself. Do not delete the folder: your data is in it.
+
+If the log says *user 999*, find your user's numbers with `id <user>` over SSH, and add them to the file's `environment` list as `- PUID=` and `- PGID=` (often 1026 and 100).
 
 To change the file: open the project, **Stop**, **YAML Configurations**, **Save**, *Build and start the project*. Paste text there rather than
 typing it: the editor adds spaces, and they matter. The log is in Container Manager > Container > wax-player > Log.

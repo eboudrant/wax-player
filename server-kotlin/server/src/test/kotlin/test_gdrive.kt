@@ -306,6 +306,16 @@ class DriveTest : TestCase() {
         assertTrue(backup.status()["drive_last_ok"])
     }
 
+    /** Kotlin only: a list with a file that has no id makes no sense, and then nothing is removed, also not what comes before it. */
+    @Test fun test_a_file_without_an_id_and_none_is_removed() {
+        val listed = (1 until 10).map { n -> dictOf("id" to "i$n", "name" to "wax-player-backup-2030010$n-030000.zip") }
+        listed[2].remove("id")
+        patch(gdrive, "listBackups", { wait: Any? -> listed }) { _ -> patch(gdrive, "delete") { gone ->
+            assertRaises<KeyError> { backup.pruneDrive(5) }
+            gone.assertNotCalled()
+        } }
+    }
+
     @Test fun test_the_one_just_sent_stays_when_the_clock_is_behind() {
         val listed = (1 until 7).map { n -> dictOf("id" to "i$n", "name" to "wax-player-backup-203001${f(n, "02")}-030000.zip") }.toMutableList()
         listed.add(dictOf("id" to "new", "name" to "wax-player-backup-20200101-030000.zip"))
@@ -683,6 +693,21 @@ class AnswersTest : TestCase() {
         assertEqual(refused { gdrive.delete("f") }, Pair(502, "Google Drive: error 403"))
         answers = mutableListOf<Any>(Pair(404, dictOf()))
         gdrive.delete("f")
+    }
+
+    /** Kotlin only: a backup is read from its file while it goes out, and is never in memory as a whole. Its length is said before. */
+    @Test fun test_a_backup_is_read_as_it_goes_out() {
+        connectedAs("folder_id" to "f")
+        val file = data / "a.zip"; file.writeBytes(ByteArray(300_000) { (it % 251).toByte() })
+        var sent: Any? = null
+        fun takes(method: String, url: String, body: Any?, headers: Any?, timeout: Any?, most: Any?, to: Any?): Any? {
+            if (method == "PUT") {
+                sent = Triple(body is IO, (headers as Map<*, *>)["Content-Length"], (body as? IO)?.read())
+            }
+            return Triple(200, b("""{"id": "f"}"""), dictOf("Location" to "https://example.invalid/session"))
+        }
+        patch(gdrive, "_request", ::takes) { _ -> assertEqual(gdrive.upload(file), dictOf("id" to "f")) }
+        assertEqual(sent, Triple(true, "300000", file.readBytes()))
     }
 
     @Test fun test_an_upload_that_does_not_start_is_said_and_nothing_is_sent() {

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from server import autoupdate, backup, history, scanner, streamed, updates
+from server import autoupdate, backup, config, history, scanner, streamed, updates
 
 PAGES = json.loads((Path(__file__).parent / "settingslist.json").read_text(encoding="utf-8"))
 EMPTY = {"help": "", "words": "", "choices": [], "min": 0, "max": 0, "step": 0, "says": {}, "large": False, "off": "", "with": {}}
@@ -65,7 +65,7 @@ def _own(queue_mode: str) -> tuple[dict, dict, dict]:
     if u["check"]["locked"]:
         off["update_check"] = "Turned off for this server (UPDATE_CHECK=0)."
     elif u["check"]["offline"]:
-        off["update_check"] = "This server does not go online."
+        off["update_check"] = config.stays_offline("To look for new versions")
     if u["self_update"] and u["release"]:
         night = autoupdate.settings()
         values["update_auto"] = night["on"] and autoupdate.available()

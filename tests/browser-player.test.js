@@ -28,7 +28,7 @@ function page() {
   const store = { getItem: () => 'client-0123456789', setItem() {} };
   const listen = { addEventListener() {} };
   const box = {
-    Audio, PcmPlayer: class { static unlock() {} }, Rooms: { playedHere: () => { p.noted += 1; } }, WAX_CLIENT: 'client-0123456789', WaxZone: { get: () => p.zone }, waxHeaders: h => h,
+    Audio, PcmPlayer: class { static unlock() {} }, Rooms: { playedHere: () => { p.noted += 1; } }, WAX_CLIENT: 'client-0123456789', WaxZone: { used() {}, get: () => p.zone }, waxHeaders: h => h,
     localStorage: store, sessionStorage: store, navigator: { userAgent: 'Chrome/1 Linux', maxTouchPoints: 0, mediaSession: p.screen }, crypto, AbortController, Uint8Array, Number, Math, JSON,
     AbortSignal: { timeout: () => 'a limit' }, MediaMetadata: class { constructor(m) { Object.assign(this, m); } }, shownTitle: t => t.title, isEpisode: () => false,
     Date, MediaError: { MEDIA_ERR_NETWORK: NETWORK, MEDIA_ERR_SRC_NOT_SUPPORTED: UNSUPPORTED }, window: listen, document: { ...listen, hidden: false },

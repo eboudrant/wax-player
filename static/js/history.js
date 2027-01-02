@@ -173,6 +173,7 @@ async function playFromHistory(id, resume) {
   try {
     if (!await BrowserPlayer.comeHere()) return;
     const sent = WaxZone.get();
+    WaxZone.used();
     const r = await fetch(`/api/history/${id}/play`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ resume }) });
     const s = await r.json();
     if (!r.ok) throw new Error(s.error || 'Could not play this track');
