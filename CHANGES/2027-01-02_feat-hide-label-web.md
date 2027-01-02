@@ -8,7 +8,7 @@ Prompts summary: hide a label from its menu, with Undo; bring it back in Setting
 ## Design
 - "Hide this label" stands in the label's menu, in the list and on its page. A message says it, with Undo. The next label has the focus.
 - Settings > Hidden labels is there only while some are hidden. "Show again" brings one back.
-- The menu is an admin's: a label is hidden for everybody, and Settings, where it comes back, are an admin's too.
+- It is an admin's, in the menu and on the server: a label is hidden for everybody, and Settings, where it comes back, are an admin's too.
 
 ## Changes
 - `static/js/labels.js`, `browse.js`, `settings.js`; the words by key in `static/texts/en.js`.

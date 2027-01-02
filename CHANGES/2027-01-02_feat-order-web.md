@@ -16,8 +16,6 @@ Prompts summary: only in the web app; no mode and no arrow buttons: a long click
 - `static/js/popmenu.js`: an item can leave the menu open, and can be dimmed at an end: it keeps the focus and says the place again.
 - `static/js/library.js`: the tags are drawn anew only when something of them changed.
 - The demo keeps an order too.
-- After hiding a label on its own page, and after Undo, the keyboard goes on where it was.
-- Hiding a label is an admin's on the server too, as its menu in the web app; and a hidden one stays hidden while the list is read again.
 
 ## Verification
 - `tests/order.test.js`: the server's cases, and a move with a tab that is hidden. `tests/demo.test.js`.

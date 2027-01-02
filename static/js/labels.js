@@ -132,7 +132,7 @@ const Labels = (() => {
   }
 
   async function showAgain(button, id) {
-    const at = [...button.closest('#settings-hidden-labels').querySelectorAll('button')].indexOf(button), name = away.find(l => l.id === id).name;
+    const at = [...button.closest('#settings-hidden-labels').querySelectorAll('button')].indexOf(button), name = button.dataset.name;
     Toasts.close('label');  // its Undo is done by this
     if (!await _put(id, false)) return;
     const left = document.querySelectorAll('#settings-hidden-labels button');
@@ -152,7 +152,7 @@ const Labels = (() => {
       const a = l.albums.map(id => by.get(id)).find(x => x?.art_hash);
       return `<div class="flex items-center gap-3 px-4 py-3">${_pictureHtml(a)}
         <span class="flex-1 min-w-0 text-sm text-on-surface break-words">${esc(l.name)}</span>
-        <button class="btn-ghost-new shrink-0" data-key="${esc(l.id)}" data-on-click="Labels.showAgain(this, this.dataset.key)" aria-label="${esc(say('labels.show_again_name', { name: l.name }))}">${esc(say('labels.show_again'))}</button>
+        <button class="btn-ghost-new shrink-0" data-key="${esc(l.id)}" data-name="${esc(l.name)}" data-on-click="Labels.showAgain(this, this.dataset.key)" aria-label="${esc(say('labels.show_again_name', { name: l.name }))}">${esc(say('labels.show_again'))}</button>
       </div>`;
     }).join('') : `<p class="px-4 py-3 text-sm text-outline">${esc(say('labels.none_hidden'))}</p>`;
     if (html !== drawn || !box.firstChild) box.innerHTML = drawn = html;  // the same again: a button keeps the focus
@@ -183,7 +183,7 @@ const Labels = (() => {
     sought = s || {};
     const theirs = typeof playerState === 'undefined' ? undefined : playerState?.labels_turn;
     if (theirs !== undefined && theirs !== turn) {  // somebody hid one in another browser, perhaps
-      if (turn !== undefined && away) { awayOld = true; if (list) stale(); else look(); }  // what was hidden stays so until the answer is here
+      if (turn !== undefined && away) { awayOld = true; if (list) stale(); if (looking) looking.then(() => { awayOld = true; look(); }); else look(); }  // what was hidden stays so until the answer is here
       turn = theirs;
     }
     if (browseMode !== 'labels') failed = false;  // the next look at the tab asks anew

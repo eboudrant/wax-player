@@ -2043,6 +2043,23 @@ test.describe('Browse', () => {
     await expect(page.locator('[data-settings-cat="labels"]')).toBeHidden();
   });
 
+  test('Settings > Hidden labels follows what another browser does, and each button works after that', async ({ page }) => {
+    const opts = { labels: true, can: ['hidden_labels'], hidden: { 'lopsided lantern': true, 'kettledrum & moth': true } };
+    await mockApi(page, opts);
+    await page.goto('/#settings/labels');  // the library stands on its albums
+    const names = page.locator('#settings-hidden-labels [data-name]'), turn = n => page.evaluate(t => { playerState.labels_turn = t; Labels.seen({ running: true, done: t, total: 99 }); }, n);
+    await expect(names).toHaveCount(2);
+    await turn(1);
+    await names.first().click();
+    await expect(names).toHaveCount(1);
+    await turn(2);
+    await names.first().click();
+    await expect(page.locator('#settings-hidden-labels')).toHaveText('No label is hidden.');
+    opts.hidden.ferrywhistle = true;  // in another browser
+    await turn(3);
+    await expect(names).toHaveCount(1);
+  });
+
   test('a server that cannot hide labels: no menu', async ({ page }) => {
     await openLibrary(page, { labels: true });
     await page.locator('#browse-tabs [data-mode="labels"]').click();
