@@ -1922,6 +1922,88 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
   });
 
+  test('two albums are compared: whole, side by side, what differs marked; and back to the selection', async ({ page }) => {
+    await openLibrary(page);
+    const song = (n, title, duration) => ({ id: 100 + n, title, artist: 'The Quiet Harbour', track_no: n, disc_no: 0, duration, codec: 'flac', sample_rate: 44100, bits: 16, liked: false, plays: 0 });
+    const names = ['Harbour Lights Out', 'The Long Way Round', 'Lantern Weather', 'Kettle Song', 'Northern Window', 'A Map of the Cellar', 'Ferry Timetable', 'Good Night, Boathouse'];
+    const one = { id: 1, title: 'Paper Lanterns', artist: 'The Quiet Harbour', year: 2019, genre: 'Alternative', format: 'FLAC 16/44.1', track_count: 8, duration: 1800, plays: 0, liked: false, tags: ['late night'],
+      labels: [{ id: 'x', name: 'Kettledrum & Moth' }], added_at: 1714737600, path: '/music/The Quiet Harbour/Paper Lanterns', art_hash: 'fake1', tracks: names.map((t, i) => song(i + 1, t, 190 + i * 9)), info: null };
+    const two = { ...one, id: 2, genre: 'Rock', track_count: 9, duration: 2110, plays: 1, added_at: 1798459200, path: '/music/The Quiet Harbour/Paper Lanterns [CD]', art_hash: 'fake2',
+      tracks: [...one.tracks.map((t, i) => (i === 3 ? { ...t, title: 'Kettle Song (with Mara Lindqvist)' } : { ...t, duration: t.duration + 0.6 })), song(9, 'Nets and Lamps (Remix)', 310)] };
+    let fails = true;
+    for (const a of [one, two]) await page.route(`**/api/albums/${a.id}`, r => (fails ? r.abort() : r.fulfill({ json: a })));
+    const compare = page.locator('#select-compare');
+    await page.evaluate(() => Selection.start());
+    await expect(compare).toBeHidden();
+    for (const id of [1, 2]) await page.locator(`#library-grid [data-album-id="${id}"] [data-act]`).click();
+    await expect(page.locator('#select-count').locator('..')).toHaveText('2 selected, you can compare them');
+    await expect(page).toHaveScreenshot('compare-select.png');
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await expect(compare).toBeHidden();  // three are too many
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await compare.click();
+    await expect(page).toHaveURL(/#compare\/1,2$/);
+    await expect(page.locator('#compare-body [role="alert"]')).toHaveText('The albums could not be loaded');
+    fails = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    const body = page.locator('#compare-body');
+    await expect(body.locator('.cmp-sum')).toHaveText('The same 8 tracks, one with another title. The right one has 1 more: Nets and Lamps (Remix). Also different: Tracks, Length, Genre, Plays, Folder, Added, Cover.');
+    await expect(body.locator('h2')).toBeFocused();
+    await expect(page).toHaveTitle(/Compare/);
+    await expect(body.locator('.cmp-chip.cmp-other').first()).toHaveText('8 tracks, the right one: 9 tracks');
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    await expect(body.locator('.cmp-tracks td.cmp-other')).toHaveText([/Kettle Song\s*Other title/, /Lindqvist\)\s*Other title/, /Remix\)\s*Only here/]);
+    await expect(body.locator('.cmp-not')).toHaveText('Not on this one');
+    const tracks = body.getByRole('table', { name: 'Tracks' });
+    await expect(tracks.getByRole('columnheader')).toHaveText(['Left: Paper Lanterns', 'Right: Paper Lanterns']);
+    await expect(tracks.getByRole('row')).toHaveCount(10);
+    await expect(tracks.getByRole('row', { name: 'Row 4' }).getByRole('cell')).toHaveCount(2);
+    await expect(body.getByRole('table', { name: 'Facts' }).getByRole('rowheader').first()).toHaveText('Record label');
+    await expect(body.getByRole('button', { name: 'Play, left: Paper Lanterns' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.mouse.move(0, 0);  // it lay on a title, which has another color then
+    // the whole page in one image: without the bars, which would stand in its middle
+    await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });
+    await expect(page).toHaveScreenshot('compare.png', { fullPage: true });
+    // the mark can be read, and its line seen, in every theme
+    for (const { id } of await page.evaluate(() => WaxDesign.themes)) {
+      await page.evaluate(t => WaxDesign.apply(t), id);
+      const [words, line, outline] = await page.evaluate(() => {
+        const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), over = ([r, g, b, a = 1], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+        const light = c => { const [r, g, b] = c.map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+        const css = el => getComputedStyle(el), ground = rgb(css(document.body).backgroundColor).slice(0, 3);
+        const cell = document.querySelector('.cmp-tracks td.cmp-other'), chip = document.querySelector('.cmp-chip.cmp-other'), tint = over(rgb(css(cell).backgroundColor), ground);
+        return [Math.min(contrast(rgb(css(cell.querySelector('.cmp-words')).color), tint), contrast(rgb(css(cell.querySelector('.cmp-time')).color), tint)),
+          contrast(rgb(css(cell).borderLeftColor), ground), contrast(rgb(css(chip).borderTopColor), ground)];
+      });
+      expect([id, words >= 4.5, line >= 3, outline >= 3]).toEqual([id, true, true, true]);
+      if (id === 'silver-hifi') await expect(page).toHaveScreenshot('compare-silver.png', { fullPage: true });
+    }
+    await page.evaluate(() => WaxDesign.apply('black-hifi'));
+
+    await body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' }).click();
+    await expect(page).toHaveURL(/#album\/2$/);
+    two.year = 2021;  // corrected meanwhile
+    await page.goBack();
+    await expect(body.locator('.cmp-chip').filter({ hasText: '2021' }).first()).toBeVisible();
+    await expect(body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#select-count')).toHaveText('2 selected');  // as it was
+    await expect(compare).toBeFocused();
+    await page.goto('about:blank');
+    await page.goto('/#compare/1,2');  // an address of its own
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    fails = true;  // another person is chosen, and no answer comes: nothing of the last one stays
+    await page.evaluate(() => Compare.otherPerson());
+    await expect(body.getByRole('alert')).toHaveText('The albums could not be loaded');
+    await expect(body.locator('table')).toHaveCount(0);
+    await body.getByRole('button', { name: 'Close' }).click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#browse-tabs .active')).toBeFocused();
+  });
+
   const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'], TAGS = ['late night', 'rain', 'sea'];
   const withOrder = (more = {}) => ({ can: ['order'], tags: TAGS, order: { tabs: [...TABS], tags: [...TAGS], changed: [], usual: { tabs: TABS, tags: TAGS } }, ...more });
   const tabsSeen = page => page.locator('#browse-tabs [data-mode]:not(.hidden)'), tagsSeen = page => page.locator('#library-chips [data-tag]');

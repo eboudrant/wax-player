@@ -29,7 +29,7 @@ const PageTitle = (() => {
   }
 
   const eyes = new MutationObserver(look);
-  for (const v of ['library', 'album', 'playlist', 'podcast']) eyes.observe(document.getElementById(`view-${v}`), { childList: true, subtree: true });
+  for (const v of ['library', 'album', 'playlist', 'podcast', 'compare']) eyes.observe(document.getElementById(`view-${v}`), { childList: true, subtree: true });
 
   return { look };
 })();
