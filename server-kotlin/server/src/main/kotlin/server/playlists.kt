@@ -128,6 +128,7 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
     /** `episodes`: its lines that are episodes, when they were read already. */
     fun _brief(c: sqlite3.Connection, row: Map<String, Any?>, episodes: List<Dict>? = null): Dict {
         var episodes = episodes
+        val decade = decades.ofId(row.str("id"))  // not in Python: it has no lines of its own (server/decades.kt)
         val n = c.execute(
             "SELECT COUNT(*) AS tracks, COALESCE(SUM(duration), 0) AS duration, " +
             "COALESCE(SUM(${podcasts.isLine("track_path")}), 0) AS episodes" +
@@ -145,12 +146,13 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
             "tracks" to n["tracks"],
             "episodes" to n["episodes"],
             "duration" to seconds,
-            "covers" to _covers(c, row.str("id"), episodes ?: listOf()),
+            "covers" to if (decade != null) listOf() else _covers(c, row.str("id"), episodes ?: listOf()),
             "created" to row["created"],
             "changed" to row["changed"],
             "deleted_at" to row["deleted_at"],
             "rev" to row["rev"], *(if (
             row["deleted_at"] == null) dictOf() else dictOf("days_left" to maxOf(0L, math.ceil(truediv(row.num("deleted_at") - time.time(), 86400) + KEEP_DAYS)))).pairs,
+            *(if (decade != null) decades.brief(c, row, decade) else dictOf()).pairs,
         )
     }
 
@@ -170,7 +172,7 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
             if (trackId != null) {
                 val sql = "SELECT p.playlist FROM tracks t JOIN u.playlist_tracks p ON p.track_path = t.path WHERE t.id = ? AND p.removed_at IS NULL"
                 val has = if (podcasts.isOne(trackId)) podcasts.listsWith(c, trackId) else c.execute(sql, trackId).map { r -> r[0] as String }.toMutableSet()
-                out = out.map { p -> dictOf(*p.pairs, "has" to (p["id"] in has)) }
+                out = out.filter { p -> "decade" !in p }.map { p -> dictOf(*p.pairs, "has" to (p["id"] in has)) }  // nothing can be added to one of a decade
             }
         }
         return dictOf("playlists" to out, "deleted" to gone)
@@ -190,6 +192,14 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
     }
 
     fun get(playlist: String): Dict {
+        val decade = decades.ofId(playlist)
+        if (decade != null) {  // also before it was made
+            database.lock().hold {
+                val c = database.conn()
+                val row = c.execute("SELECT * FROM u.playlists WHERE id = ? AND profile = wax_profile() AND deleted_at IS NULL", playlist).fetchone()
+                return dictOf(*_brief(c, row ?: decades.unmade(decade)).pairs, "items" to decades.lines(c, decade))
+            }
+        }
         val items: List<sqlite3.Row>
         val episodes: List<Dict>
         val brief: Dict
@@ -218,6 +228,21 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
     /** The numbers of its tracks for the queue, those whose file is gone left out, and where that line is among them (its next one, when its own
      * file is gone). `most`: with more it is refused before they are read. NotHere: there is no such playlist of this profile. */
     fun toPlay(playlist: String, item: Any? = null, most: Int? = null): Pair<List<Long>, Int> {
+        val decade = decades.ofId(playlist)
+        if (decade != null) {
+            val ids = decades.tracks(decade)
+            if (most != null && len(ids) > most) {
+                throw PlaylistError("from outside, a queue holds ${s(most)} tracks at most", 409)
+            }
+            if (ids.isEmpty()) {
+                throw PlaylistError("this playlist is empty", 409)
+            }
+            val at = if (item == null) 0 else ids.indexOf(_whole(item, "item"))
+            if (at < 0) {
+                throw PlaylistError("this track is not in the playlist any more", 409)
+            }
+            return Pair(ids, at)
+        }
         if (most != null) {
             database.lock().hold {
                 val c = database.conn()
@@ -408,6 +433,9 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
 
     fun create(body: Dict): Dict {
         val name = _name(body["name"]); val playlist = _chance(body["id"], "id").ifEmpty { uuid.uuid4().hex }
+        if (playlist.startsWith("decade-")) {  // those are the server's (server/decades.kt)
+            throw PlaylistError("choose another id", 409)
+        }
         database.lock().hold {
             val c = database.conn()
             if (!profiles.exists(profiles.current())) {  // removed while this was on its way
@@ -455,6 +483,9 @@ CREATE INDEX IF NOT EXISTS u.playlist_tracks_removed ON playlist_tracks(removed_
                 c.execute("DELETE FROM u.playlists WHERE id = ? AND profile = wax_profile()", playlist)
                 c.commit()
                 return dictOf("id" to playlist, "purged" to true)
+            }
+            if (decades.ofId(playlist) != null && what in listOf("add", "remove", "put_back", "move")) {
+                throw PlaylistError(decades.FOLLOWS, 409)
             }
             val more: Dict = dictOf()
             val now = time.time()
