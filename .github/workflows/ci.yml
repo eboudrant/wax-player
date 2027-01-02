@@ -368,6 +368,64 @@ jobs:
           path: server-kotlin/*/build/test-results/eachClass/
           retention-days: 14
 
+  # The same as one program for Linux, without Java: built from sources that are compared with their sums, then tried beside the Python server in a
+  # network that ends at this machine. Nothing is published, and the program is not kept
+  kotlin-program:
+    name: Kotlin program
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    env:
+      WAX_KEPT: /home/runner/kept
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+        with:
+          paths: server-kotlin .github/workflows/ci.yml .github/actions
+
+      - name: Set up Python (the Python server beside it, and the tools)
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install ffmpeg (tags, art, test tracks)
+        if: steps.needed.outputs.run == 'true'
+        timeout-minutes: 8
+        uses: ./.github/actions/ffmpeg
+
+      # Each file is compared with server-kotlin/tools/sources.txt before it is opened, also one that was kept
+      - name: The compiler and the C sources, kept from another run
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /home/runner/kept/sources
+          key: kotlin-sources-${{ hashFiles('server-kotlin/tools/sources.txt') }}
+
+      - name: Fetch what is not here yet
+        if: steps.needed.outputs.run == 'true'
+        run: server-kotlin/tools/linux.sh fetch
+
+      - name: Build the program
+        if: steps.needed.outputs.run == 'true'
+        run: |
+          server-kotlin/tools/linux.sh server
+          { echo "**Kotlin program**, x64:"; echo '```'; cd "$WAX_KEPT/out" && sha256sum server && wc -c server; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # The quick parts; all of them are run by hand before a release. Exit code 3: good, and not all parts were asked for
+      - name: Try it beside the Python server
+        if: steps.needed.outputs.run == 'true'
+        run: |
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          code=0
+          PARTS="start pair nolog" server-kotlin/tools/proof.sh "$WAX_KEPT/out/server" || code=$?
+          [ "$code" = 3 ]
+
   # A pull request can read what main keeps, not what another pull request keeps: main has both ready, also when it has nothing to check
   keep-ready:
     name: Keep the test image and ffmpeg
@@ -399,7 +457,7 @@ jobs:
   # request can merge, so that main does not check the same files again.
   screenshot-tests:
     name: Screenshot Tests
-    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin]
+    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin, kotlin-program]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
