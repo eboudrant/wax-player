@@ -129,16 +129,66 @@ class SearchOrderTest : TestCase() {
         addCleanup { c.execute("DELETE FROM albums WHERE id > 7") }
         addCleanup { c.execute("DELETE FROM tracks WHERE folder = 'kites'") }
         database.rebuildSearchIndex()
-        val whole = listOf("Two Paper Kites", "Quarry", "Paper Kites", "Zinc", "A", "Hello")  // the song of another album, then this album, then the longer title
-        for (text in listOf("paper kites", "Paper kit", "kites paper")) {
-            assertEqual(titles(text), whole, text)
+        assertEqual(titles("paper kites"), listOf("Quarry", "Paper Kites", "Zinc", "A", "Two Paper Kites", "Hello"))
+        assertEqual(titles("paper kit"), listOf("Two Paper Kites", "Quarry", "Paper Kites", "Zinc", "A", "Hello"))  // no whole name yet
+        assertEqual(titles("paper kites", "limit" to 3), listOf("Quarry", "Paper Kites", "Zinc"))
+    }
+
+    @Test fun test_a_song_called_so_is_not_lost_among_many_that_have_the_word() {
+        val c = database.conn()
+        c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (9, '9', 'Home Again', 'Otto', '9')")
+        val songs = listOf(Pair(9, "Intro"), Pair(9, "Home")) + (0 until 60).map { n -> Pair(2, "Going Home $n") } + listOf(Pair(3, "Home"))
+        for ((n, song) in songs.withIndex()) {
+            val (album, title) = song
+            c.execute(
+                "INSERT INTO tracks (path, folder, mtime, size, title, artist, album, album_id, track_no)" +
+                " VALUES (?, 'home', 0, 0, ?, 'Otto', (SELECT title FROM albums WHERE id = ?), ?, ?)",
+                "home/$n.flac", title, album, album, n,
+            )
         }
-        assertEqual(titles("paper kites", "limit" to 3), whole.cut(0, 3))
+        c.commit()
+        addCleanup { database.rebuildSearchIndex() }
+        addCleanup { c.execute("DELETE FROM albums WHERE id > 7") }
+        addCleanup { c.execute("DELETE FROM tracks WHERE folder = 'home'") }
+        database.rebuildSearchIndex()
+        val found = database.searchTracks("home").map { t -> t["title"] }
+        assertEqual(found.cut(0, 2), listOf("Home", "Home"))
+        assertEqual(found.size, 50)
+        assertEqual(database._ftsQuery("home ho home"), database._ftsQuery("home"))  // a word said twice is looked for once
     }
 
     @Test fun test_other_words_rank_as_before() {
         assertEqual(titles("dancing mira"), listOf("Dancing with Mira"))
         assertEqual(titles("mir")[0].cut(0, 4), "Mira")  // not a whole name yet: titles first
         assertEqual(titles(""), listOf<Any?>())
+    }
+}
+
+
+class SharedCasesTest : TestCase() {
+    @Test fun test_the_cases_that_every_client_follows() {
+        val said = json.loads((Path(__test__).parent.parent / "shared/cases/search.json").readText(encoding = "utf-8")) as Dict
+        val tmp = tempfile.TemporaryDirectory()
+        addCleanup { tmp.cleanup() }
+        val c = database.connect(Path(tmp.name) / "library.db", Path(tmp.name) / "user.db")
+        for (a in said["albums"]) {
+            c.execute("INSERT INTO albums (id, key, title, artist, folder) VALUES (?, ?, ?, ?, ?)", a["id"], str(a["id"]), a["title"], a["artist"], str(a["id"]))
+            for (line in a["tracks"]) {
+                val one = (line as List<*>)
+                c.execute(
+                    "INSERT INTO tracks (id, path, folder, mtime, size, title, artist, album, album_artist, album_id, album_disc, track_no)" +
+                    " VALUES (?, ?, '', 0, 0, ?, ?, ?, ?, ?, ?, ?)",
+                    one[0], "${s(one[0])}.flac", one[3], if (one.size > 4) one[4] else a["artist"], a["title"], a["artist"], a["id"], one[1], one[2],
+                )
+            }
+        }
+        c.commit()
+        database.rebuildSearchIndex()
+        for (case in said["cases"]) {
+            val ids = database.searchTracks(case["search"] as String).map { t -> int(t["id"]) }
+            val want = (case["ids"] as List<*>).map { i -> int(i) }
+            val free = if (case["any_order"] == null) 0 else int(case["any_order"])
+            assertEqual(ids.take(free).sorted() + ids.drop(free), want.take(free).sorted() + want.drop(free), case["name"])
+        }
     }
 }

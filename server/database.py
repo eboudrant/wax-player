@@ -527,6 +527,7 @@ def _fts_query(text: str) -> str:
     """User text -> FTS5 query: every word must match, as a prefix ("digi lov" finds "Digital Love"). An accent may be written apart from
     its letter, in the text or in a title: it does not end the word, and both ways are asked for. "_" alone is no word: nothing would be found."""
     words = [w for w in re.findall(r"\w[\w\u0300-\u036f]*", unicodedata.normalize("NFC", text).lower()) if any(ch.isalnum() for ch in w)]
+    words = [w for w in dict.fromkeys(words) if not any(o != w and o.startswith(w) for o in words)]  # "love lo love" is "love": each is a look of its own
     return " AND ".join(f'("{w}"* OR "{unicodedata.normalize("NFD", w)}"*)' for w in words[:8])
 
 
@@ -550,36 +551,51 @@ def _artists_called(text: str, fts: str) -> list[str]:
     return [n for n in {n for r in rows for n in r.values()} if name in (_spoken(n), _GUEST.sub("", _spoken(n)))]
 
 
+def _called(text: str, column: str) -> list[int]:
+    """The tracks whose whole title, or whole album's title (`column`, as shown), is the search text."""
+    name = _spoken(text)
+    words = " ".join(re.findall(r"\w[\w\u0300-\u036f]*", unicodedata.normalize("NFC", name)))
+    if len(name) < 2 or not words:
+        return []
+    begins = " OR ".join(f'^ "{the}{unicodedata.normalize(form, words)}"' for the in ("", "the ") for form in ("NFC", "NFD"))
+    rows = query(
+        f"SELECT id, {column} AS name FROM tracks_shown WHERE id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)",  # nosec B608 - a constant
+        (f"{{{column}}} : ({begins})",),
+    )
+    return [r["id"] for r in rows if _spoken(r["name"]) == name]
+
+
 def _liked(rows: list[dict]) -> list[dict]:
     """`liked` as the API says it: true or false, where SQLite has 1 or 0."""
     return [{**r, "liked": bool(r["liked"])} for r in rows]
 
 
 def search_tracks(text: str, limit: int = 50, tag: str = "", liked: bool = False) -> list[dict]:
-    """Tracks matching every word, best first; when the text is an artist's name, the tracks of that artist before those that mention it.
-    The tracks of an album whose title has the words stand together, in its order, after the titles of others that have them; the shortest title first,
-    which is the one that is the text.
+    """Tracks matching every word (`shared/cases/search.json`). When the text is an artist's name, the tracks of that artist before those that mention it.
+    Then those of an album that is called so, together and in its order; songs that are called so; others with the words in their title; those of an album
+    with the words in its title, together and in its order, the shortest title first; the rest. Else the best match first.
     `tag`: only on albums with this tag; `liked`: only the tracks liked."""
     q = _fts_query(text)
     if not q:
         return []
-    artists = json.dumps(_artists_called(text, q))
+    artists, album, songs = json.dumps(_artists_called(text, q)), json.dumps(_called(text, "album")), json.dumps(_called(text, "title"))
     rows = query(
-        "WITH named AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?),"
-        " titled AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?)"
-        f" SELECT t.id, {TITLE} AS title, {ARTIST} AS artist, t.duration, {TRACK_NO} AS track_no, t.album_disc AS disc_no,"  # nosec B608 - constants
+        "WITH named AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?),"  # nosec B608 - constants
+        " titled AS MATERIALIZED (SELECT rowid AS id FROM tracks_fts WHERE tracks_fts MATCH ?),"
+        " hit AS MATERIALIZED (SELECT rowid AS id, bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0) AS far,"
+        " CASE WHEN rowid IN (SELECT value FROM json_each(?)) THEN 0 WHEN rowid IN (SELECT value FROM json_each(?)) THEN 1"
+        " WHEN rowid IN named THEN 3 WHEN rowid IN titled THEN 2 ELSE 4 END AS place FROM tracks_fts WHERE tracks_fts MATCH ?)"
+        f" SELECT t.id, {TITLE} AS title, {ARTIST} AS artist, t.duration, {TRACK_NO} AS track_no, t.album_disc AS disc_no,"
         " t.disc_name, t.album_id, a.title AS album, a.art_hash,"
         " EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path) AS liked"
-        " FROM tracks_fts f JOIN tracks t ON t.id = f.rowid JOIN albums a ON a.id = t.album_id"
-        " WHERE tracks_fts MATCH ?"
-        " AND (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))"
+        " FROM hit JOIN tracks t ON t.id = hit.id JOIN albums a ON a.id = t.album_id"
+        " WHERE (? = '' OR EXISTS(SELECT 1 FROM u.album_tags g WHERE g.album_key = a.key AND g.tag = ?))"
         " AND (? = 0 OR EXISTS(SELECT 1 FROM u.likes l WHERE l.profile = wax_profile() AND l.kind = 'track' AND l.key = t.path))"
-        f" ORDER BY {ARTIST} IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC,"
-        " CASE WHEN t.id IN named THEN 1 WHEN t.id IN titled THEN 0 ELSE 2 END,"
-        " CASE WHEN t.id IN named THEN LENGTH(a.title) END, CASE WHEN t.id IN named THEN t.album_id END,"
-        f" CASE WHEN t.id IN named THEN t.album_disc END, CASE WHEN t.id IN named THEN {TRACK_NO} END,"
-        " bm25(tracks_fts, 10.0, 4.0, 2.0, 1.0), t.album_id, t.path LIMIT ?",
-        (f"{{album}} : ({q})", f"{{title}} : ({q})", q, tag, tag, int(liked), artists, artists, int(limit)),
+        f" ORDER BY {ARTIST} IN (SELECT value FROM json_each(?)) DESC, a.artist IN (SELECT value FROM json_each(?)) DESC, place,"
+        " CASE WHEN place IN (0, 3) THEN LENGTH(a.title) END, CASE WHEN place IN (0, 3) THEN t.album_id END,"
+        f" CASE WHEN place IN (0, 3) THEN t.album_disc END, CASE WHEN place IN (0, 3) THEN {TRACK_NO} END,"
+        " far, t.album_id, t.path LIMIT ?",
+        (f"{{album}} : ({q})", f"{{title}} : ({q})", album, songs, q, tag, tag, int(liked), artists, artists, int(limit)),
     )
     return _liked(rows)
 
