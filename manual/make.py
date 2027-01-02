@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from drawings import DRAWINGS, logo  # noqa: E402
+from drawings import CHAPTERS, DRAWINGS, GESTURES, logo  # noqa: E402
 
 OUT = HERE / "out"
 CHROMIUM = "1208"  # Playwright's number
@@ -65,10 +65,13 @@ def plain(text: str) -> str:
     return " ".join(re.sub(r"\[[^]]*\]|<[^>]*>", "", text).split())
 
 
-def gesture(sign: str, name: str, text: str, told: str, numbers: dict[str, int]) -> str:
-    """One with a box to tick, once it is found. `told` is the page that says more."""
+def gesture(drawing: str, name: str, text: str, told: str | None, numbers: dict[str, int]) -> str:
+    """One with its drawing. `told` is the page that says more: then it has a box to tick, once it is found."""
+    words = f"<span>{inline(text)}</span>"
+    if not told:
+        return f"<li>{GESTURES[drawing]()}<b>{inline(name)}</b>{words}</li>"
     page = f'<a href="#p{numbers[told]}" aria-label="Page {numbers[told]}: {html.escape(plain(name))}">Page {numbers[told]}</a>'
-    return f'<li><label><input type="checkbox" id="server-found-{sign}"><b>{inline(name)}</b></label><span>{inline(text)}</span>{page}</li>'
+    return f'<li>{GESTURES[drawing]()}<label><input type="checkbox" id="server-found-{drawing}"><b>{inline(name)}</b></label>{words} {page}</li>'
 
 
 def body(page: Page, numbers: dict[str, int] | None = None) -> str:
@@ -104,7 +107,7 @@ def body(page: Page, numbers: dict[str, int] | None = None) -> str:
             row("steps", f"<li>{inline(found[1])}</li>")
         elif found := re.match(r"- (.*?) :: (.*)", line):
             row("table", f'<tr><th scope="row">{inline(found[1])}</th><td>{inline(found[2])}</td></tr>')
-        elif found := re.match(r"\* (\w+) (.+?) :: (.+?) :: (.+)$", line):
+        elif found := re.match(r"\* (\w+) (.+?) :: (.+?)(?: :: (.+))?$", line):
             row("cells", gesture(*found.groups(), numbers or {}))
         elif found := re.match(r"(\d+|[A-F]) ([A-Z][^.]{0,40})\.(?: (.*))?$", line):
             rest = f" {inline(found[3])}" if found[3] else ""
@@ -180,13 +183,14 @@ def guide(edition: str, script: str = "") -> str:
     for p in pages:
         if p.title in openings:
             sign, name = p.chapter.split(" ", 1)
-            inside.append((name, f'<b class="sign" aria-hidden="true">{sign}</b>', "chapter"))
+            inside.append((name, f'<b class="sign" aria-hidden="true">{sign}</b><div class="drawing">{CHAPTERS[name]()}</div>', "chapter"))
         inside.append((p.title, body(p, numbers).replace("{ticks}", str(numbers[TICKS])), ""))
     inside.append(("Index", f"<ul>{index(pages, numbers)}</ul>", "index"))
     tab = f'<span class="tab" aria-hidden="true">{LANGUAGE}</span>'
     made = [
         f'<section class="page front" id="p1"><h1>Wax Player</h1>'
         f'<div class="kind"><span>User Guide</span><span>Server / Web app</span></div>'
+        f'<div class="drawing">{DRAWINGS["front"]()}</div>'
         f'<div class="foot"><span>Edition: {html.escape(edition)}</span><span class="en">{LANGUAGE}</span></div></section>'
     ]
     for number, (title, text, kind) in enumerate(inside, 2):

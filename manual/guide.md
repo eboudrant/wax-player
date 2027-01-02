@@ -89,11 +89,13 @@ Not known to be tested yet. The steps are in docs/install.md on GitHub. If you t
 
 > NOTE: “Look them up online” sends album titles and artists to MusicBrainz, Wikipedia, Apple and Deezer. “Stay offline” uses only the tags and covers in your files.
 
+@side phone
 ## On a phone or a tablet
 Open the same address in its browser, then use “Add to Home Screen”. The page then opens like an app.
 
 ## Find your way in Settings
 Every setting has a page in Settings. Type in “Find a setting”, or press <kbd>/</kbd> first.
+@end
 
 > CAUTION: There is no sign-in at home. Never open port 8780 to the internet. To listen away from home, see “Away from home”.
 
@@ -121,11 +123,13 @@ Your music files are never changed, except when you fix a duplicate copy.
 
 # Players
 
+@side picker
 ## Choose a player [At home]
 1. Click the speaker icon at the top.
 2. Click a player in “Play on”, or “This browser”.
 
 The music moves with you, unless the other player is already playing.
+@end
 
 ## Which players work
 - Network players :: UPnP/DLNA: most streamers, AV receivers and many amplifiers, and some speakers and TVs.
@@ -196,6 +200,7 @@ The step-by-step guide takes an evening: docs/listen-from-outside.md on GitHub. 
 
 Several people can share the server. Each has their own likes, history, statistics, playlists, podcasts and theme. The music, the tags and the players are everyone’s.
 
+@side profiles
 ## Add a profile
 1. Open Settings, Profiles.
 2. Click “Add a profile”.
@@ -203,6 +208,7 @@ Several people can share the server. Each has their own likes, history, statisti
 
 ## Switch
 Click the letter at the top, then a name. Each browser remembers who listens there.
+@end
 
 To change the order, drag the six dots beside a profile. Or focus them and use the up and down arrow keys.
 
@@ -352,17 +358,19 @@ Much of the web app is hidden. Try each of these, and tick it when you have foun
 @end
 
 ## The volume
-- Mouse wheel :: Anywhere on the screen, step by step.
-- Slide :: On a touch screen: to the right is louder. Slowly for fine control.
-- Flick :: On a touch screen, up or down: up to 5 steps at once.
+* wheel Mouse wheel :: Anywhere on the screen, step by step.
+* slide Slide :: On a touch screen: to the right is louder. Slowly for fine control.
+* flick Flick :: On a touch screen, up or down: up to 5 steps at once.
 
 # Up next and history
 
+@side upnext
 ## Up next
 Click the queue icon in the player bar.
 1. Click a track to jump to it.
 2. Use the arrows to move it up or down.
 3. Use the cross to remove it.
+@end
 
 - Save as a playlist :: In the menu (three dots) above the list. “Clear what comes next” is there too.
 - Add music :: “Play next” plays after the current track, “Add to queue” at the end.
@@ -410,11 +418,13 @@ Type a part of a title, an artist or a folder. You see tracks and albums.
 
 # The album page
 
+@side album
 - Play :: Plays the album. Click a track to play from there.
 - Play next, Add to queue :: Puts the album in the queue.
 - Heart :: Likes the album. Each track has its own.
 - Tags :: Type your own, for example “late night”. They are everyone’s.
 - Arrows :: At the top right: the previous and the next album. Or the arrow keys.
+@end
 
 ## About this album
 Release date, record label and a story, from MusicBrainz and Wikipedia. “Refresh info” looks again.
@@ -482,12 +492,14 @@ Friends scan a code and add songs to what plays at home. Everybody’s songs tak
 
 It is an experiment, and off at first: Settings, Experimental. [Admin] [At home] It needs Wax Everywhere, as guests come in from the internet.
 
+@side jam
 ## Start a jam
 1. Play something on a player at home, and open Up next.
 2. Click the icon with two friends.
 3. Let your friends scan the code. They type a name and tap “Join”.
 
 The code works for 15 minutes. “Show a new code” makes another one.
+@end
 
 - Guests can :: See what plays and what comes next, search your music, and add up to 10 songs that wait.
 - Guests cannot :: Listen or download on their phone, change the volume, or see your likes, history and playlists.
@@ -516,11 +528,13 @@ Analog VU meters in Now Playing. Click the meter icon for big meters in place of
 - No movement :: They only follow music from your library, not the radio or another app on the player.
 
 ## A tablet as a display
+@side tablet
 1. On the tablet, open your server’s address with /?now at its end: 192.168.1.20:8780/?now
 2. Bookmark it, or add it to the Home Screen.
 3. Click the full screen icon.
 
 It opens Now Playing by itself.
+@end
 
 > NOTE: The screen only stays on over https. At home, over http, set the tablet itself to stay awake.
 
