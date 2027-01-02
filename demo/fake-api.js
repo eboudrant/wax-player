@@ -2037,7 +2037,11 @@
           const q = params.get('q') || '';
           const spoken = name => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/^the\s+/, '');
           const own = r => spoken(r.artist) === spoken(q);  // the artist's own tracks before those that mention the name
-          return ok({ query: q, tracks: q ? trackRows().filter(r => matches(r, q) && (!params.get('tag') || (s.tags[r.album_id] || []).includes(params.get('tag'))) && (params.get('liked') !== '1' || r.liked)).sort((a, b) => own(b) - own(a)).slice(0, 50) : [] });
+          const words = spoken(q).split(/\s+/), has = text => words.every(w => spoken(text).split(/\s+/).some(t => t.startsWith(w)));
+          const is = text => spoken(text) === spoken(q);  // shared/cases/search.json, as server/database.py has it
+          const kind = r => (is(r.album) ? 0 : is(r.title) ? 1 : has(r.album) ? 3 : has(r.title) ? 2 : 4), together = r => kind(r) % 3 === 0;
+          const order = (a, b) => own(b) - own(a) || kind(a) - kind(b) || (together(a) ? a.album.length - b.album.length || a.album_id - b.album_id || a.disc_no - b.disc_no || a.track_no - b.track_no : 0);
+          return ok({ query: q, tracks: q ? trackRows().filter(r => matches(r, q) && (!params.get('tag') || (s.tags[r.album_id] || []).includes(params.get('tag'))) && (params.get('liked') !== '1' || r.liked)).sort(order).slice(0, 50) : [] });
         }
         return err(404, 'not found');
       }

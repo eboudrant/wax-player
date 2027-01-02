@@ -276,6 +276,7 @@ test('the album wall: the cases, on the page\'s own code', () => {
     const ids = vm.runInContext(`albums = given.albums; likedOnly = given.liked; tagFilter = given.tag; sortMode = given.sort; _shuffleSeed = given.seed;
       sortedFiltered().map(a => a.id).join()`, page);
     assert.equal(ids, c.ids.join(), c.name);
+    if (c.above !== undefined) assert.equal(vm.runInContext('browseMode = "albums"; _albumsFirst(sortedFiltered())', page), c.above, c.name);
   }
 });
 

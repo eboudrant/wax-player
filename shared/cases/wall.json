@@ -1,5 +1,5 @@
 {
- "about": "The albums of the wall: which ones, and in what order (static/js/library.js sortedFiltered).",
+ "about": "The albums of the wall: which ones, and in what order (static/js/library.js sortedFiltered). `above`: whether the albums stand above the tracks that a search finds: when it names the artist or the title of the first one.",
  "albums": [
   {
    "id": 1,
@@ -276,7 +276,8 @@
    "search": "ecoute",
    "ids": [
     4
-   ]
+   ],
+   "above": true
   },
   {
    "name": "every word counts, wherever it is",
@@ -284,7 +285,8 @@
    "search": "jazz 2004 10",
    "ids": [
     1
-   ]
+   ],
+   "above": false
   },
   {
    "name": "an artist named: their albums first, then those that only mention the name",
@@ -295,7 +297,48 @@
     5,
     3,
     6
-   ]
+   ],
+   "above": true
+  },
+  {
+   "name": "an album named: it is first, before one that has the words elsewhere",
+   "sort": "year",
+   "search": "volume 2",
+   "ids": [
+    2,
+    1
+   ],
+   "above": true
+  },
+  {
+   "name": "the beginning of an artist's name counts more than a word of a title",
+   "sort": "year",
+   "search": "mir",
+   "ids": [
+    5,
+    3,
+    4,
+    6
+   ],
+   "above": true
+  },
+  {
+   "name": "words of a title, in any order and not finished",
+   "sort": "added",
+   "search": "rain bo",
+   "ids": [
+    8
+   ],
+   "above": true
+  },
+  {
+   "name": "the middle of a word is no name",
+   "sort": "added",
+   "search": "agged",
+   "ids": [
+    7
+   ],
+   "above": false
   },
   {
    "name": "the name of a disc inside",
@@ -303,7 +346,8 @@
    "search": "high tide",
    "ids": [
     8
-   ]
+   ],
+   "above": false
   },
   {
    "name": "the format",
@@ -311,7 +355,8 @@
    "search": "mp3",
    "ids": [
     4
-   ]
+   ],
+   "above": false
   },
   {
    "name": "a tag typed",
@@ -320,7 +365,8 @@
    "ids": [
     2,
     3
-   ]
+   ],
+   "above": false
   },
   {
    "name": "spaces only: no search",
