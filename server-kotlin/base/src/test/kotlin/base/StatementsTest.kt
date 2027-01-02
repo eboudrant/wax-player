@@ -214,4 +214,31 @@ class StatementsTest {
             sqlite3.withoutLock.clear()
         }
     }
+
+    /** A function may be spared a question that it answered just before: nobody may see that by the answer. */
+    @Test
+    fun a_function_of_one_text() = end {
+        fun plain(x: String?): String? = if (x.isNullOrEmpty()) null else if (x == "no") throw ValueError("no") else "<${x.lower()}>"
+        val db = some("a.db", 0)
+        db.createFunction("f", 1, { x: String? -> plain(x) }, deterministic = true)
+        db.createFunction("size", 1, { x: Any? -> if (x is String) len(x) else repr(x) }, deterministic = true)
+        val chance = random.Random(5)
+        val texts = listOf<String?>(null, "", "a", "A", "é", "a\u0000b", "a\u0000", "🎵", "x".repeat(1023), "X".repeat(1024), "y".repeat(1025)) + List(20) { "Name $it" }
+        val all = List(3000) { n -> listOf(n, texts[chance.randrange(if (n % 50 < 25) 5 else texts.size)]) } // some come again and again, some now and then
+        db.executemany("INSERT INTO t VALUES (?, ?)", all)
+        fun ask(c: sqlite3.Connection) = c.execute("SELECT f(x), size(x), f(x) FROM t ORDER BY n").fetchall().map { it.toList() }
+        val expected = all.map { (_, x) -> plain(x as String?).let { listOf(it, if (x is String) len(x) else "None", it) } }
+        assertEquals(repr(expected), repr(ask(db)))
+        val wrong = sharedList<Any?>()
+        val threads = List(3) { threading.Thread(target = { repeat(5) { runCatching { if (repr(ask(db)) != repr(expected)) wrong.add("another answer") }.onFailure { e -> wrong.add(e) } } }) }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        assertEquals("[]", repr(wrong.toList()))
+        db.execute("INSERT INTO t VALUES (9999, 'no')")
+        repeat(2) { assertThrows(sqlite3.OperationalError::class.java) { db.execute("SELECT f(x) FROM t WHERE n = 9999") } } // an error is no answer that is kept
+        assertEquals(listOf<Any?>("5", "2.5", "b'a'", 1), db.execute("SELECT size(5), size(2.5), size(x'61'), size('5')").fetchone()!!.toList())
+        // another function in its place, which knows nothing of what the first one said
+        db.createFunction("f", 1, { x: String? -> "new $x" }, deterministic = true)
+        assertEquals("new a", db.execute("SELECT f('a')").fetchone()!![0])
+    }
 }

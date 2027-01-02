@@ -254,34 +254,67 @@ object collections {
 
 /** What `lru_cache` gives: the function, and what it remembers. */
 open class Cached<R>(private val maxsize: Int?) {
-    private val kept = LinkedHashMap<Any?, R>()
+    /** One answer, between the one that was used before it and the one that was used after it. */
+    private class Kept<R>(val key: Any?, val value: R) {
+        var older: Kept<R>? = null
+        var newer: Kept<R>? = null
+    }
+
+    private var kept = HashMap<Any?, Kept<R>>()
+    private var oldest: Kept<R>? = null
+    private var newest: Kept<R>? = null
     private val lock = Guard()
 
-    private class Had<R>(val value: R)
+    private fun unlink(one: Kept<R>) {
+        val (older, newer) = one.older to one.newer
+        if (older == null) oldest = newer else older.newer = newer
+        if (newer == null) newest = older else newer.older = older
+        one.older = null
+        one.newer = null
+    }
 
-    /** A hit moves to the end, so that the one longest unused is the first. */
+    private fun last(one: Kept<R>) {
+        one.older = newest
+        if (oldest == null) oldest = one else newest!!.newer = one
+        newest = one
+    }
+
+    /** A hit becomes the newest, so that the one longest unused is the oldest, and goes when there is one too many. */
     fun remembered(key: Any?, work: () -> R): R {
+        if (maxsize == 0) return work()
         val had =
             lock.hold {
-                if (!kept.containsKey(key)) {
-                    null
-                } else {
-                    @Suppress("UNCHECKED_CAST")
-                    val r = kept.remove(key) as R
-                    kept[key] = r
-                    Had(r)
+                kept[key]?.also {
+                    if (it !== newest) {
+                        unlink(it)
+                        last(it)
+                    }
                 }
             }
         if (had != null) return had.value
         val r = work()
         lock.hold {
-            kept[key] = r
-            if (maxsize != null && kept.size > maxsize) kept.remove(kept.keys.first())
+            kept[key]?.let { unlink(it) } // another thread was as quick
+            val one = Kept(key, r)
+            kept[key] = one
+            last(one)
+            if (maxsize != null && kept.size > maxsize) {
+                oldest!!.let {
+                    unlink(it)
+                    kept.remove(it.key)
+                }
+            }
         }
         return r
     }
 
-    fun cacheClear() = lock.hold { kept.clear() }
+    /** A new map, so that the room it took is free too. */
+    fun cacheClear() =
+        lock.hold {
+            kept = HashMap()
+            oldest = null
+            newest = null
+        }
 
     val size: Int get() = lock.hold { kept.size }
 }

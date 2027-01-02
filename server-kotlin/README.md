@@ -39,9 +39,11 @@ see the [README](../README.md) of the repository.
 4. **No visibility words**: a leading `_` says what it says in Python. Tests reach everything.
 5. **What may change is `var`**: what has `global` in Python, and each constant that a test replaces. All else `val`, never `const val` (a `const` is copied into other files, and a replaced one would not be seen).
 6. **No `java.*`, `javax.*` or `kotlin.io` files in `server-kotlin/server`**, only `base.*` and Kotlin's own library: all that is Java's is in `base`. What is missing there is added there, under Python's name.
-   Two things in `base` Python has not under a name, on purpose, both for large answers:
+   Three things in `base` Python has not under a name, on purpose:
    - `json.dumpb(x, ...)` is `json.dumps(x, ...).encode()` in one step and gives the bytes in pieces: such an answer never stands in memory as a text and as bytes.
    - `r.trueOnes("title", "size")` is `{k: v for k, v in r.items() if v or k in ("title", "size")}`, and makes no text of a row only to see that it is not empty.
+   - `connection.dataVersion()` is SQLite's own number for what was committed to one database file (`SQLITE_FCNTL_DATA_VERSION`): what was read from it can be kept as long
+     as the number is the same.
    A class that watches what it hands on writes out every method itself, and is never `: X by y`: a method that `X` gets later would go around it.
 7. A Python line with `with`, `try` or a long comprehension may need one line more, for a closing brace. A line is up to 160 characters, as in Python. Nothing is packed with `;` to look shorter.
 
@@ -91,7 +93,7 @@ fail as Python fails on a wrong type; with `OrNull` they give `null` for what is
 | `s[1:-1]`, `l[:8]` | `s.cut(1, -1)`, `l.cut(0, 8)`, as forgiving as Python's |
 | `s.split()`, `s.strip(" .")`, `s.partition(":")`, `s.casefold()` | the same names in `base`: Kotlin's `split`, `trim`, `lowercase` differ |
 | `re.fullmatch(r"...", s)` | `re.fullmatch("""...""", s)`: `base` takes Python's way to write it. `m[1]`, `m.group(2)` give a `String?` |
-| `sorted(x, key=...)`, `max(x, key=...)`, `sum`, `any`, `all`, `zip`, `enumerate` | Kotlin's `sortedWith(compareBy(...))`, `maxByOrNull`, `sumOf`, `any`, `all`, `zip`, `withIndex` |
+| `sorted(x, key=...)`, `max(x, key=...)`, `sum`, `any`, `all`, `zip`, `enumerate` | `sortedBy { }`, `sortedWith(compareBy(...))` of `base`, which ask for each key once, as Python does; Kotlin's own, `maxByOrNull`, `sumOf`, `any`, `all`, `zip`, `withIndex` |
 | `database.query(sql, (a, b))` | `database.query(sql, a, b)` |
 | `self` | nothing, or `this` |
 | `import` inside a function, against a circle | nothing: the objects are made when first used. At the top of an object nothing may ask another object that asks back |

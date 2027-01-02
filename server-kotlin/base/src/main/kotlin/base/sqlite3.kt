@@ -275,6 +275,13 @@ object sqlite3 {
         val totalChanges: Int
             get() = within { int(sqlitec.totalChanges(it)) }
 
+        /**
+         * Another number after each commit that changed this one file ("main", or as it was attached),
+         * by whichever connection; what another one did shows once this one has read again. What is not
+         * committed yet does not count. Python has no name for it: `SQLITE_FCNTL_DATA_VERSION`.
+         */
+        fun dataVersion(name: String = "main"): Int = within { asPython { sqlitec.dataVersion(it, name) } }
+
         fun cursor(): Cursor {
             open()
             return Cursor(this)

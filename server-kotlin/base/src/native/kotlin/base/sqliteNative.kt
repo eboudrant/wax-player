@@ -193,6 +193,14 @@ object sqlitec {
 
     fun changes(db: Db): Long = sqlite3_changes(db.db).toLong()
 
+    /** Of one file of this connection: see `Connection.dataVersion`. */
+    fun dataVersion(db: Db, name: String): Int =
+        memScoped {
+            val version = alloc<UIntVar>()
+            good(db, sqlite3_file_control(db.db, name, SQLITE_FCNTL_DATA_VERSION, version.ptr))
+            version.value.toInt()
+        }
+
     fun totalChanges(db: Db): Long = sqlite3_total_changes(db.db).toLong()
 
     fun lastInsertRowid(db: Db): Long = sqlite3_last_insert_rowid(db.db)
@@ -214,17 +222,141 @@ object sqlitec {
             else -> null
         }
 
+    /**
+     * A function of ours, and with `keeps` what it said before. SQLite asks for every row, and the same names come again: an artist's, an album's, and a track's title
+     * when the list is asked for again. For these no text is decoded, asked and encoded anew. One thread at a time is in it: SQLite holds the connection's mutex.
+     */
+    private class Ours(val ask: (List<Any?>) -> Any?, keeps: Boolean) {
+        val said = if (keeps) Said() else null
+    }
+
+    /**
+     * Texts and what was answered for them, all in one array: for the collector that is one thing to look at, and not one for each text. It begins small and doubles;
+     * when it has its full size and no room is left, it begins anew, empty. What is found here is always right, as the whole text is compared; what is not found is asked.
+     */
+    private class Said {
+        private var held = ByteArray(FEWEST).pin()
+        private var room = held.addressOf(0)
+        private var used = 0
+        private var slots = IntArray(SLOT * 512) // four for each: the text's hash, where it begins in the room, its size and its answer's. No text is empty: size 0 is a free slot
+        private var many = 0
+
+        /** Gives SQLite the answer for this text, which it copies at once, if it is known. */
+        fun say(context: CPointer<CContext>?, text: CPointer<ByteVar>, size: Int): Boolean {
+            if (size == 0) return false
+            val hash = hash(text, size)
+            var at = first(hash)
+            repeat(TRIES) {
+                val its = slots[at + 2]
+                if (its == 0) return false
+                if (slots[at] == hash && its == size && same((room + slots[at + 1])!!, text, size)) {
+                    q_say_text(context, room + slots[at + 1] + size, slots[at + 3].toLong())
+                    return true
+                }
+                at = next(at)
+            }
+            return false
+        }
+
+        fun keep(text: ByteArray, answer: ByteArray) {
+            val all = text.size + answer.size
+            if (text.isEmpty() || text.size > LONGEST || answer.size > LONGEST) return
+            if (used + all > held.get().size || many * SLOT >= slots.size / 4 * 3) {
+                if (held.get().size < MOST) grow() else empty()
+            }
+            text.copyInto(held.get(), used)
+            answer.copyInto(held.get(), used + text.size)
+            put(text.usePinned { hash(it.addressOf(0), text.size) }, used, text.size, answer.size)
+            used += all
+        }
+
+        /** In the first free one of a few slots, or else in the place of the first: so no texts, however chosen, make it slow. */
+        private fun put(hash: Int, place: Int, size: Int, answer: Int) {
+            var at = first(hash)
+            for (i in 0 until TRIES) {
+                if (slots[at + 2] == 0) {
+                    many++
+                    break
+                }
+                at = if (i == TRIES - 1) first(hash) else next(at)
+            }
+            slots[at] = hash
+            slots[at + 1] = place
+            slots[at + 2] = size
+            slots[at + 3] = answer
+        }
+
+        private fun first(hash: Int) = (hash and (slots.size / SLOT - 1)) * SLOT
+
+        private fun next(at: Int) = (at + SLOT) and (slots.size - 1)
+
+        private fun grow() {
+            val before = held
+            held = before.get().copyOf(before.get().size * 2).pin()
+            room = held.addressOf(0)
+            before.unpin()
+            val old = slots
+            slots = IntArray(old.size * 2)
+            many = 0
+            for (at in old.indices step SLOT) if (old[at + 2] != 0) put(old[at], old[at + 1], old[at + 2], old[at + 3])
+        }
+
+        private fun empty() {
+            used = 0
+            many = 0
+            slots.fill(0)
+        }
+
+        fun free() = held.unpin()
+
+        /** Eight bytes at a time; SQLite's texts may begin anywhere, which both processors allow. */
+        private fun hash(text: CPointer<ByteVar>, size: Int): Int {
+            var h = size * -0x61c8864680b583ebL
+            val words = text.reinterpret<LongVar>()
+            for (i in 0 until size / 8) h = (h xor words[i]).rotateLeft(29) * -0x61c8864680b583ebL
+            for (i in size / 8 * 8 until size) h = (h xor text[i].toLong()).rotateLeft(29) * -0x61c8864680b583ebL
+            return (h xor (h ushr 32)).toInt()
+        }
+
+        private fun same(a: CPointer<ByteVar>, b: CPointer<ByteVar>, size: Int): Boolean {
+            val x = a.reinterpret<LongVar>()
+            val y = b.reinterpret<LongVar>()
+            for (i in 0 until size / 8) if (x[i] != y[i]) return false
+            for (i in size / 8 * 8 until size) if (a[i] != b[i]) return false
+            return true
+        }
+
+        private companion object {
+            const val FEWEST = 24 * 1024 // bytes of texts, and a third more for the slots
+            const val MOST = FEWEST * 128 // with the slots 4 MB: some 49,000 names
+            const val LONGEST = 1024 // bytes: a longer one is not kept
+            const val SLOT = 4
+            const val TRIES = 8
+        }
+    }
+
     /** Nothing that Kotlin throws may go through C. */
     private fun called(context: CPointer<CContext>?, many: Int, values: CPointer<CPointerVar<CValue>>?) {
         try {
-            val func = sqlite3_user_data(context)!!.asStableRef<(List<Any?>) -> Any?>().get()
-            when (val out = func(List(many) { given(values!![it]) })) {
+            val ours = sqlite3_user_data(context)!!.asStableRef<Ours>().get()
+            var text: ByteArray? = null
+            if (ours.said != null && sqlite3_value_type(values!![0]) == SQLITE_TEXT) {
+                val at = sqlite3_value_text(values[0]) ?: throw SqliteFailure(7, "out of memory")
+                val size = sqlite3_value_bytes(values[0])
+                if (ours.said.say(context, at.reinterpret(), size)) return
+                text = at.readBytes(size)
+            }
+            when (val out = ours.ask(if (text != null) listOf(text.decode()) else List(many) { given(values!![it]) })) {
                 null -> sqlite3_result_null(context)
                 is Boolean -> sqlite3_result_int(context, if (out) 1 else 0)
                 is Int -> sqlite3_result_int(context, out)
                 is Long -> sqlite3_result_int64(context, out)
                 is Double -> sqlite3_result_double(context, out)
-                is String -> out.encode().let { b -> b.seen { q_say_text(context, it, b.size.toLong()) } }
+                is String -> {
+                    val b = out.encode()
+                    b.seen { q_say_text(context, it, b.size.toLong()) }
+                    if (text != null) ours.said!!.keep(text, b)
+                }
                 is ByteArray -> out.seen { q_say_blob(context, it, out.size.toLong()) }
                 else -> sqlite3_result_error(context, "user-defined function raised exception", -1)
             }
@@ -233,16 +365,23 @@ object sqlitec {
         }
     }
 
+    /** SQLite calls it once: when another function takes its place, or the connection is closed. */
+    private fun gone(given: COpaquePointer?) {
+        val ref = given!!.asStableRef<Ours>()
+        ref.get().said?.free()
+        ref.dispose()
+    }
+
     /**
      * `sqlite3_create_function`. Values come and go as `null`, `Int`, `Long`, `Double`, `String`, `ByteArray`; a result of another kind, or a throw, is an
-     * error.
+     * error. A `deterministic` one of one argument may be asked only once for the same text, so it must go by nothing but that.
      */
     fun createFunction(db: Db, name: String, narg: Int, deterministic: Boolean, func: (List<Any?>) -> Any?) {
         val how = SQLITE_UTF8 or (if (deterministic) SQLITE_DETERMINISTIC else 0)
         val code =
             sqlite3_create_function_v2(
-                db.db, name, narg, how, StableRef.create(func).asCPointer(), staticCFunction { c, n, v -> called(c, n, v) }, null, null,
-                staticCFunction { it -> it!!.asStableRef<Any>().dispose() },
+                db.db, name, narg, how, StableRef.create(Ours(func, deterministic && narg == 1)).asCPointer(), staticCFunction { c, n, v -> called(c, n, v) }, null,
+                null, staticCFunction { it -> gone(it) },
             )
         good(db, code)
     }

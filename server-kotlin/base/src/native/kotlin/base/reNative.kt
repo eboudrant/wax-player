@@ -413,6 +413,13 @@ private class Program(source: String, case: Int, dot: Boolean = false, lines: Bo
     val sets: Array<Letters>
     val notes: Int
 
+    /** True: nothing in this text is what it begins with, so it is nowhere in it. Most texts hold none of what is looked for, and then nothing has to be made ready. */
+    fun cannotBegin(x: String): Boolean {
+        val begins = first ?: return false
+        for (i in x.indices) if (begins[minOf(x[i].code, 256)]) return false
+        return true
+    }
+
     init {
         steps.put(said)
         steps.code.add(FOUND)
@@ -741,7 +748,11 @@ internal class ReEngine(source: String, ignoreCase: Boolean, unicodeCase: Boolea
     fun fullmatch(string: String): IntArray? = Search(program, string).let { if (it.at(0, true)) spans(it) else null }
 
     /** Each call gives the next match, then null. */
-    fun scan(string: String): () -> IntArray? = Search(program, string).let { s -> { if (s.next()) spans(s) else null } }
+    fun scan(string: String): () -> IntArray? = if (program.cannotBegin(string)) NOWHERE else Search(program, string).let { s -> { if (s.next()) spans(s) else null } }
+
+    private companion object {
+        val NOWHERE: () -> IntArray? = { null }
+    }
 }
 
 /** In this package the name means this one, and not Kotlin's: with the same words, for the places where `base` itself uses a pattern. */
