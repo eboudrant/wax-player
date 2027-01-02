@@ -17,7 +17,7 @@ const SoundQuality = (() => {
   function of(t) {
     const codec = String(t?.codec || '').toLowerCase(), rate = Number(t?.sample_rate) || 0, bits = Number(t?.bits) || 0;
     if (!rate) return null;
-    const khz = String(Math.round(rate / 100) / 10);
+    const khz = String(Math.round(rate / 10) / 100);
     if (Object.hasOwn(LOSSY, codec)) return { grade: 'compressed', format: `${LOSSY[codec]} ${khz}` };
     const name = (Object.hasOwn(LOSSLESS, codec) && LOSSLESS[codec]) || (/^pcm_[sfu]\d+le$/.test(codec) ? 'WAV' : /^pcm_[sfu]\d+be$/.test(codec) ? 'AIFF' : '');
     if (!name || !bits) return null;
@@ -36,14 +36,15 @@ const SoundQuality = (() => {
     now = q && { ...q, device: r?.name || '', here: !!r && r.udn === BrowserPlayer.udn };
     // an episode's format stands under its title already
     const html = q ? words(isEpisode(s.track) ? { grade: q.grade } : q) : '';
-    if (html === shown) return;
+    if (AppModal.top() === 'quality-info') now ? _explain() : AppModal.hide('quality-info');  // another track, or another device
     const el = $('npf-quality'), before = shown;
+    if (now) el.setAttribute('aria-label', `${GRADES[now.grade][0]}, ${now.format}: about the sound`);
+    if (html === shown) return;
     shown = html;
     clearTimeout(fades);
     const put = () => {
       el.innerHTML = shown && `<span>${shown}</span>`;
       el.hidden = !shown;
-      el.setAttribute('aria-label', now ? `${GRADES[now.grade][0]}, ${now.format}: about the sound` : '');
       el.classList.remove('fades');
     };
     if (!before || !motionOk() || !NowPlaying.isOpen()) return put();
@@ -53,11 +54,15 @@ const SoundQuality = (() => {
 
   function about() {
     if (!now) return;
+    _explain();
+    AppModal.show('quality-info');
+  }
+
+  function _explain() {
     $('quality-head').innerHTML = words(now);
     $('quality-device').textContent = now.here ? 'This browser gets your file as it is.' : now.device ? `${now.device} gets your file as it is.` : '';
     $('quality-colors').innerHTML = Object.entries(GRADES).map(([id, [name, says]]) => `
       <li><span class="quality-dot" data-grade="${id}" aria-hidden="true"></span><span class="flex-1">${name}</span><span class="text-sm text-on-surface-v">${says}</span></li>`).join('');
-    AppModal.show('quality-info');
   }
 
   return { of, onState, about };

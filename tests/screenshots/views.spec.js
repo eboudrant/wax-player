@@ -8465,6 +8465,9 @@ test.describe('what file plays', () => {
     await expect(page.locator('#quality-info')).toContainText('Living Room gets your file as it is.');
     await expect(page.locator('#quality-colors li')).toHaveText(['Hi-resmore than a CD', 'CD qualitynothing lost', 'CompressedMP3, AAC']);
     await expect(page.locator('#quality-info .app-modal-content')).toHaveScreenshot('quality-info.png');
+    const head = s => page.evaluate(x => { SoundQuality.onState({ ...playerState, ...x }); return [document.getElementById('quality-head').textContent, document.getElementById('npf-quality').getAttribute('aria-label')]; }, s);
+    expect(await head({ track: { id: 2, codec: 'mp3', sample_rate: 44100, bits: 0 } })).toEqual(['CompressedMP3 44.1', 'Compressed, MP3 44.1: about the sound']);  // the next track, with the card open
+    expect((await head({ track: { id: 100000001001, kind: 'episode', codec: 'aac', sample_rate: 48000, bits: 0 } }))[1]).toBe('Compressed, AAC 48: about the sound');
   });
 
   test('too narrow: the format gives way, the grade stays', async ({ page }) => {
