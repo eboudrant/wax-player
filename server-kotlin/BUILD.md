@@ -17,7 +17,7 @@ lines and branches of each server file ran, as a table and in `build/reports/cov
 `tools/covered.py` and under its file names. Results: `*/build/test-results/eachClass/`.
 
 **On GitHub** the check **Kotlin program** builds the program for Linux (x64) when this folder changes, and tries it beside the Python server: the parts `start` and `nolog` of
-`tools/proof.sh`, with `pair` shared out to five machines (`SHARE=2/5`). The others, and arm64, are run by hand.
+`tools/proof.sh`, with `pair` shared out to eight machines (`SHARE=2/8`). The others, and arm64, are run by hand.
 
 **Without a network**: `./gradlew fetch` once with the internet, then `./gradlew test --offline`.
 

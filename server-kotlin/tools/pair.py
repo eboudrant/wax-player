@@ -13,7 +13,7 @@ Nothing but this machine may be reached: on a Mac this starts itself anew under 
 started without a network, as `python3 shut.py python3 pair.py` does. Either way it looks for itself before it starts anything, and ends if it finds a way out.
 
 --work DIR: where the music is kept between runs, and the data and the logs of the last one (else a new folder, deleted after a run without a difference).
-SHARE=2/5 in the environment: the second of five machines, with its part of paths.py; raw.py and kinds.py are on the first.
+SHARE=2/8 in the environment: the second of eight machines, with its part of paths.py; raw.py and kinds.py are on the first.
 Exit code: 0, 1 when something differs that these three do not know of, 2 when this could not run.
 """
 
@@ -141,6 +141,11 @@ class Running:
         s = self.ask("GET", "/api/status")
         return bool(s and not s["scan"]["running"] and s["scan"]["finished_at"])
 
+    def has_looked(self) -> bool:
+        """For players, as it does for some seconds after its start: meanwhile /api/renderers says so, and each server is through in its own moment."""
+        s = self.ask("GET", "/api/renderers")
+        return bool(s and not s["searching"] and s["last_search"])
+
     def is_open(self) -> bool:
         return both.listens(self.home) and both.listens(self.door)
 
@@ -262,6 +267,7 @@ def main() -> int:
         for s in servers:
             s.until("its ports", s.is_open)
             s.until("the end of its scan", s.has_read)
+            s.until("the end of its search for players", s.has_looked)
         if "server.py" not in args.two:  # Python against Python has nothing new
             codes.append(new_ones(*servers))
         first = os.environ.get("SHARE", "1/1").startswith("1/")  # of several machines: the two short ones are on the first only

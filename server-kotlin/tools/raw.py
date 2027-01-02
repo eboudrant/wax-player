@@ -275,8 +275,8 @@ def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, 
     one, two = both(servers, door, data, whole)
     routes.note_bytes(data, one, two)
     found = difference(servers, one, two, data, door)
-    silent = [b"is not answering" in unpacked(x) for x in (one, two)]
-    if found and found[0] == "body" and silent[0] != silent[1] and b" /api/browser/select " in data.partition(b"\r\n")[0]:
+    chosen = found and found[0] == "body" and b" /api/browser/select " in data.partition(b"\r\n")[0]
+    if chosen and (b"is not answering" in unpacked(one)) != (b"is not answering" in unpacked(two)):
         # one of them alone says so, and status and headers are the same. These words stay until a player asks its device again, each in its own
         # moment. Choosing it makes both ask at once: after that they agree
         AGAIN["/api/browser/select"] += 1

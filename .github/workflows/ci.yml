@@ -412,7 +412,7 @@ jobs:
           path: /home/runner/kept/out/server
           key: kotlin-program-${{ github.run_id }}
 
-  # The program beside the Python server, in a network that ends at the machine: some 47,000 raw requests and made-up paths to both, shared out to five
+  # The program beside the Python server, in a network that ends at the machine: some 47,000 raw requests and made-up paths to both, shared out to eight
   # machines. These are the quick parts; all of them are run by hand before a release
   kotlin-pair:
     name: Kotlin program beside Python (${{ matrix.part }})
@@ -422,7 +422,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -458,7 +458,7 @@ jobs:
         if: steps.needed.outputs.run == 'true'
         env:
           SUM: ${{ needs.kotlin-program.outputs.sum }}
-          SHARE: ${{ matrix.part }}/5
+          SHARE: ${{ matrix.part }}/8
           PARTS: ${{ matrix.part == 1 && 'start pair nolog' || 'pair' }}
         run: |
           echo "$SUM  /home/runner/kept/out/server" | sha256sum -c

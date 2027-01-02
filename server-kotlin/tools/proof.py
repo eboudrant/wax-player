@@ -1,7 +1,7 @@
 """Is this program the server? Called by proof.sh, which has shut the network. proof.py PROGRAM [TESTS]
 
 PARTS="cases start pair both jam device crowd episodes restore memory resets nolog launcher starter" (all of them): with fewer the last line says so, and the exit code is 3 when they are good.
-SHARE=2/5: of `pair` the part of the second of five machines. Never the whole either, whatever PARTS says: told in the last line, exit code 3.
+SHARE=2/8: of `pair` the part of the second of eight machines. Never the whole either, whatever PARTS says: told in the last line, exit code 3.
 EXPECTED="Class.test ...": of base's cases those that cannot pass on this machine, as it lacks what they call (ps, kill). They are told at the end."""
 
 import collections
