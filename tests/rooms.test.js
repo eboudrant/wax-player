@@ -43,7 +43,7 @@ function tab(store, over = {}, said = {}) {
   const box = {
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
     crypto, Uint8Array, Date, Math, Number, Promise, setTimeout: (fn, ms, v) => setTimeout(fn, Math.min(ms, 50), v),
-    BrowserPlayer: { started: Promise.resolve(), playing: () => false, can: true, get udn() { return `browser:${store['wp.browserId']}`; } }, NowPlaying: { isStand: () => false }, ...over,
+    BrowserPlayer: { started: Promise.resolve(), meet: async () => { box.met = box.zone.get(); }, playing: () => false, can: true, get udn() { return `browser:${store['wp.browserId']}`; } }, NowPlaying: { isStand: () => false }, ...over,
   };
   const js = f => fs.readFileSync(path.join(__dirname, '../static/js', f), 'utf8');
   vm.runInNewContext(`${js('api.js')}\napiGet = async () => (${JSON.stringify(answer([KITCHEN], said))});\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
@@ -98,7 +98,7 @@ for (const c of first) {
     const me = () => `browser:${store[c.outside ? 'wp.browserId.sam' : 'wp.browserId']}`;
     const box = tab(store, {
       document: { documentElement: { dataset: c.outside ? { outside: 'sam' } : {} } },
-      BrowserPlayer: { started: Promise.resolve(), playing: () => false, can: c.can_play, get udn() { return me(); } },
+      BrowserPlayer: { started: Promise.resolve(), meet: async () => {}, playing: () => false, can: c.can_play, get udn() { return me(); } },
       NowPlaying: { isStand: () => c.stand },
     }, { devices: c.plays ? [{ udn: c.plays, name: c.plays, playing: true, ours: true }] : [] });
     await box.rooms.asOpened();
@@ -109,8 +109,10 @@ for (const c of first) {
 test('only the first time: what it showed then stays, also for the next one that opens', async () => {
   const store = {};
   const quiet = { devices: [] };
-  await tab(store, {}, quiet).rooms.asOpened();
+  const first = tab(store, {}, quiet);
+  await first.rooms.asOpened();
   assert.match(store['wp.zone'], /^browser:/);
+  assert.equal(first.met, store['wp.zone'], 'the server has met it under that name, before the page asks what plays there');
   store['wp.zone'] = LIVING;  // chosen by hand
   const again = tab(store, {}, quiet);
   await again.rooms.asOpened();

@@ -27,15 +27,15 @@ const Rooms = (() => {
 
   async function asOpened() {
     if (typeof OUTSIDE !== 'undefined' && OUTSIDE) return;  // no room of the house there
-    if (beginsHere({ isNew: waxClientIsNew, chosen: WaxZone.get(), can: BrowserPlayer.can, stand: NowPlaying.isStand() })) {
-      WaxZone.set(BrowserPlayer.udn);  // only named: no queue comes along, and nothing is changed for anybody else
-      await Promise.race([BrowserPlayer.started, new Promise(done => setTimeout(done, WAIT))]);  // the server has met it: else the bar would say "Choose a device"
-    }
+    const here = beginsHere({ isNew: waxClientIsNew, chosen: WaxZone.get(), can: BrowserPlayer.can, stand: NowPlaying.isStand() });
+    if (here) WaxZone.set(BrowserPlayer.udn);  // only named: no queue comes along, and nothing is changed for anybody else
+    // the server has to meet a new one before it is asked what plays there: else the bar would say "Choose a device" for some seconds
+    const met = here ? BrowserPlayer.meet() : BrowserPlayer.started;
     const at = WaxZone.get();
     const played = Number(localStorage.getItem(PLAYED)) || 0;
     // the browser's own first sync too: music that was cut by closing the page goes on here, however long ago that was
     const answer = await Promise.race([
-      apiGet('/api/playing').then(a => (a.queue_auto ? BrowserPlayer.started.then(() => a) : null)).catch(() => null),
+      apiGet('/api/playing').catch(() => null).then(a => (a?.queue_auto || here ? met.then(() => a) : null)).catch(() => null),
       new Promise(done => setTimeout(done, WAIT, null)),
     ]);
     if (!answer || BrowserPlayer.playing()) return;
