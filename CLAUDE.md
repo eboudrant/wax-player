@@ -123,6 +123,9 @@ invented podcasts only in the demo: `PODCASTS` in `demo/fake-data.js`),
 other script. The words are read without eval: calls with plain values, `this.value`, `this.dataset.x`, `event`; more than that is a function of its own. What may be called is named one by one
 at the end of its file, `Acts.add({ showAlbum })`, `Acts.of('Outside', Outside, 'add turn')`, never what takes an address, a selector or HTML; what comes from outside goes into `data-x`; a picture
 that does not come has `data-broken` (helpers.js). `tests/acts.test.js` reads them all, and every page test looks at each button it meets),
+`static/js/texts.js` + `static/texts/<language>.js` (what the page says, by key, so that it can be translated: `say('sleep.minutes', { n })`. Only the sleep timer is done so far;
+a new text of a part that is done goes in `en.js`, a whole sentence each, never glued from pieces, with `{ one, other }` for a number, and through `esc()` in HTML; `?texts=long` in the address
+shows a made-up longer language; `tests/texts.test.js`),
 `static/js/links.js` (names that lead to their page: `artistLink`, `genreLink`, `tagLink`: show an artist, a genre or a tag only through them; plain text when there is no page; `.wx-link`, one click listener so a row or the bar does not act too),
 `static/js/volume-swipe.js` (how far a finger moves the volume: up or down 5 at most in any 250 ms, a flick exactly that, and nothing louder is given on the way;
 `shared/cases/volume-swipe.json`, `tests/volume-swipe.test.js`; to try with a finger: `static/lab/volume.html`),
