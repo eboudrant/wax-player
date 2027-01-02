@@ -40,6 +40,28 @@ give() {
 }
 mkdir -p "$DATA"
 give "$DATA"
+
+# A Synology can refuse a folder to the very user who made it: its own list of permissions counts there, and the folder's owner only in a folder without such a list,
+# which chmod takes away. So at a first start, and never else: an EMPTY data folder (a folder "@eaDir" is DSM's own) that its owner, our user, may not write in, tried by
+# writing, is set to that owner alone. A folder with anything in it, or one that works, keeps its permissions, whatever they are. This one folder, never what is in it.
+may_write() {  # says why not
+  LC_ALL=C setpriv --reuid "$PUID" --regid "$PGID" --clear-groups sh -c ': > "$1/.write-test" && rm -f "$1/.write-test"' sh "$DATA" 2>&1
+}
+is_empty() {
+  inside=$(find "$DATA" -mindepth 1 -maxdepth 1 ! -name @eaDir -print 2>/dev/null) && [ -z "$inside" ]
+}
+if is_empty && [ "$(stat -c %u "$DATA")" = "$PUID" ] && ! why=$(may_write); then
+  case "$why" in
+    *"Permission denied"*)
+      if chmod 700 "$DATA" 2>/dev/null && may_write >/dev/null; then
+        echo "Wax Player: the data folder is new and empty, and user $PUID:$PGID, who owns it, was not allowed to write in it. It is now: for that user alone (chmod 700)."
+        echo "Wax Player: on a Synology, the other permissions of this one folder are gone with that. To give some again: File Station, right-click the folder, Properties > Permission."
+      else
+        echo "Wax Player: user $PUID:$PGID may not write in the data folder, and chmod 700 on it, which is empty, did not help" >&2
+      fi
+      ;;
+  esac
+fi
 # The backup folder, if another one is mounted, may be a share with other files in it: it is given to that user only when it is empty or
 # holds nothing but wax-player's backups. Otherwise its owner stays, and it is said when that user cannot write there.
 if [ -n "${BACKUP_DIR:-}" ]; then
