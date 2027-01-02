@@ -355,7 +355,11 @@ open class PausePlayTest : test_player_logic.PlayerLogicTest() {
                     pl._poll()
                     does.getValue(last)()  // what the first one then turns round
                     val threads = listOf(first, last).map { name -> threading.Thread(target = quietly(does.getValue(name))) }
+                    val before = pl._commands; val until = time.monotonic() + 5
                     threads[0].start()
+                    while (pl._commands == before && time.monotonic() < until) {
+                        time.sleep(0.001)  // its number, or a busy machine may begin with the other one
+                    }
                     time.sleep(gap)
                     threads[1].start()
                     for (t in threads) {
