@@ -76,6 +76,7 @@ const Order = (() => {
   }
 
   function _save(what, keys) {
+    if (!may()) return place(what);  // another person was chosen while a menu was open, or a tab was held
     now = { ...now, [what]: keys.length ? keys : what === 'tabs' ? usual : allTags.map(t => t.tag), changed: [...now.changed.filter(w => w !== what), ...(keys.length ? [what] : [])] };
     waiting[what] = what === 'tags' ? keys.slice(0, MOST) : keys;
     place(what);
