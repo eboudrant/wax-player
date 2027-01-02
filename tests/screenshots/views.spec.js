@@ -5660,7 +5660,13 @@ test.describe('Pages', () => {
     await page.route('**/api/status', r => r.fulfill({ json: { music_dir: '/music', version: '1.2.3', ...status } }));
     await page.goto('/');
     const line = page.locator('#scan-progress'), says = line.locator('.scan-say');
-    await expect(line).toHaveAttribute('aria-label', 'Looking for music in your folders');
+    const badge = page.locator('#nav-badge'), small = line.locator('.scan-now');
+    await expect(badge).toHaveText('1368 albums');
+    await page.clock.runFor(1600);
+    await expect(line).toBeHidden();  // nothing of a scan that is over in a moment
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', 'Looking for new music');
+    await expect(badge).toHaveText('Looking for new music');
     await expect(says).toBeHidden();
     Object.assign(scan, { phase: 'reading tags', total: 15325, done: 1000 });
     await page.clock.runFor(2000);
@@ -5670,6 +5676,11 @@ test.describe('Pages', () => {
     await page.clock.runFor(2000);
     await page.clock.runFor(2000);
     await expect(line).toHaveAttribute('aria-label', /^Reading your music: 2,668 of 15,325 files, about \d+ minutes left$/);
+    await expect(badge).toHaveText('Reading your music: 2,668 of 15,325 files');
+    await expect(small).toHaveText('Reading your music: 2,668 of 15,325 files');
+    await expect(isDesktop(page) ? badge : small).toBeVisible();
+    await expect(isDesktop(page) ? small : badge).toBeHidden();
+    expect(await (isDesktop(page) ? badge : small).evaluate(el => el.scrollWidth <= el.clientWidth && el.getClientRects().length === 1), 'whole, on one line').toBe(true);
     expect((await line.boundingBox()).height).toBeGreaterThanOrEqual(24);
     const top = await page.locator('#app-name').boundingBox(), at = await line.boundingBox();
     expect(at.y, 'nothing of the top bar lies under it').toBeGreaterThanOrEqual(top.y + top.height - 1);
@@ -5685,13 +5696,43 @@ test.describe('Pages', () => {
     await page.keyboard.press('Escape');
     await expect(says).toBeHidden();
 
+    Object.assign(scan, { phase: 'grouping albums' });  // done and total are still those of the reading
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', 'Sorting the albums');
+    await expect(badge).toHaveText('Sorting the albums');
+    await line.click();
+
     Object.assign(scan, { running: false, phase: 'idle', finished_at: scan.started_at + 900 });
     await page.clock.runFor(2000);
     await expect(says).toBeVisible();
     await expect(says).toHaveText('Your music is up to date: 1,368 albums');
     await expect(page.locator('#scan-over')).toHaveText('Your music is up to date: 1,368 albums');
+    await expect(badge).toHaveText('1368 albums');
     await page.clock.runFor(7000);
     await expect(line).toBeHidden();
+  });
+
+  test('the words of a scan have room at every width', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan, running: true, phase: 'reading tags', total: 115325, done: 102668 };
+    await page.clock.install();
+    await mockApi(page, { status: { albums: 1368, scan } });
+    await page.goto('/');
+    await page.clock.runFor(4000);
+    await expect(page.locator('#nav-badge')).toHaveText(/^Reading your music/);
+    for (const width of [1100, 960, 959, 820, 768, 767, 640, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      const badge = page.locator('#nav-badge'), small = page.locator('.scan-now'), one = width >= 960 ? badge : small;
+      await expect(one).toBeVisible();
+      await expect(width >= 960 ? small : badge).toBeHidden();
+      expect(await one.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 30), `${width}: whole, on one line`).toBe(true);
+    }
+  });
+
+  test('an empty library says what the first scan does', async ({ page }) => {
+    const scan = { ...FAKE.LIBRARIES.scan, running: true, phase: 'reading tags', total: 15325, done: 2668 };
+    await mockApi(page, { albums: [], status: { albums: 0, tracks: 0, scan } });
+    await page.goto('/');
+    await expect(page.locator('#library-empty-subtitle')).toHaveText('Reading your music: 2,668 of 15,325 files');
   });
 
   test('a short scan that nobody looked at ends without a word, one that broke off tells it once', async ({ page }) => {
@@ -5706,7 +5747,8 @@ test.describe('Pages', () => {
     const goes = async end => {
       const began = idle.finished_at + 1000 * ++n;
       Object.assign(scan, { running: true, phase: 'walking', started_at: began, error: '' });
-      await page.clock.runFor(16000);
+      await page.clock.fastForward(16000);
+      await page.clock.runFor(4000);
       await expect(line).toBeVisible();
       Object.assign(scan, { running: false, phase: 'idle', finished_at: began + 5, ...end });
       await page.clock.runFor(1600);

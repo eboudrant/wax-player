@@ -10,18 +10,14 @@ let _lastArriving = null;   // the albums being copied to the music folder (scan
 function _renderStatus(s) {
   const badge = document.getElementById('nav-badge');
   const scan = s.scan || {};
-  if (scan.running) {
-    badge.textContent = scan.total ? `${scan.phase} ${scan.done}/${scan.total}` : `${scan.phase}…`;
-  } else {
-    badge.textContent = `${s.albums} album${s.albums === 1 ? '' : 's'}`;
-  }
   ScanSays.seenStatus(s);
+  badge.textContent = ScanSays.badge(s) || `${s.albums} album${s.albums === 1 ? '' : 's'}`;
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
     const left = leftOutText(scan);
     if (scan.phase === 'error') sub.textContent = `Scan failed: ${scan.error}`;
-    else if (scan.running) sub.textContent = 'Scanning your music folder…';
+    else if (scan.running) sub.textContent = ScanSays.goes(scan);
     else sub.textContent = [left ? `${left}\nWax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a).` : `Nothing found in ${s.music_dir}`, scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
   }
 }

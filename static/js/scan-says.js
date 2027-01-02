@@ -1,15 +1,18 @@
 // ─────────────────────────────────────────────────────────────────
-//  WHAT THE THIN LINE UNDER THE TOP BAR MEANS: a scan goes on. With the mouse on it, or a tap, it says so in words: which part, how far, and about
-//  how long it still takes, as measured here. When it is over it says that too, to whoever looked at it or saw a long one; why one broke off, always once.
+//  WHAT THE SERVER DOES WHILE A SCAN GOES ON, in words: in the top bar's badge, on a phone in a small line under the bar, and where an empty library
+//  says why. With the mouse on the thin line, or a tap, also about how long it still takes, as measured here. Nothing of it for a scan of a moment,
+//  as the hourly one is. When it is over it says that too, to whoever looked at it or saw a long one; why one broke off, always once.
 //  From /api/status (init.js), which is asked more often while a scan goes on anyway.
 // ─────────────────────────────────────────────────────────────────
 const ScanSays = (() => {
+  const MOMENT = 3000;  // ms that a scan goes on before anything is shown of it
   const MEASURED = 10000;  // ms and files before a time is said: the first files say little
   const FILES = 20;
   const LONG = 60;  // seconds: a scan that took so long tells its end by itself
   const STAYS = 6000;  // ms that the end is shown
   let from = null;  // { done, at }: where the reading was when this page first saw it
   let seen = null;  // the scan that goes on, by its start
+  let since = 0;  // when this page first saw it
   let asked = false;  // somebody opened the words of this one
   let hides = 0;
   let broke = '';  // why the last one broke off: told once, not at each try
@@ -26,7 +29,7 @@ const ScanSays = (() => {
 
   function goes(scan, time = '') {
     if (scan.phase === 'reading tags') return `Reading your music: ${number(scan.done)} of ${many(scan.total, 'file')}${time && `, ${time}`}`;
-    return { walking: 'Looking for music in your folders', 'grouping albums': 'Putting the songs into albums', 'cover art': 'Looking at the covers in your folders' }[scan.phase] || 'Looking through your music';
+    return { walking: 'Looking for new music', 'grouping albums': 'Sorting the albums', 'cover art': 'Getting the covers' }[scan.phase] || 'Looking through your music';
   }
 
   function over(scan, albums) {
@@ -34,10 +37,12 @@ const ScanSays = (() => {
     return scan.error ? `The scan is done: ${many(albums, 'album')}. Something could not be read: see Settings, Folders and scans` : `Your music is up to date: ${many(albums, 'album')}`;
   }
 
-  function _say(words) {
+  /** `short`: without the time, for the small line of a phone. */
+  function _say(words, short = words) {
     const box = document.getElementById('scan-progress');
     box.setAttribute('aria-label', words);
     box.querySelector('.scan-say').textContent = words;
+    box.querySelector('.scan-now').textContent = short;
   }
 
   function _open(on) {
@@ -53,15 +58,19 @@ const ScanSays = (() => {
     document.getElementById('scan-progress').classList.add('hidden');
   }
 
+  /** What the badge says, '' when it is no matter of a scan. */
+  const badge = s => (s.scan?.running && seen !== null && !document.getElementById('scan-progress').classList.contains('hidden') ? goes(s.scan) : '');
+
   /** At each answer of /api/status. */
   function seenStatus(s, now = performance.now()) {
     const scan = s.scan || {}, box = document.getElementById('scan-progress');
     if (scan.running) {
       if (hides) _hide();
-      if (seen !== scan.started_at) { seen = scan.started_at; from = null; asked = false; document.getElementById('scan-over').textContent = ''; }
+      if (seen !== scan.started_at) { seen = scan.started_at; since = now; from = null; asked = false; document.getElementById('scan-over').textContent = ''; }
       if (scan.phase !== 'reading tags') from = null;
       else if (!from || scan.done < from.done) from = { done: scan.done, at: now };
-      _say(goes(scan, from ? left(now - from.at, scan.done - from.done, scan.total - scan.done) : ''));
+      if (now - since < MOMENT) return;
+      _say(goes(scan, from ? left(now - from.at, scan.done - from.done, scan.total - scan.done) : ''), goes(scan));
       box.classList.remove('hidden');
       box.querySelector('.scan-bar').style.width = `${scan.total ? Math.round((scan.done / scan.total) * 100) : 0}%`;
       return;
@@ -99,7 +108,7 @@ const ScanSays = (() => {
     document.addEventListener('focusin', () => document.getElementById('scan-progress').classList.remove('shut'));
   }
 
-  return { seenStatus, toggle, goes, over, left };
+  return { seenStatus, badge, toggle, goes, over, left };
 })();
 
 Acts.of('ScanSays', ScanSays, 'toggle');

@@ -551,7 +551,7 @@ function _renderScanSummary(scan) {
   left.textContent = scan.running ? '' : leftOutText(scan);
   left.classList.toggle('hidden', !left.textContent);
   if (scan.running) {
-    el.textContent = `Scanning: ${scan.phase}${scan.total ? ` ${scan.done}/${scan.total}` : ''}…`;
+    el.textContent = ScanSays.goes(scan);
   } else if (scan.finished_at) {
     const c = scan.changes || {};
     el.textContent = `Last scan ${new Date(scan.finished_at * 1000).toLocaleString()}: ${_count(c.files ?? '?', 'file')}, ${_count(c.albums ?? '?', 'album')}` +
