@@ -44,6 +44,7 @@ jobs:
       actions: read
       pull-requests: write  # the failure report on the pull request
     strategy:
+      fail-fast: false  # a red one ends no other: each says what it found
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
 

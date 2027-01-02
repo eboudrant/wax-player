@@ -5,6 +5,7 @@ import io
 import json
 import re
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -72,6 +73,9 @@ class Guests(test_jam.Jams):
 
     def found(self, secret, text="artist"):
         self.later()
+        until = time.perf_counter() + 2
+        while door._heavy._now and time.perf_counter() < until:  # the search before has its answer a moment before its place is free, and two is the most
+            time.sleep(0.002)
         status, said = self.ask("GET", f"/jam/search?q={text}", secret=secret)
         self.assertEqual(status, 200, said)
         return said["songs"]
