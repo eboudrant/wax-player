@@ -7,7 +7,7 @@ const Hello = (() => {
 
   /** null: there was no answer, so nobody knows. */
   async function can(word) {
-    const mine = asked ||= apiGet('/api/hello').then(h => new Set(h.can || []));
+    const mine = asked ||= apiGet('/api/hello', 20000).then(h => new Set(h.can || []));
     try {
       return (await mine).has(word);
     } catch (e) {

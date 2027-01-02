@@ -327,7 +327,7 @@ const Podcasts = (() => {
   /** What is shown may be old: read again, quietly. */
   function _readAgain() {
     askedAt = likedAt = 0;
-    YourBookmarks.changed();  // a podcast that is no longer followed, or again, takes its own along
+    YourBookmarks.stale();
     if (_onTab() && likedOn) loadLiked();
     if (_onTab() || (currentView === 'podcast' && page)) load();
     if (currentView === 'podcast' && page) _read(page.id, true);
@@ -441,10 +441,11 @@ const Podcasts = (() => {
   function _keep(box, again) {
     const at = box.contains(document.activeElement) ? document.activeElement : null, seen = at?.matches(':focus-visible');
     const line = el => el.closest('.pod-line')?.dataset.episode || el.closest('.mark-line')?.dataset.mark;
+    const lines = () => [...box.querySelectorAll('.mark-line [data-act="row"]')], place = at ? lines().findIndex(x => line(x) === line(at)) : -1;
     again();
     if (!at || at.isConnected) return;
     const like = [...box.querySelectorAll('button, [tabindex="0"]')].filter(el => el.className === at.className && line(el) === line(at));
-    (like.find(el => el.getAttribute('data-on-click') === at.getAttribute('data-on-click')) || like[0] || (line(at) && box.querySelector('[data-act="row"]')))?.focus({ preventScroll: true, focusVisible: seen });
+    (like.find(el => el.getAttribute('data-on-click') === at.getAttribute('data-on-click')) || like[0] || (place >= 0 && (lines()[place] || lines().at(-1))) || (line(at) && box.querySelector('[data-act="row"]')))?.focus({ preventScroll: true, focusVisible: seen });
   }
 
   const _drawPlay = () => _keep($('podcast-play'), () => { $('podcast-play').innerHTML = _playHtml(); });

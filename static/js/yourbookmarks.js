@@ -8,6 +8,7 @@
 const YourBookmarks = (() => {
   const LAST = 3;            // how many stand under the podcasts
   const AGAIN_AFTER = 2000;  // ms: the tab drawn again sooner does not ask the server
+  const PATIENCE = 20000;    // ms: one question at a time, so none may hang for ever
   const COLORS = { yellow: 'Yellow', green: 'Green', blue: 'Blue', pink: 'Pink' };
 
   let all = null;       // { total, items, more }; null: not read, or this server has no such answer
@@ -21,7 +22,7 @@ const YourBookmarks = (() => {
 
   const has = () => !!all?.total;
   const shows = () => showing && has();
-  const _get = start => apiGet(`/api/podcasts/bookmarks?start=${start}`);
+  const _get = start => apiGet(`/api/podcasts/bookmarks?start=${start}`, PATIENCE);
 
   /** One that was made meanwhile moves the others: what is here already is left out. */
   function _more(before, next) {
@@ -37,7 +38,10 @@ const YourBookmarks = (() => {
     const had = all?.items || [];
     let now = await _get(0);
     if (!deep && now.total === all?.total && now.items.every((m, i) => m.id === had[i]?.id)) return { ...all, items: [...now.items, ...had.slice(now.items.length)] };
-    while (now.more && now.items.length < had.length) now = _more(now, await _get(now.items.length));
+    for (let n = 0; now.more && now.items.length < had.length && now.items.length > n;) {
+      n = now.items.length;
+      now = _more(now, await _get(n));
+    }
     return now;
   }
 
@@ -51,12 +55,14 @@ const YourBookmarks = (() => {
       try {
         const now = anew ? await _anew(deep) : _more(all, await _get(all.items.length));
         if (my !== person) continue;
+        if (!anew && now.total !== all.total) wants.anew = wants.deep = true;  // one was made or taken away elsewhere: this page may have left one out
         all = now;
         failed = false;
       } catch (e) {
         if (my !== person) continue;
         if (e?.status === 404) Hello.forget();  // another server answers here by now
         if (!anew) failed = true;
+        else if (deep) wants.deep = true;  // the next time it is read
       }
       readAt = Date.now();
       if (!has()) showing = false;
@@ -72,9 +78,11 @@ const YourBookmarks = (() => {
     return _work();
   }
 
-  function rest() {
+  async function rest() {
+    const again = !!document.activeElement?.closest?.('[data-on-click="YourBookmarks.rest()"]'), had = all?.items.length;
     wants.next = true;
-    return _work();
+    await _work();
+    if (again && document.activeElement === document.body) document.querySelectorAll('.mark-line [data-act="row"]')[had]?.focus();  // that button is gone: to the first one that came
   }
 
   // ── what the tab shows ───────────────────────────────────
@@ -142,6 +150,12 @@ const YourBookmarks = (() => {
     if (Podcasts.onTab()) load(true);
   }
 
+  /** Something else changed that may have taken some along: a podcast is no longer followed, or again. The first page says whether. */
+  function stale() {
+    readAt = 0;
+    if (Podcasts.onTab()) load();
+  }
+
   /** Another person listens here now, or podcasts were switched. */
   function again() {
     person++;
@@ -161,7 +175,7 @@ const YourBookmarks = (() => {
     return true;
   }
 
-  return { load: () => load(), rest, toggle, shows, sectionHtml, pillHtml, allHtml, drawn, leave, changed, again, click };
+  return { load: () => load(), rest, toggle, shows, sectionHtml, pillHtml, allHtml, drawn, leave, changed, stale, again, click };
 })();
 
 Acts.of('YourBookmarks', YourBookmarks, 'rest toggle');

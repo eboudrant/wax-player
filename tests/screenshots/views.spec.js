@@ -9369,6 +9369,7 @@ test.describe('podcasts', () => {
     await page.locator('#bookmark-edit .mark-remove').click();
     await expect(names).toHaveCount(4);
     await expect(page.locator('#browse-body .pod-count')).toHaveText('4');
+    await expect.poll(() => page.evaluate(() => document.activeElement.closest('.mark-line')?.querySelector('.mark-name').textContent)).toBe('Ask Ida about this book');  // the one that took its place
     await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
     await expect(names).toHaveCount(5);
     // the search looks at texts, episodes and podcasts; Liked and Bookmarks take turns
@@ -9481,7 +9482,7 @@ test.describe('podcasts', () => {
     await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[0].gone).toBe(true);
-    expect(sent[1]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), episode: 100000001001, position: 120, color: '', comment: 'Mark 2' });
+    expect(sent[1]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), episode: 100000001001, position: 120, color: '', comment: 'Mark 2', podcast: 1, title: 'Night Drive 1' });  // not `gone`: that takes it away
   });
 
   test('a server without the answer for all bookmarks: nothing of it, and it is not asked', async ({ page }) => {

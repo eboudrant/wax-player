@@ -20,6 +20,7 @@ The owner's wish: all bookmarks of all episodes in one place, under the podcasts
 ## Verification
 Page tests, phone and desktop: the three and all, playing, changing, removing and its way back, the search, more than one page with one that came meanwhile, an episode that is
 gone, a text that looks like HTML, a server without the answer.
+`tests/yourbookmarks.test.js`: how often the server is asked, with 500 bookmarks, slow answers, a search, one taken away elsewhere, and a server that is away.
 
 ## Files modified
 - `static/js/`, `static/styles.css`, `static/index.html`, `demo/fake-api.js`, `tests/screenshots/`
