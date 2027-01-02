@@ -1,0 +1,34 @@
+# Tests and helpers of tests without a Kotlin pair, each with its reason. They look at the page, the demo, the tools or the workflows, never at the server.
+test_check_report      tools/check_report.py
+test_demo_build        the demo's build (demo/build.py)
+test_demo_music        the demo's music
+test_design_tokens     the page's colours
+test_name              the texts of the page and the documents
+test_old_python        a Python that is too old
+test_pictures          the page's pictures
+test_release_tag       tools/release_tag.sh
+test_vendor            the page's files from others
+test_workflows         GitHub's workflows
+test_spike_e2e         tools/spike_evo.py
+fake_renderer          only for test_spike_e2e
+test_versions.NextNumberTest.test_the_two_that_can_follow   about tools/make_release.py only
+test_versions.NextNumberTest.test_the_title_of_the_release   about tools/make_release.py only
+test_versions.NextNumberTest.test_a_wrong_one_is_refused   about tools/make_release.py only
+# test_versions.BaseTest.test_a_fix_of_the_image: its three lines that ask tools/make_release.py are not in the Kotlin test
+test_devicereport.FilingTest.test_checked_first_and_filed_once_the_owner_says_so   about tools/device_reports.py, which stays Python
+test_devicereport.FilingTest.test_one_file_for_a_model_and_a_person_counts_once   about tools/device_reports.py, which stays Python
+test_devicereport.FilingTest.test_an_edit_after_the_check_changes_nothing   about tools/device_reports.py, which stays Python
+test_devicereport.FilingTest.test_words_of_a_stranger_are_not_repeated_and_a_bad_report_can_be_mended   about tools/device_reports.py, which stays Python
+test_devicereport.FilingTest.test_a_volume_one_owner_turned_off_is_not_a_fault_of_the_model   about tools/device_reports.py, which stays Python
+test_devicereport.FilingTest.test_what_changed_is_pushed_in_one_commit   about tools/device_reports.py, which stays Python
+test_certified.ToolTest.test_what_changed_is_said_and_a_bad_list_is_not_written   about tools/device_list.py, which stays Python
+test_smaller.SmallerTest.test_the_server_can_stop_meanwhile   runs the server's module in a Python of its own, to see that it ends
+test_releasenotes.FilesTest.test_no_release_without_notes   tools/make_release.py has no Kotlin: it is not the server
+test_icon.IconTest.test_every_file_is_of_this_drawing   tools/icon_files.py
+test_icon.IconTest.test_the_pictures_are_whole_and_have_no_notes_in_them   tools/icon_files.py
+test_icon.IconTest.test_a_phone_may_cut_the_maskable_one_to_a_circle   tools/icon_files.py
+test_icon.IconTest.test_a_drawing_keeps_what_its_own_svg_says   tools/icon_files.py
+test_icon.IconTest.test_a_drawing_that_is_not_square_is_refused   tools/icon_files.py
+test_start.Inside.test_in_a_program_that_has_little   it takes Python modules away (ssl, hashlib, fcntl) and listens with Python's audit hook
+test_player_logic.PlayerLogicTest.test_what_is_turned_off_or_taken_while_it_is_looked_at   it puts an attribute in place that is there for one look only: a Kotlin property cannot be replaced by one
+test_bonjour.NetworkTest.test_where_there_is_no_port_to_share   it takes SO_REUSEPORT away from Python's socket module (hasattr): in `base` it is always there, and bonjour.kt does not ask

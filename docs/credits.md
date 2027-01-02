@@ -12,3 +12,5 @@ The recordings in `demo/demo-music/` belong to their artists, under licenses of 
 The Docker image also holds [ffmpeg](https://ffmpeg.org/legal.html), a separate program with its own license: the GPL, as Debian
 builds it, unmodified. Its license is in the image at `/usr/share/doc/ffmpeg/copyright`, and its source is at
 [Debian](https://packages.debian.org/source/trixie/ffmpeg) (older versions: [snapshot.debian.org](https://snapshot.debian.org/package/ffmpeg/)).
+
+The server in Kotlin (`server-kotlin/`) has parts derived from Python's standard library and tables made from Unicode data; their licences are beside them.
