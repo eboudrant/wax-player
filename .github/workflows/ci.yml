@@ -368,6 +368,105 @@ jobs:
           path: server-kotlin/*/build/test-results/eachClass/
           retention-days: 14
 
+  # The same as one program for Linux, without Java: built from sources that are compared with their sums. Nothing is published.
+  # It and kotlin-pair come one after the other: their two time limits count together
+  kotlin-program:
+    name: Kotlin program
+    runs-on: ubuntu-26.04
+    timeout-minutes: 9
+    env:
+      WAX_KEPT: /home/runner/kept
+    outputs:
+      sum: ${{ steps.built.outputs.sum }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+        with:
+          paths: server-kotlin .github/workflows/ci.yml .github/actions
+
+      # Each file is compared with server-kotlin/tools/sources.txt before it is opened. Nothing of it is kept: it is here in 20 seconds
+      - name: Fetch the compiler and the C sources
+        if: steps.needed.outputs.run == 'true'
+        run: server-kotlin/tools/linux.sh fetch
+
+      - name: Build the program
+        id: built
+        if: steps.needed.outputs.run == 'true'
+        run: |
+          java -version
+          server-kotlin/tools/linux.sh server
+          { echo "**Kotlin program**, x64:"; echo '```'; cd "$WAX_KEPT/out" && sha256sum server && wc -c server; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "sum=$(sha256sum "$WAX_KEPT/out/server" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      # For the next jobs of this run alone: in the cache, and not as an artifact, which would offer it to everybody
+      - name: Hand the program on
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /home/runner/kept/out/server
+          key: kotlin-program-${{ github.run_id }}
+
+  # The program beside the Python server, in a network that ends at the machine: some 47,000 raw requests and made-up paths to both, shared out to six
+  # machines: the first has the raw ones, the others a fifth of the paths each. These are the quick parts; all of them are run by hand before a release
+  kotlin-pair:
+    name: Kotlin program beside Python (${{ matrix.part }})
+    needs: [kotlin-program]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+        with:
+          paths: server-kotlin .github/workflows/ci.yml .github/actions
+
+      - name: Set up Python
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install ffmpeg (tags, art, test tracks)
+        if: steps.needed.outputs.run == 'true'
+        uses: ./.github/actions/ffmpeg
+
+      - name: The program of this run
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /home/runner/kept/out/server
+          key: kotlin-program-${{ github.run_id }}
+          fail-on-cache-miss: true
+
+      # Exit code 3: good, and not all parts were asked for
+      - name: The same requests to both servers
+        if: steps.needed.outputs.run == 'true'
+        env:
+          SUM: ${{ needs.kotlin-program.outputs.sum }}
+          SHARE: ${{ matrix.part }}/6
+          PARTS: ${{ matrix.part == 1 && 'start pair nolog' || 'pair' }}
+        run: |
+          echo "$SUM  /home/runner/kept/out/server" | sha256sum -c
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          code=0
+          server-kotlin/tools/proof.sh /home/runner/kept/out/server || code=$?
+          [ "$code" = 3 ]
+
   # A pull request can read what main keeps, not what another pull request keeps: main has both ready, also when it has nothing to check
   keep-ready:
     name: Keep the test image and ffmpeg
@@ -399,7 +498,7 @@ jobs:
   # request can merge, so that main does not check the same files again.
   screenshot-tests:
     name: Screenshot Tests
-    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin]
+    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin, kotlin-program, kotlin-pair]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
