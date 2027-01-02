@@ -3,7 +3,7 @@
   "fix": 0,
   "files": {
     "Dockerfile": "b6a8ef931145923f9b1fbed527186da328386f528056e14905273917b4e80833",
-    "docker-entrypoint.sh": "f4d77718882e325d45a1e5997e858659c655c97ab5c874dfc5d6318e04096844",
+    "docker-entrypoint.sh": "67ded6e69aa1f757ce67a88cd7af2a83353caff6a9c6792ed7867b69f2ab83ab",
     "launcher/launcher.py": "6ff56e6179c8c759f2787ebf4b2ff4ff486b378290d0349258c6b732878001a7"
   }
 }

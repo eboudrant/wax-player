@@ -47,11 +47,15 @@ is_empty() {
 if is_empty && [ "$(stat -c %u "$DATA")" = "$PUID" ] && ! why=$(may_write); then
   case "$why" in
     *"Permission denied"*)
-      if chmod 700 "$DATA" 2>/dev/null && may_write >/dev/null; then
-        echo "wax-player: the data folder is new and empty, and user $PUID:$PGID, who owns it, was not allowed to write in it. It is now: for that user alone (chmod 700)."
-        echo "wax-player: on a Synology, the other permissions of this one folder are gone with that. To give some again: File Station, right-click the folder, Properties > Permission."
+      if ! chmod 700 "$DATA" 2>/dev/null; then
+        echo "wax-player: user $PUID:$PGID may not write in the data folder, which is new and empty, and its permissions could not be changed" >&2
       else
-        echo "wax-player: user $PUID:$PGID may not write in the data folder, and chmod 700 on it, which is empty, did not help" >&2
+        if may_write >/dev/null; then
+          echo "wax-player: the data folder is new and empty, and user $PUID:$PGID, who owns it, was not allowed to write in it. It is now: for that user alone (chmod 700)."
+        else
+          echo "wax-player: the data folder is new and empty, and user $PUID:$PGID, who owns it, is not allowed to write in it. Setting it to that user alone (chmod 700) did not help." >&2
+        fi
+        echo "wax-player: on a Synology, the other permissions of this one folder are gone with that. To give some again: File Station, right-click the folder, Properties > Permission."
       fi
       ;;
   esac
