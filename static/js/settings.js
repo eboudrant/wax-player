@@ -1213,8 +1213,12 @@ const SettingsNav = (() => {
       if (on) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
+    PageTitle.look();
     if (changed || (named && window.innerWidth < 768)) window.scrollTo(0, 0);
   }
+
+  /** What it shows: a page of its own, or the list. */
+  const name = () => (_pages().includes(asked) ? PAGES[current] : 'Settings');
 
   function summary(page, text, badge = '') {
     const el = document.querySelector(`[data-settings-sum="${page}"]`);
@@ -1370,7 +1374,7 @@ const SettingsNav = (() => {
   /** The PIN was typed, or is asked for again: the page that was asked for, or the one there is. */
   const again = () => show(asked);
 
-  return { show, again, has, summary, tidy, find, findKey, clear, open, reveal };
+  return { show, name, again, has, summary, tidy, find, findKey, clear, open, reveal };
 })();
 
 const meterDelayMoved = input => saveSoon(input, saveMeterDelay), meterSensitivityMoved = input => saveSoon(input, saveMeterSensitivity);

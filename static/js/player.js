@@ -767,7 +767,7 @@ function _applyState(s, sent) {
   const heartKey = likes ? `${t.id}:${t.liked}` : '';
   if (heart.dataset.key !== heartKey) {  // redraw only on change, so a click is never swallowed
     heart.dataset.key = heartKey;
-    heart.innerHTML = heartKey ? heartButton(isEpisode(t) ? 'episode' : 'track', t.id, t.liked, 'text-lg') : '';
+    heart.innerHTML = heartKey ? heartButton(isEpisode(t) ? 'episode' : 'track', t.id, t.liked, 'text-lg', shownTitle(t)) : '';
   }
 
   const dur = t?.duration || now?.duration || 0;  // another source: progress shown, seeking stays with our tracks
@@ -799,7 +799,10 @@ function _applyState(s, sent) {
 
 /** Pause or play on a button. Drawn only when it changes: the state comes each second, and a click whose press and release fall
  *  on two different icons never reaches the button. */
+/** The button says what it will do. */
 function playIcon(btn, playing, size = '') {
+  const does = playing ? 'Pause' : 'Play';
+  if (btn.title !== does) { btn.title = does; btn.setAttribute('aria-label', does); }
   const icon = `bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'} ${size}`.trim();
   if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
 }

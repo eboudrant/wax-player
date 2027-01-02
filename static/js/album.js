@@ -70,7 +70,7 @@ function _tracklistHtml(album, only = null) {
         <span class="track-end">
           ${t.plays || t.listened >= 60 ? `<span class="track-plays font-label text-xs text-outline tabular-nums" title="${_playsTitle(t)}">${t.plays} play${t.plays === 1 ? '' : 's'}</span>` : ''}
           <span class="track-length font-label text-sm text-on-surface-v tabular-nums">${fmtDuration(t.duration)}</span>
-          <span class="track-buttons" data-on-click="event.stopPropagation()">${heartButton('track', t.id, t.liked)}${Playlists.lineButtons(t.id, t.plays || t.listened >= 60 ? _playsTitle(t) : '')}</span>
+          <span class="track-buttons" data-on-click="event.stopPropagation()">${heartButton('track', t.id, t.liked, '', t.title)}${Playlists.lineButtons(t.id, t.plays || t.listened >= 60 ? _playsTitle(t) : '')}</span>
         </span>
       </div>`;
   }).join('');
@@ -107,7 +107,7 @@ function _renderAlbumBody(album, track = null) {
       <div class="min-w-0 space-y-5">
         <div>
           <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">${discs > 1 ? `Album · ${discs} discs` : 'Album'}</p>
-          <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words">${esc(album.title)}</h3>
+          <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" data-page-name>${esc(album.title)}</h3>
           <a href="${esc(artistHash(album.artist))}" class="block font-headline italic text-xl text-on-surface-v hover:text-primary transition-colors mt-2 truncate"
             title="All albums by ${esc(album.artist)}">${esc(album.artist)}</a>
         </div>
@@ -131,7 +131,7 @@ function _renderAlbumBody(album, track = null) {
           <button class="btn-ghost-new btn-compact" data-on-click="queueAlbum(${album.id}, 'end')" title="Add to the end of the queue" aria-label="Add to queue"><i class="bi bi-plus-lg"></i><span>Add to queue</span></button>
           ${album.set ? `<button data-home class="btn-ghost-new btn-compact" data-on-click="AlbumSets.open([${album.id}])" title="Order and names of the discs, title, cover; ungroup" aria-label="Edit set"><i class="bi bi-collection"></i><span>Edit set</span></button>`
             : '<button data-home class="btn-ghost-new btn-compact" data-on-click="AlbumEdit.open()" title="Title, artist, year, genres and cover" aria-label="Edit"><i class="bi bi-pencil"></i><span>Edit</span></button>'}
-          ${heartButton('album', album.id, album.liked, 'text-xl')}
+          ${heartButton('album', album.id, album.liked, 'text-xl', album.title)}
         </div>
         ${_tagEditorHtml(album)}
         ${AlbumSets.hintHtml(album)}
@@ -276,7 +276,7 @@ async function loadDrawerAlbum(force = false) {
         <button class="mt-1 font-label text-2xs uppercase tracking-[0.12em] font-bold text-primary-dim hover:text-primary" data-on-click="showAlbum(${album.id})">
           Album page <i class="bi bi-arrow-right"></i></button>
       </div>
-      ${heartButton('album', album.id, album.liked, 'text-xl')}
+      ${heartButton('album', album.id, album.liked, 'text-xl', album.title)}
     </div>
     <div class="flex flex-wrap gap-1.5 pb-3">
       ${album.year ? _chip(album.year) : ''}
@@ -296,9 +296,10 @@ async function loadDrawerAlbum(force = false) {
 
 // ── likes and tags ───────────────────────────────────────
 
-function heartButton(kind, id, liked, size = '') {
+/** `name`: what it likes, for who hears the page. It stays the same when the heart is pressed: aria-pressed says that. */
+function heartButton(kind, id, liked, size, name) {
   liked = _likeGoing(`${kind}:${id}`)?.wanted ?? liked;  // the list may be from before the tap
-  return `<button class="heart-btn ${liked ? 'liked' : ''}" data-like="${kind}:${id}" data-on-click="toggleLike('${kind}', ${id}, this)" aria-label="Like" aria-pressed="${!!liked}" title="${liked ? 'Unlike' : 'Like'}">
+  return `<button class="heart-btn ${liked ? 'liked' : ''}" data-like="${kind}:${id}" data-on-click="toggleLike('${kind}', ${id}, this)" aria-label="Like ${esc(name)}" aria-pressed="${!!liked}" title="${liked ? 'Unlike' : 'Like'}">
     <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'} ${size}"></i></button>`;
 }
 
