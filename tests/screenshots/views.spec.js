@@ -1010,9 +1010,11 @@ test.describe('Library', () => {
     expect(total).toBeGreaterThan(20);
     expect(await cards.count()).toBeLessThan(total);
     await expect(more).toHaveText(`Show all ${total} albums`);
+    const before = await cards.count();
     await more.click();
     await expect(cards).toHaveCount(total);
     await expect(more).toBeHidden();
+    await expect(cards.nth(before).locator('[data-act]')).toBeFocused();  // the button is gone: on with the first that is new
     await expect(cards.last()).toContainText('Aaron Example');
     await page.locator('#filter-input').fill('the quiet');  // another search: the first rows again
     await expect(more).toBeVisible();
