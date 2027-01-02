@@ -23,6 +23,7 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "there is no Kotlin/Native compiler for this machine"; exit 1 ;;
 esac
 COMPILER=kotlin-native-prebuilt-$HOST-2.5.0; export KOTLIN_NATIVE=${KOTLIN_NATIVE:-$KONAN_DATA_DIR/$COMPILER}
+EMULATOR=qemu-aarch64-static-5.1.0-linux-2
 SSL=openssl-3.5.10; SQL=sqlite-amalgamation-3550000; Z=zlib-1.3.2
 case $SYSTEM in
   x64) TRIPLE=x86_64-unknown-linux-gnu; GCC=$TRIPLE-gcc-8.3.0-glibc-2.19-kernel-4.9-2; TARGET=linux_x64; FOR=linux-x86_64 ;;
@@ -46,6 +47,10 @@ compiler() { # its parts, from SOURCES where they are not there yet
     [ -z "$(tail -c 1 "$D/.extracted")" ] || echo >> "$D/.extracted"
     echo "$part" >> "$D/.extracted"
   done
+  # On Linux the compiler also wants an emulator for arm64, to run tests with. None is run here, so it is only told that it has one: a folder with a file that says so, and nothing is fetched
+  if [ $HOST-$SYSTEM = linux-x86_64-arm64 ] && ! grep -qx "$EMULATOR" "$D/.extracted"; then
+    mkdir -p "$D/$EMULATOR"; echo "not fetched: nothing is run here" > "$D/$EMULATOR/README"; echo "$EMULATOR" >> "$D/.extracted"
+  fi
   [ -x "$KOTLIN_NATIVE/bin/konanc" ] && [ -x "$BIN/clang" ] || { echo "the compiler is not whole: $KOTLIN_NATIVE, $BIN"; exit 1; }
 }
 
@@ -73,7 +78,9 @@ libs() {
     CC=$cc AR=ar-$SYSTEM RANLIB=true > configure.txt 2>&1 || { tail -30 configure.txt; exit 1; }
   { nice -n 10 make -s -j"$CORES" build_generated && nice -n 10 make -s -j"$CORES" libcrypto.a libssl.a; } > make.txt 2>&1 ||
     { grep -iE "error|cannot" make.txt | head -20 || true; tail -5 make.txt; exit 1; }
-  cp libcrypto.a libssl.a "$C/lib/"; cp -R "$src/$SSL/include/openssl" "$C/include/"; cp include/openssl/*.h "$C/include/openssl/"; rm -f "$C"/include/openssl/*.in
+  # one file of the two: the Kotlin compiler takes the files of a library as the disk lists them, and with two of them that order, and so the program, is
+  # another one from machine to machine
+  "$BIN/llvm-ar" qcsL "$C/lib/libopenssl.a" libcrypto.a libssl.a; cp -R "$src/$SSL/include/openssl" "$C/include/"; cp include/openssl/*.h "$C/include/openssl/"; rm -f "$C"/include/openssl/*.in
   # SQLite: the search (fts5), the maths in a question, many "?" in one. What is deleted is written over, as in Debian's
   cd "$w/sqlite"
   local flags; flags=$(cat "$HERE/sqlite.flags"); [ -n "$flags" ] || { echo "sqlite.flags is empty"; exit 1; }

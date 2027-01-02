@@ -262,13 +262,13 @@ class DriveTest(unittest.TestCase):
         listed.append({"id": "new", "name": "wax-player-backup-20200101-030000.zip"})
         with mock.patch.object(gdrive, "list_backups", lambda wait=0: listed), mock.patch.object(gdrive, "delete") as gone:
             self.assertEqual(backup.prune_drive(5, spare=("new",)), 1)
-        gone.assert_called_once_with("i1")
+        gone.assert_called_once_with("i6")  # of those ahead the furthest
         self.connect()
         with mock.patch.object(gdrive, "upload", return_value={"id": "new"}), mock.patch.object(gdrive, "delete") as gone:
             with mock.patch.object(gdrive, "list_backups", lambda wait=0: listed):
                 backup.save_settings(drive_on=True, local_on=False, drive_keep=5)
                 backup.run()
-        gone.assert_called_once_with("i1")
+        gone.assert_called_once_with("i6")
 
     def test_a_folder_trashed_or_deleted_on_the_drive_is_made_again(self):
         self.connect()
@@ -337,6 +337,23 @@ class DriveTest(unittest.TestCase):
             gdrive.download("big", there, len(data) - 1)
         with self.assertRaisesRegex(gdrive.DriveError, "File not found"):
             gdrive.download("gone", there)
+
+    def test_a_backup_from_the_drive_needs_room_and_may_be_as_large_as_google_says(self):
+        listed = [{"id": "big", "name": "wax-player-backup-20260101-030000.zip", "size": 6_000_000_000}]
+        for free, room in ((11_999_999_999, False), (12_000_000_000, True)):
+            with (
+                mock.patch.object(backup, "list_drive", return_value=(listed, "")),
+                mock.patch.object(backup.shutil, "disk_usage", return_value=mock.Mock(free=free)),
+                mock.patch.object(gdrive, "_api") as asked,
+                mock.patch.object(backup, "restore", return_value="restored"),
+            ):
+                if room:
+                    self.assertEqual(backup.restore_drive("big"), "restored")
+                    self.assertEqual(asked.call_args.kwargs["most"], 6_000_000_000)
+                else:
+                    with self.assertRaisesRegex(backup.BackupError, r"not enough free space .* 12\.0 GB"):
+                        backup.restore_drive("big")
+                    asked.assert_not_called()
 
     def test_tokens_are_never_in_a_backup_and_disconnect_forgets_them(self):
         self.connect()
@@ -407,6 +424,55 @@ class AnswersTest(unittest.TestCase):
         for text in ("[1]", "{"):
             (self.data / "google-drive.json").write_text(text)
             self.assertEqual(gdrive._load(), {})
+
+    def test_a_file_that_cannot_be_read_is_never_written_over(self):
+        f = self.data / "google-drive.json"
+        kept = json.dumps({"client_id": CLIENT, "client_secret": "s", "refresh_token": "r", "access_token": "a", "expires": 1}).encode()
+        other = "9-other.apps.googleusercontent.com"
+        ways = (lambda: gdrive.set_client(other, "x"), gdrive.start_connect, gdrive.poll_once, gdrive.disconnect, gdrive._token, lambda: gdrive._folder())
+        self.code()
+        real = Path.read_text
+        for what, content, trouble in (
+            ("half a file", kept[:40], None),
+            ("no object", b"[1]", None),
+            ("a disk in trouble", kept, OSError(5, "Input/output error")),
+        ):
+            f.write_bytes(content)
+            read = (lambda p, *a, _t=trouble, **k: (_ for _ in ()).throw(_t) if p == f else real(p, *a, **k)) if trouble else real
+            with mock.patch.object(Path, "read_text", read), mock.patch.object(gdrive, "_form") as asked:
+                for way in ways:
+                    with self.subTest(what=what), self.assertRaisesRegex(gdrive.DriveError, "try again") as e:
+                        way()
+                    self.assertEqual((e.exception.status, f.read_bytes()), (503, content))
+                asked.assert_not_called()
+                self.assertFalse(gdrive.state()["connected"], "to show something it is as if there were none")
+        f.unlink()
+        f.mkdir()
+        for way in ways:
+            with self.assertRaises(gdrive.DriveError):
+                way()
+        self.assertTrue(f.is_dir())
+        f.rmdir()
+        gdrive.set_client(other, "x")  # no file at all is a beginning
+        self.assertEqual(gdrive._load()["client_id"], other)
+
+    def test_what_changed_while_google_answered_counts(self):
+        for broken in (False, True):
+            with self.subTest(broken=broken):
+                (self.data / "google-drive.json").unlink(missing_ok=True)
+                gdrive.set_client(CLIENT, "old")
+                self.code()
+
+                def answers(*_a, broken=broken, **_k):
+                    gdrive.set_client(CLIENT, "new")
+                    if broken:
+                        (self.data / "google-drive.json").write_text("{")
+                    return 200, {"refresh_token": "r", "access_token": "a"}
+
+                with mock.patch.object(gdrive, "_form", answers):
+                    self.assertTrue(gdrive.poll_once())
+                d = gdrive._load()
+                self.assertEqual((d["client_secret"], d["refresh_token"]), ("old" if broken else "new", "r"), "its one answer is kept either way")
 
     def test_away_from_home_a_client_that_is_half_set_is_not_configured(self):
         for kept, configured in (({}, False), ({"client_id": CLIENT}, False), ({"client_secret": "s"}, False)):

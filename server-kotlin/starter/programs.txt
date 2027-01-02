@@ -1,0 +1,5 @@
+# The programs that a release may carry, each with the SHA-256 that two machines made of the commit named here, and the texts of what is inside them.
+# No release has one yet, so there is no line. A release builds them anew and goes on only with these very bytes (tools/make_release.py --programs).
+# <sha256>  amd64/server
+# <sha256>  arm64/server
+# <sha256>  THIRD-PARTY.txt

@@ -1,0 +1,736 @@
+{
+  "about": "A message that a server seals for one client: ChaCha20-Poly1305 (RFC 8439), bound to the words `wax-player tell 1`. `sealed` is base64 for addresses, without =, of the byte 1, the nonce (12), and the text filled up with spaces to 1024 bytes and sealed (+16): always 1404 letters. seal: text, key and nonce give `sealed`, and the key opens it again. key_of: the key of a device that has `shared` (invitation.json). closed: does not open. read: what a client shows of an opened message, null: nothing. All invented.",
+  "seal": [
+    {
+      "name": "one new episode",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "nonce": "70151ed8e3d0fd9255804661",
+      "text": "{\"v\":1,\"server\":\"0123456789abcdef0123456789abcdef\",\"at\":1767200000,\"count\":1,\"news\":[{\"podcast\":12,\"episode\":345,\"title\":\"The long way home\"}]}",
+      "sealed": "AXAVHtjj0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1FyBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgtsZqBi"
+    },
+    {
+      "name": "three of two podcasts, and five in all",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "nonce": "c545156130f6ee809a3bf8ac",
+      "text": "{\"v\":1,\"server\":\"0123456789abcdef0123456789abcdef\",\"at\":1767200000,\"count\":5,\"news\":[{\"podcast\":12,\"episode\":347,\"title\":\"Part 2\"},{\"podcast\":15,\"episode\":346,\"title\":\"He said \\\"hello\\\" \\\\ goodbye\"},{\"podcast\":12,\"episode\":345,\"title\":\"Part 1\"}]}",
+      "sealed": "AcVFFWEw9u6Amjv4rCiMheA52NAvCSiSjZ888jN6-ON5X5Bro0lsOW7wrFTVFsZB-UC1GVcd6H1RYP4IvecBp5PNe8zsG4RP3Y3q8XDyPhHqb3MJ0LeptNW9Knp_RdZutBJvf1V1UF1Wx0cm9e1p0enJgJ-WhKrwysY-ZwMOzZW8JOI5BDZC4c8MwLylBY_fPLjrU6ZmV_swbCG1hOh5iEdGkjNkL_Ckp4Ug-nM0B1JR2_px8D1RxTl5ZN12Y19E8dqkgBI-v63rYMVMPpKW80_AxEQUgUD-wPG-j2A00C6yC24qQIEhwniV6ftXv0DiVD2sZpOEfLIgN1nEdbg0AiViEbYM9yTq3wE-Vd0CcoGALDIqL5_KUGJyfho0f6tav4aC_drdXe_KNZBJ4dr9PjcBqALgvXV-H8zDI0ZmGcRyntO_P098ok8CsakIkY3css2Low6dQm-lhnCMD_fiLYLVES17flk3FGehZWZS28jBSbmWPFfcpWCCHz2A-yR0twjqstjpb0M3fQrm67gTDYWU-3eeufsjU2cgfL_s0l3nrmPKLBf9wQGHQ34yGyS4GkQOvokZbBSMwn0pWa4ECzcL3VtV62RYFKUMGQlVrXmsNfx-7orPO6vOk8SSJGQ8CEEX3hqek1WvAxdX5Pc8Vh1xBdEty36thDubqjGwf3VBrFmVAn4waEtJNh7rgQqR4CGxmDrIatLoq6Sv46-xGSSNB4-UANLnlVtZOnhI4F4TozU6_PACFbwqgzbptWS9yOU4UOjPmvkqt5F-gVzHS9LMeeMGEaxnOFuBuQYlMgcEjmoZRtko7Em_7uzaJxzExDieD5psdU-AXyi9BizUHQAmVsVKkc4ezvk5oSSJzD7MpdDw64Py-2QOyN3dgqgLWhTBe3p0zk0xzjKTvpSg9aghonBW24Q_tO98mYDGx2HL_mQJMtxNKYMMupYLol4OFALS7D0vy_iZxjvZT-Y2_IDCNLqxlIApznkQnoJz9vW96c3z6vLXq-h0lWmyeOWZ0986sFMPvhmBPR6WF-ZulorXXasGawbwqh3ioEecr5gFHzDD5rRZ5AKdRt8YhD0n5Fm1Evj1LhnODfJUngegNxhjQXQrxpAfquX-s3L7vtSYCvbml73GXPyAgTJbUqYR9U0gJZwGS-ZDWhFcExh_Y8WijIzeM2Aa_8SeTL9CSMUe7QsWvc6cSK1tHCY-d0wxioSTLkpa85wJSlGnoiV-nZhcB-LXAZ3SIV-m2F35Q3yAHT7lB6nITLBW3487ragoDaDDAenqclUAZEV3XAwasr4Gvn2PnNijrw0vTreLUGoHer-f7x2osrr_UY6cHSB7qd_7XZ77zpd5IsgsEm_ZLrkwwu2ToiCC-pg9Veo994lJVdMxM-poc6rsiwil"
+    },
+    {
+      "name": "letters of many kinds",
+      "key": "2daaccc2321d69ad531fcf26ea8f0d40d1f35b422fc53a98fc21298b3903a160",
+      "nonce": "cb41f06f9fa46868655a22c8",
+      "text": "{\"v\":1,\"server\":\"0123456789abcdef0123456789abcdef\",\"at\":1767200000,\"count\":1,\"news\":[{\"podcast\":12,\"episode\":345,\"title\":\"Größe, 東京の夜, ночь, 🎧 café\"}]}",
+      "sealed": "ActB8G-fpGhoZVoiyAAsN8c2rCIuf-OfAcb_uP1SibQYpyTj18UjEn5aYMaNxstsLMZf-kZFu-q5cG6Bp7tsjLtoNKynRTp6cpE-bCihHzBFkHkg_w3X0-1QzRFr1CdOSdb3aHWYTcPn-BEWkWJMHTRuo5hXvB1s1uP9eqR8JtKVu4may8uxTPcHazGvCVgI69F1hGoFNNhphWpGkN-IsGnJD6yJfuMpv5GCDNJIZo7d_Hqfrfz3sSTUmA3IxuS0xhiKcm_VZKx1EsxWLYBlG4TSCEXtqIYIm9-135TphT0T4jMv656HnpWjzP2xUD1g_T_pkk9FEfLCmixsH36jyj140dViAcMi0iaCIPBozjUF68BsL4ALfAwqCdjn0qqV1Da1ru65njSxaIxnmS-QN2SoWffB9Rb1WVSb8GwSmvx41KRu0UgfDTWwqD-fBFAWVrAwvM_AWWqnc93zsFBMLYQnWoNGZPHRsid0easiRXdOfUO5syYzujVlB3sDqqq3Eu7SVJE2izpasRz3SMnSeYNFKSk5FhLPcqNktRHfbRIXt7uwhmi3_wtY13F7vjENErijO7kobxHucD2ZawaM8Rkr6Lly_sd1-k6a4W-bFjeBt0geEYlCZafZMIXerMPsnPqj5ImRZAPGAEx_5gqJtz9XF-ry-tLa5ON3K_bjfg47WbsZSYH0uGXwvIRWrrZLbn8Rdk_IviaLh81H9knskaLEiGw6ABbWr5aUMtOVqoTxbztICWUnxQfZRKzCXYCE6fshYQJvzyFzEStQ-MWcZBhIoPkyOV9veaAIUWCughiRWdwEL6iyJDr9bfvMNeUSzYIoII2jEHlwxJFauiJPKShRNnY8fLFElTl8aYOXJ9vg_8k8xPJsmhwIxqymjq0BEXCryxmJEph3KlqXL6YBG1H22l2pNTLFypBIYfrsmGh9dUr7VHfo-FZj2pR5igIWfZ3AgZMeZ_9X730Kn4xv_6JFySlKaJo4kNJY20y1XHGiomCDfgY1Ku8jCYNBccQFsIBXEMvGPcSER5REjuFIKPn-oi-gME6V0gnG96ogDIbuC2CZA3xUNelDChHz2p3yikpalPeag3Ix5s78y-ZZyxzBLTtdqoinDKOopBcoqXm0w8rOuUEXubDxyuppiK5ScK9xgfMqxpLXYHl3gS7phjJ1un_amxi6Is-BDPLXWgoTsb9obbCH7WRfhOqb7VmQGgkklS4Bo37117hXp6rTHque_Vw_26Hq5XXpjJ3OR4RkzllOODi2ZjoyjpsjAuQfs1-VGemhBdGZLIhbtgx4lxL2vYI1ZmDEjYG-G9-0ZiCXf1Aue32zY_fwtUDCuoVK7mF3UXh8AEsQli8WWhT_OqqfbvedoifIvvIkeXo2fdzC7oqqReKsIgmDvq-Y"
+    },
+    {
+      "name": "too long: cut until it fits",
+      "key": "2daaccc2321d69ad531fcf26ea8f0d40d1f35b422fc53a98fc21298b3903a160",
+      "nonce": "60f2c516c6ceeee0de718ef0",
+      "text": "{\"v\":1,\"server\":\"0123456789abcdef0123456789abcdef\",\"at\":1767200000,\"count\":3,\"news\":[{\"podcast\":12,\"episode\":345,\"title\":\"東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東…\"},{\"podcast\":12,\"episode\":344,\"title\":\"東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京…\"},{\"podcast\":12,\"episode\":343,\"title\":\"東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京の夜東京…\"}]}",
+      "sealed": "AWDyxRbGzu7g3nGO8GjkmqjyL72xKKgNbUIQO2dWbGmd4vu7fBXhIVZ4FfWfSg22lujr9bw253JDHJh-g0qUKn4y7Wj2pvczHNFZ6SfyDCfbiL-L5Fj-MIAf9BOsQa__WyBLkiVsKZFszj_9AzSSR_UDba-qK3UcElnx9KkjSo0bh_Hcsq7Or_ByaaKarRWcb7dfbyH9jRgyEgt3MXBVjFI56JsaoyTeLLcJ1Dy7cyF9mFPGvAbfa7C_ljWMfUsfDchj4WxxIJT9PAHuAbTNRdCmgVl51-OYmP9ie_VjtTMTMoBPFYMSN_oF8T0m5ELI8OEJL_cs_Mfbwp2H8Uq6G3sPLypSrJCa22xIO5IMRVlo3-OqKcD8jpIUmMQlPFWsc-M4VeHbDAlf63AELrX_V3BQn4r_tuse7syL9LZhPFbW2vQsdgPlY7X95DBFKfkRraK5Yh_CDDes_F-xc8nRh0Ut4x48Heg9kiQL6GjLqxZh_-WYQM78hbN31v1lb6xc34yLfSn3GKlx8N0E922uRo53mY8TXedZ_t-f1pVEOrHo9huWg3-bzO1GxRvSzzT2iaNKnEMpLB5YKXb_5oL9WNmGrAMdmONeIbwrueFMw6MB7nNmqI0pUg51g1mw9vXFROtISagY6J7gLPBN3Ar-sDklT6R32HhxJ4xfw5wdB_V0wYKYWSK5DUkeSsPzMhT_5cZp-gtpJbArNy5LS81Mz_HPLEedvp97y9KI4whVBvZ_Ie6vuIKeRisTQW-oEZfz0j4vgYCCKnrix8wR65lJ9CKM1FhUSvDjNnOQtzkut0Rg1rMjZt9OjAAuOETlxPMsLWyeA55BymoIEFuqyqONrBaIBPX9WRvWAGOzfslloZyd73qXiDp-B1j8lGLqwh8BGTNKYdFEfCt8BweTDP-fLdlwOdd9LiVGJa03-4dcwEeZGATuNrFjXtJuCCRIrS0ebpSRN-ZDjEl4TN47lRgBX9R2Ri5F-QSO2E4SnfXBs4ZSy4fERYIhSda65elOg2c6HquNgToJpO8LsR30H9Bqnw0aAEIVVDMA8QZ8eYz5MKGTSrctg-AemuShtmRzfoZozjiZg8KfJq_vuP3oG0gvAl2-RI9swT4e9MGaSrVeRMtBY6ou4j4QzAFtWfKhDzPlldVo3DXILoPcAqFD2PpWkPqPRCAMXstn1sTtVLmUZTO6vtq-aqAkh3J-O5N6iefP8eTWAhls9FyxZ6VDC-lU-QTWNH7RM1rGcUHHRi6ZRx_0L5huL6M8YlWhGGLCsq-PBHfL0AcZlNXJsIJaD7w-T5BEtvswPa_kQituCTExgHaOlDGpVFafmkbnIN3uNH-mRtbbm5onzi2sYgLTAF-6QbuDOgaYd1F-kEM72ywnJ-tw-9qIz1Ov047b0vy6"
+    },
+    {
+      "name": "the largest numbers",
+      "key": "885e58cce27e55a628a3b0fcaae231b4c4178c24fa0ad7a2970da23b678b7693",
+      "nonce": "4e9d5c2536108e6a7a7e17f6",
+      "text": "{\"v\":1,\"server\":\"0123456789abcdef0123456789abcdef\",\"at\":4102444800,\"count\":999999,\"news\":[{\"podcast\":999999999999999,\"episode\":999999999999999,\"title\":\"x\"}]}",
+      "sealed": "AU6dXCU2EI5qen4X9s3ZuQwQzuKQwrwYQfhmuUMUBIVzFl_Yh7WHy7cgHGtznfKcmK80_6xmyzyl04Ts9VLvLtyjeE04MYDbfYeMhthOybSMiVd_Ku-R82qtQL1aY11I93fvB4p12mzyWkkOUaVi-7dxPhm_cxZDhjnDjF7NAz9IzISXD1ZmX57xBO_1tPG4Mvf4K7b0k2u7JLmxSHxujnZRBuIKlimvMsfCXgOSqmE7FtwWuC-sRRy4m_crFszDOrSeBU7Ztk15Xk6O3jDv4FjAJGPlUqkpI4Wz_omYgBaZarXB8X6B0Jj_kRaWKJUqcCxRWM2YlNsSU-B6p_J8XL6RbNb9B19TVw0yWp8CkL_Vi33fyOXnd6Bq-i2O-7ZVVOSN4w4aJZakoLhDIOreI_YNbKZL-J9GOU5QdUTsat_gBjYLt8fCpWBEWi9uFbwLPoL06BKgCr1fY7QI4xaiQOzTiHXCe_-Dc5PgPMtGdb8pONLeW4APSdU-2arPDXLjjRhJmEcS4il2Oulm0Tdv4SkJWRqicOUVEuXYUj49JldrmP8ne8G3awRbK9ilSZtplJVS9EuCFeWcuoELksco35tHU0bqqKtJ5A7wIC_DtOZZcygXIZGRJtPezqj0RBkBDr998rQwkXaTPguh8AqRvB6EoEigwcplFY-PHist6MUUybZBFJ_omCuh4-ImeTpCReyt37iWCk35mYg_cO0AEn-p-yVvPnjyVMdzA7LGbSV-Qrafxv1Q7F-qVNZJ9AZZUOtm7m7uU6ypxqVJhp7uoQic4AxVWXmo_FiC-UHd9GdVHsm4eheRjkwfsI17uvIZ7KOi5JmLByeu0WFrVnDwUroy34yjiQdHNa1tG131QQM8k6qYfmYZDlIPl65nn5SW42O5ibOKe8vkGbXzDwRBh4i-Ff-C2NZfF0wk7cdlk-zyca2mnZ7LiYGsHp4C9LXd9QoJpYMciFnIXW1ubfAcIpMkM3nH0rVd49U1Yxkrxc5yLeeximWRAKpOdOSHbsM6PI55YeDFFvmPiYqUJCmqPp5pe02vZLpbTw2keYQb95W7hC66tStm_3iIiidsDauwQx07dqUyiN63HsvlDi6cY_o50TdKtwOnYy2NCEQ6V03iaePJ09ycUJhTuOVJi28ArxVrVXxfAmrnmzBKEUVRmN8Qf2aMC918mGZoGyo6IzWud4A9hEC2onNqxz83Nl-1nhoXG7_NDzcjo4EAYucKuMhnGtMakzvYXsuuDHKxfQYMMicRNSrCbnVlVfFrUT-ptbYvjt-Nf8cq4BiB5zTGyOC9TIlbDDEZ29CilxVNIwGziyIx_unLI1KcPCMdkqmxIlN3MtRoojWAesffKYQm-5Yzieq7yDYQfUBqMkMgbcmCzg8K94do7ao2-lTc"
+    }
+  ],
+  "key_of": [
+    {
+      "name": "a device with an invitation, address first-address",
+      "shared": "690daf50236c2f0faab3bf75beddabf0beb44456873f0b3fa1ed92cb4d6bdb44",
+      "server": "0123456789abcdef0123456789abcdef",
+      "to": "first-address",
+      "key": "6eba59ed09a3661984aa62a4ea77b5b2247396812421c6a2da39080a53634ef9"
+    },
+    {
+      "name": "a device with an invitation, address second-address",
+      "shared": "690daf50236c2f0faab3bf75beddabf0beb44456873f0b3fa1ed92cb4d6bdb44",
+      "server": "0123456789abcdef0123456789abcdef",
+      "to": "second-address",
+      "key": "ae0878cfb338d9e718f54e401acc0843e32800a6cfdea3f205ac8aa79b3df211"
+    }
+  ],
+  "closed": [
+    {
+      "name": "another key",
+      "key": "d1f5c97f8bcfcc262e1124885a13b4ffa227c166f80dfc934bdf9bffe18753b7",
+      "sealed": "AXAVHtjj0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1FyBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgtsZqBi"
+    },
+    {
+      "name": "the first byte is another",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": "AHAVHtjj0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1FyBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgtsZqBi"
+    },
+    {
+      "name": "a changed nonce",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": "AXAVHtji0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1FyBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgtsZqBi"
+    },
+    {
+      "name": "a changed letter",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": "AXAVHtjj0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1ByBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgtsZqBi"
+    },
+    {
+      "name": "a changed end",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": "AXAVHtjj0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1FyBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgtsZqBj"
+    },
+    {
+      "name": "cut",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": "AXAVHtjj0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1FyBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgts"
+    },
+    {
+      "name": "longer",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": "AXAVHtjj0P2SVYBGYYi2gDv0fFgTdcxI0tjRpPrSNdWkMqOsBZbxj1FyBYqOBMEEvMbtAMbJKUcEy4uHupujWXwOtEULpVlbWZtQacAqg1O0NXVCt9XAGEkEKOYGNxXEW3rsGF3mCb8fObeVt0NfbIXRQa1eVu51mJS2zi_I01vyRw03GkxrGz0sdKZhaUDVnQ_BH-TDCEUC8dd2f7bUW1BZe4D-Mf-PTZWGOB_rtFTaTPyUvkGGsjz5FAI9iBFHsmCaQxo4R-ypKxQCEg4HfTvKSDRJ_uvyK_4s7p1_6QhmmDxS9uxAp1bhV52jdAJwtTNxE-MueOpROh3UucgUquA1mOX5yQSQBUDoPRxY5My-l315M0_kq1pGgf8EHgKretuAoNLMwH5-u3uc172n06B6c_0vFBhZuFKumzrT09GovecMerb8LfEZj_mWi64Rdq3-fYALwDwjZBCQHeJ5oqhnzV1FZJSZuwohVMFDWTp5-HAgs3TPWUqf7IdIgoNq9KiNH5LGNo1-9Nnj77dX1jVHlkCY_vpS3vg7ox-Yf4jg8E-5YF4h-DXCvruBRVPfbb6dt-dHSJutH_ASaGi0Rd2H0UWyO2x_VSko5kDY1XMt9OUGxsF1D5WhxN-JzEJfmV59XML52LzjeLIHNUPBu9o9D92UFiIGDr2ONg6clnStEPoOlS7uu_oe0yMeP1Jieu02GXtKtwFKSRk69Nd-p-wZz_x4Z4Kkd4hcKd7-mxlmHnzuN8HCS8rQ9Sy-pTVB4SIVvSXKxoZZnbXtC2iboyC_ue4vMQ7o-Ue8qLzQwHIufNU_jnq8ZkiYs2_kvOy8Fz835jGFJM6xcQc2gyKkKh1UA0WWFcyJ8aijOAoX8m4prOIAzAlSiC_9nw-i1nSwJ9rxWqizinqYz9_ggNeN0yHYkASKnha_5cd8zMJDRqx4bEx3DH6HbNuFGJvYqW90V50a5IMFz9I9u_ZlxpGjBzTWizCOLutjfFRtNeZKHjJVVn21zS-fn8UN4BlR-sB0vb1S_qJPBT34MI56JjJwCztKzu9hM31McOyMT82oRt9s4Pg-zQ48JX8EbpFBQZYl827HXRx9FoqL9e5obipaT9h0D3h6BZ9ogTHXlDYUdlpgO_yTg9u_04-_N6lJfl-ZSCVnydHNhU9XVCytlMKofJp9bo6TBiDpBWHDQrVK-3RQBLQLpwdWjIqjowRGnmhU5kBqWfU91y0ouFpXBNLzsHHsFcVNZU443KCMXwn1WqzpGo-yQ02xFut0orMUTyz1UrI3ZWxcWEW7rkSWCpZucbBqVuVL7XMIU6y0M2n1egp-CLO5JurIDjOyHlsqjvKN56VHd7RW0sW-_14DMi_yPJLPB9Q7irurPvLytEZo_Jdnp_6bs8DFxgtsZqBiAAAA"
+    },
+    {
+      "name": "nothing",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": ""
+    },
+    {
+      "name": "no letters of this kind",
+      "key": "0a85e2dfc094ac55b7027208a7f6a612a6a7615c87b2a9885433d7936a722ba3",
+      "sealed": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    }
+  ],
+  "read": [
+    {
+      "name": "one: the podcast's name is the client's own",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 345
+      }
+    },
+    {
+      "name": "two",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 2,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 2,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "name": "Night Drive",
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 346
+      }
+    },
+    {
+      "name": "more than are listed",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 7,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 7,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "name": "Night Drive",
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 346
+      }
+    },
+    {
+      "name": "a bell that is off: its line goes, and only what is left counts",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 7,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 345
+      }
+    },
+    {
+      "name": "no bell for any of it",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": null
+    },
+    {
+      "name": "told already",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 345
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": null
+    },
+    {
+      "name": "one of them is new: all since the client was last open are shown again",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 345
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 2,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 2,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "name": "Night Drive",
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 346
+      }
+    },
+    {
+      "name": "of another server",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "fedcba9876543210fedcba9876543210",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": null
+    },
+    {
+      "name": "two days old, just not",
+      "now": 1767372800,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 345
+      }
+    },
+    {
+      "name": "older than two days",
+      "now": 1767372801,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": null
+    },
+    {
+      "name": "a server's clock that runs ahead",
+      "now": 1767113600,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 345
+      }
+    },
+    {
+      "name": "more than a day ahead",
+      "now": 1767113599,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": null
+    },
+    {
+      "name": "a later kind of message",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 2,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": null
+    },
+    {
+      "name": "something new in it is passed over",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ],
+        "more": "?"
+      },
+      "shows": {
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 345
+      }
+    },
+    {
+      "name": "nothing in it",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": []
+      },
+      "shows": null
+    },
+    {
+      "name": "no title",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": ""
+          }
+        ]
+      },
+      "shows": {
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": ""
+          }
+        ],
+        "told": 345
+      }
+    },
+    {
+      "name": "signs that nobody sees are taken out, and it is one line",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part‮ 1\n\n two"
+          }
+        ]
+      },
+      "shows": {
+        "count": 1,
+        "news": [
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1 two"
+          }
+        ],
+        "told": 345
+      }
+    },
+    {
+      "name": "fewer said than listed: what is listed counts",
+      "now": 1767200060,
+      "has": {
+        "server": "0123456789abcdef0123456789abcdef",
+        "bells": {
+          "12": "The Long Road",
+          "15": "Night Drive"
+        },
+        "told": 300
+      },
+      "message": {
+        "v": 1,
+        "server": "0123456789abcdef0123456789abcdef",
+        "at": 1767200000,
+        "count": 0,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "title": "Part 1"
+          }
+        ]
+      },
+      "shows": {
+        "count": 2,
+        "news": [
+          {
+            "podcast": 15,
+            "episode": 346,
+            "name": "Night Drive",
+            "title": "Night"
+          },
+          {
+            "podcast": 12,
+            "episode": 345,
+            "name": "The Long Road",
+            "title": "Part 1"
+          }
+        ],
+        "told": 346
+      }
+    }
+  ]
+}
