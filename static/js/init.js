@@ -21,6 +21,7 @@ function _renderStatus(s) {
     bar.classList.add('hidden');
   }
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
+  lyricsScanned(!!scan.running);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
     const left = leftOutText(scan);

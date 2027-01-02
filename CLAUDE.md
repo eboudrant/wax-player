@@ -203,6 +203,7 @@ titles, which are copies. `Selection` is the Select mode of the wall, started fr
 `static/js/onedisc.js` (a set as one disc: the orders its tracks can have and what a typed number does, rules of every client: `shared/cases/one-disc.json`),
 `static/js/discs.js` (an album of 4 discs or more: one disc at a time with a selector that stays at the top, or "All"; which disc is shown first is a rule of every
 client, `first` in `shared/cases/album.json`; the drawer's Album tab keeps its one list),
+`static/js/lyrics.js` (lyrics on Now Playing, an experiment that only the Kotlin server has: `LyricLines` are the sums, `Lyrics` the lines; where they stand is `nowplaying.js` `_placeLyrics`; the words are never written as HTML; `tests/lyrics.test.js`, `tests/screenshots/lyrics.spec.js`, invented words only),
 `static/js/sound-levels.js` (`SoundLevels`: the levels of the track that plays, one answer for the VU meters and for `PlayingIcon`, the speaker of the playing line, whose waves follow
 the music; it asks for them only while its line is seen and the music has played for three seconds; its sums are rules of every client, `shared/cases/playing-icon.json`, `tests/sound-levels.test.js`),
 an album's lines (`_tracklistHtml`, `.track-row`): all as high as two lines of title, the gaps between what is seen, three buttons with a mouse, for a finger one with a menu that has the whole title at its top (`Playlists.lineButtons`),

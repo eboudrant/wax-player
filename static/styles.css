@@ -1734,6 +1734,8 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .npf-title-tip.on { visibility: visible; opacity: 1; }
 /* wide enough: the heart at the left of the buttons' row, and a short volume in the top bar. As much room at its left: the device stays in the middle */
 .npf-one-row .npf-transport { padding: 0 56px; }
+.npf-one-row.has-lyrics .npf-transport { padding: 0 104px; }
+.np-full.npf-under.npf-one-row.has-lyrics .npf-panel .npf-actions { width: 104px; }
 .np-full.npf-under.npf-one-row .npf-panel .npf-actions { position: absolute; left: -8px; bottom: 0; width: 48px; height: var(--npf-row); }
 .npf-volume-sign { display: none; }
 /* the volume above the buttons: one sign, the slider, the number; and the heart at the right of the artist and the small line */
@@ -1742,6 +1744,47 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 :is(.npf-one, .npf-under:not(.npf-one-row)) .npf-actions .npf-volume { gap: 16px; }
 :is(.npf-one, .npf-under:not(.npf-one-row)) .npf-actions:has(.npf-volume.hidden) { display: none; }
 .npf-info { position: relative; }
+/* the lyrics (lyrics.js): beside the cover in the small meters' place, or in the cover's. A line and the gap under it are twice the letters' size (nowplaying.js LEAST_LINES) */
+.npf-lyrics { position: relative; min-width: 0; text-align: left; font-family: var(--wx-font-body); font-size: calc(clamp(1.15rem, 1.9cqw, 1.75rem) * var(--wx-scale)); --ly-gap: 0.7em; }
+.npf-lyrics[hidden], .ly-now[hidden] { display: none; }
+.lyrics-beside .npf-lyrics { height: var(--npf-lyrics); flex: none; }
+.lyrics-beside .npf-meters-slot { display: none !important; }
+.npf-art > .npf-lyrics { position: absolute; inset: 0; z-index: 1; }
+.lyrics-here .npf-art { background: none; box-shadow: none; }
+.lyrics-here .npf-face { opacity: 0; pointer-events: none; }
+.ly-lines { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; scroll-padding: var(--ly-gap) 0; }
+.by-hand .ly-lines { bottom: 56px; }  /* the button under them covers no word */
+.ly-lines[data-rows]::before, .ly-lines[data-rows]::after { content: ''; display: block; height: calc(var(--ly-box) / 3); }  /* the first and the last line get to their place too */
+.ly-lines[data-rows]::after { height: calc(var(--ly-box) * 2 / 3); }
+.ly-lines:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+/* only a line that the edge cuts fades out: the next one begins a gap further (lyrics.js _edges) */
+.ly-lines { --ly-above: 0px; --ly-below: 0px; -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--ly-above), black calc(100% - var(--ly-below)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--ly-above), black calc(100% - var(--ly-below)), transparent); }
+.ly-lines.cut-above { --ly-above: var(--ly-gap); }
+.ly-lines.cut-below { --ly-below: var(--ly-gap); }
+.ly-words { display: block; width: fit-content; max-width: 96%; padding: calc(var(--ly-gap) / 2) 0; text-align: left; font: inherit; font-weight: 700; line-height: 1.3; color: rgb(var(--wx-outline)); overflow-wrap: anywhere; transform-origin: 0 50%; }
+.ly-words > span { display: block; }
+.ly-words:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+.sung > .ly-words { color: rgb(var(--wx-on-surface)); transform: scale(1.04); }
+.ly-second { font-weight: 400; font-size: 0.82em; }
+@media (hover: hover) { .ly-words:hover { color: rgb(var(--wx-on-surface)); } }
+@media (pointer: coarse) { .ly-words { min-height: 48px; display: flex; flex-direction: column; justify-content: center; } }
+@media (prefers-reduced-motion: no-preference) { .ly-words { transition: color 0.2s, transform 0.2s; } }
+.ly-pause { display: flex; align-items: center; gap: 0.4em; height: 2em; }
+.ly-dot { width: 0.45em; height: 0.45em; border-radius: 50%; background: rgb(var(--wx-on-surface)); opacity: 0.25; }
+.ly-pause:not(.sung) .ly-dot { opacity: 0.25; }
+.ly-pause[data-lit="1"].sung .ly-dot:nth-child(-n + 1), .ly-pause[data-lit="2"].sung .ly-dot:nth-child(-n + 2), .ly-pause[data-lit="3"].sung .ly-dot { opacity: 1; }
+.ly-text { font-size: 0.9em; font-weight: 400; line-height: 1.5; color: rgb(var(--wx-on-surface)); overflow-wrap: anywhere; }
+.ly-say { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
+.ly-now {
+  position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; white-space: nowrap;
+  border-radius: var(--wx-radius-full); background: rgb(var(--wx-surface-high)); color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); font-weight: 700; box-shadow: 0 4px 14px rgb(var(--wx-scrim) / calc(0.4 * var(--wx-cast)));
+}
+.lyrics-beside .ly-now { left: 0; transform: none; }
+/* the cover's light behind them goes down: their quieter lines stay easy to read on any cover */
+:is(.lyrics-beside, .lyrics-here) .npf-bg { opacity: calc(var(--wx-npf-bg-opacity) / 3); }
+.np-full:is(.lyrics-beside, .lyrics-here)[data-cover-color]::before { opacity: 0.35; }
+.npf-info .npf-lyrics-btn { position: absolute; right: 36px; bottom: -4px; }
+.has-lyrics .npf-info:has(.npf-heart:not(:empty)) :is(.npf-artist, .npf-album) { padding-right: 94px; }
 .npf-info .npf-heart { position: absolute; right: -10px; bottom: -4px; width: 48px; height: 48px; align-items: center; }
 .npf-info:has(.npf-heart:not(:empty)) :is(.npf-artist, .npf-album) { padding-right: 48px; }
 .npf-top .npf-volume { flex: none; width: 190px; margin-right: 14px; gap: 12px; }

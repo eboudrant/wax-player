@@ -467,7 +467,24 @@ async function saveMaxVolume(input) {
 const EXPERIMENTS = [
   { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. The server downloads new episodes once before anybody plays them, for their waveform. The publisher counts that as a download.', done: s => Podcasts.chosen(s.on && !s.off) },
   { path: 'jam', box: 'settings-jam', name: 'A jam with friends', says: 'Guests scan a code and add songs from their browser, with no account. They can search your music, not play or download it. They see what plays and who added it.', done: () => pollStatus() },
+  // only some servers have it: its box stays hidden on the others
+  { path: 'lyrics', box: 'settings-lyrics', name: 'Lyrics', says: 'Shows lyrics that are already beside your music: Song.lrc (synchronized) or Song.txt (plain text), with the same name as the track. Wax Player does not look for lyrics or download them. Use files that you have the right to use.', more: _lyricsFound, maybe: true, done: () => { pollStatus(); _schedulePoll(0); } },
 ];
+/** "1,200 of 12,000 tracks have lyrics" */
+function _lyricsFound(s) {
+  if (!s.on) return '';
+  const n = (s.synced || 0) + (s.plain || 0);
+  if (n) return `${n.toLocaleString()} of ${s.tracks.toLocaleString()} tracks have lyrics`;
+  return _scanRuns ? 'Looking for lyrics files' : 'No lyrics files found';
+}
+let _scanRuns = false;
+/** A scan began or ended (init.js): how many have lyrics is another number now. */
+async function lyricsScanned(runs) {
+  if (_scanRuns === runs) return;
+  _scanRuns = runs;
+  if (!_experimentsOn.lyrics || !location.hash.startsWith('#settings')) return;
+  try { _showExperiment(EXPERIMENTS.find(x => x.path === 'lyrics'), await apiGet('/api/settings/lyrics')); } catch (e) { /* the line stays as it was */ }
+}
 /** Settings > Wax Everywhere: off until it is turned on, as those above, but here to stay. */
 const SMALL_STREAM = { path: 'small_stream', box: 'settings-small-stream', name: 'Compressed music away from home', says: 'Away from home, lossless music is sent compressed, as MP3 at 256 kbit/s: far less data. At home nothing changes.' };
 const _switches = [...EXPERIMENTS, SMALL_STREAM];
@@ -478,6 +495,7 @@ async function renderExperiments() {
     try {
       _showExperiment(x, await apiGet(`/api/settings/${x.path}`));
     } catch (e) {
+      if (x.maybe && e.status === 404) return;
       document.getElementById(x.box).innerHTML = '<p class="text-danger">Could not load this setting.</p>';
     }
   }));
@@ -488,7 +506,7 @@ function _showExperiment(x, s) {
   document.getElementById(x.box).classList.remove('hidden');
   document.getElementById(x.box).innerHTML = `
     <label class="flex items-center gap-4">
-      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off) : x.says}</span></span>
+      <span class="flex-1 text-sm text-on-surface">${x.name}<span class="block text-xs text-outline mt-0.5">${s.off ? esc(s.off) : x.says}</span>${x.more?.(s) ? `<span class="block text-xs text-on-surface mt-1.5">${x.more(s)}</span>` : ''}</span>
       <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.off && !s.on ? 'disabled' : ''} data-on-change="setExperiment(this, '${x.path}')">
     </label>`;
   if (!EXPERIMENTS.includes(x)) return;
@@ -1170,6 +1188,7 @@ const SettingsNav = (() => {
     ['The address for outside, and Google', 'outside', '#outside-setup', 'sign in client id secret name domain login'],
     ['Podcasts', 'experimental', '#settings-podcasts', 'podcast episode feed rss show radio tab experiment'],
     ['A jam with friends', 'experimental', '#settings-jam', 'party guests queue code qr share songs together turns experiment'],
+    ['Lyrics', 'experimental', '#settings-lyrics', 'words song text lrc txt synchronized karaoke sing experiment'],
     ['Compressed music away from home', 'outside', '#settings-small-stream', 'data mobile smaller compress mp3 stream lossless bandwidth slow'],
     ['Release notes', 'updates', '#updates-notes', 'whats new changes past versions history news'],
     ['Server log', 'updates', '#updates-log', 'logs save download error debug'],
