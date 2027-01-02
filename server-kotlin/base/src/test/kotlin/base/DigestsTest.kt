@@ -225,7 +225,7 @@ class DigestsTest {
     }
 
     private fun python(program: String, vararg args: Any): String {
-        val p = ProcessBuilder(listOf("python3", "-I", "-c", program) + args.map { it.toString() }).redirectErrorStream(true).start()
+        val p = ProcessBuilder("python3", "-I", "-c", program, *args.map { it.toString() }.toTypedArray()).redirectErrorStream(true).start()
         val said = p.inputStream.readBytes().decodeToString().trim()
         assertEquals(said, 0, p.waitFor())
         return said
