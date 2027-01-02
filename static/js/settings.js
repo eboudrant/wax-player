@@ -468,7 +468,7 @@ const EXPERIMENTS = [
   { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. The server downloads new episodes once before anybody plays them, for their waveform. The publisher counts that as a download.', done: s => Podcasts.chosen(s.on && !s.off) },
   { path: 'jam', box: 'settings-jam', name: 'A jam with friends', says: 'Guests scan a code and add songs from their browser, with no account. They can search your music, not play or download it. They see what plays and who added it.', done: () => pollStatus() },
   // only some servers have it: its box stays hidden on the others
-  { path: 'lyrics', box: 'settings-lyrics', name: 'Lyrics', says: 'Shows lyrics that are already beside your music: Song.lrc (synchronized) or Song.txt (plain text), with the same name as the track. Wax Player does not look for lyrics or download them. Use files that you have the right to use.', more: _lyricsFound, maybe: true, done: () => { pollStatus(); _schedulePoll(0); } },
+  { path: 'lyrics', box: 'settings-lyrics', name: 'Lyrics', says: 'Lyrics provided in the library.', more: _lyricsFound, maybe: true, done: () => { pollStatus(); _schedulePoll(0); } },
 ];
 /** "1,200 of 12,000 tracks have lyrics" */
 function _lyricsFound(s) {
