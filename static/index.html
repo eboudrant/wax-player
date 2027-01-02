@@ -545,13 +545,13 @@
 <div class="app-modal app-modal-small" id="playlist-name">
   <div class="app-modal-dialog">
     <form class="app-modal-content bg-surface rounded-xl overflow-hidden p-6" data-on-submit="event.preventDefault(); Playlists.named()">
-      <h3 id="playlist-name-title" class="font-headline font-bold text-2xl text-on-surface">New playlist</h3>
+      <h3 id="playlist-name-title" class="font-headline font-bold text-2xl text-on-surface" data-say="playlists.new">New playlist</h3>
       <p id="playlist-name-sub" class="text-sm text-on-surface-v mt-2 empty:hidden"></p>
-      <input id="playlist-name-field" type="text" maxlength="200" autocomplete="off" aria-label="Name" data-on-input="Playlists.typed()"
+      <input id="playlist-name-field" type="text" maxlength="200" autocomplete="off" aria-label="Name" data-say-label="common.name" data-on-input="Playlists.typed()"
              class="w-full bg-transparent border border-outline rounded-lg mt-5 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
       <div class="flex items-center justify-end gap-2 mt-5">
-        <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
-        <button id="playlist-name-save" type="submit" class="btn-primary-new">Save</button>
+        <button type="button" data-dismiss="modal" class="btn-ghost-new" data-say="common.cancel">Cancel</button>
+        <button id="playlist-name-save" type="submit" class="btn-primary-new" data-say="common.save">Save</button>
       </div>
     </form>
   </div>
@@ -562,8 +562,8 @@
       <h3 id="playlist-ask-title" class="font-headline font-bold text-2xl text-on-surface break-words">Delete?</h3>
       <p id="playlist-ask-text" class="text-sm text-on-surface-v mt-2"></p>
       <div class="flex items-center justify-end gap-2 mt-6">
-        <button type="button" data-dismiss="modal" class="btn-ghost-new">Cancel</button>
-        <button id="playlist-ask-yes" type="button" class="btn-danger-solid" data-on-click="Playlists.yes()">Delete</button>
+        <button type="button" data-dismiss="modal" class="btn-ghost-new" data-say="common.cancel">Cancel</button>
+        <button id="playlist-ask-yes" type="button" class="btn-danger-solid" data-on-click="Playlists.yes()" data-say="common.delete">Delete</button>
       </div>
     </div>
   </div>
@@ -573,10 +573,10 @@
     <div class="app-modal-content bg-surface rounded-xl overflow-hidden flex flex-col">
       <div class="p-5 pb-3 flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <h3 class="font-headline font-bold text-2xl text-on-surface">Add to a playlist</h3>
+          <h3 class="font-headline font-bold text-2xl text-on-surface" data-say="playlists.add_to">Add to a playlist</h3>
           <p id="playlist-add-sub" class="text-sm text-on-surface-v truncate mt-1"></p>
         </div>
-        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
       </div>
       <div id="playlist-add-list" class="px-3 pb-4 overflow-y-auto flex-1 min-h-0"></div>
     </div>

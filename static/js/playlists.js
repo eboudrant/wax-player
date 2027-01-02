@@ -11,7 +11,6 @@ const Playlists = (() => {
   const PATIENCE = 20000;    // ms: a change without an answer by then has failed, and the next one gets its turn
   const PART = 300;          // lines drawn at a time: more come while scrolling
   const AT_ONCE = 4000;      // tracks in one request outside, where it may have 64 KB
-  const SORTS = [['changed', 'Recent'], ['name', 'Name']];
   const ICON = 'bi-music-note-list';
 
   let sort = localStorage.getItem('wp.playlistSort') || 'changed';
@@ -36,11 +35,10 @@ const Playlists = (() => {
   let answering = null; // what to do when the question is answered with yes
   let adding = null;    // { what: { track_ids } or { album_id }, name } for the dialog
 
-  const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
   const chance = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   const place = id => `#playlist/${id}`;
   /** "5 tracks, 2 episodes": what is in it; '' when nothing is. */
-  const inIt = (tracks, episodes = 0) => [tracks > episodes && plural(tracks - episodes, 'track'), episodes && plural(episodes, 'episode')].filter(Boolean).join(', ');
+  const inIt = (tracks, episodes = 0) => [tracks > episodes && say('count.tracks', { n: tracks - episodes }), episodes && say('count.episodes', { n: episodes })].filter(Boolean).join(', ');
   const isLost = i => i.id === null && !isEpisode(i);           // a track whose file is gone; an episode is never one of them, as it may come back
   const canPlay = i => i.id !== null && i.can_play !== false;
 
@@ -55,7 +53,7 @@ const Playlists = (() => {
       if (r.ok) return answer;
       if (ifGone && r.status === 404 && answer.error === 'not in the library any more') return ifGone;
       const words = answer.error && r.status !== 404;
-      toast(words ? answer.error[0].toUpperCase() + answer.error.slice(1) : failureText({ status: r.status }, 'It is not there any more'), 'error');
+      toast(words ? answer.error[0].toUpperCase() + answer.error.slice(1) : failureText({ status: r.status }, say('playlists.gone')), 'error');
     } catch (e) {
       if (who === person) toast(failureText(e), 'error');
     }
@@ -95,8 +93,8 @@ const Playlists = (() => {
       <button class="browse-card group" data-playlist="${esc(p.id)}" data-on-click="Playlists.open(this.dataset.playlist)">
         ${_mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON)}
         <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3 w-full">${esc(p.name)}</h3>
-        <p class="font-body text-xs text-on-surface-v mt-1">${inIt(p.tracks, p.episodes) || 'No tracks yet'}</p>
-        ${p.tracks ? `<p class="font-label text-3xs text-outline uppercase tracking-widest mt-1">${fmtLength(p.duration)}</p>` : ''}
+        <p class="font-body text-xs text-on-surface-v mt-1">${esc(inIt(p.tracks, p.episodes) || say('playlists.no_tracks_yet'))}</p>
+        ${p.tracks ? `<p class="font-label text-3xs text-outline uppercase tracking-widest mt-1">${esc(fmtLength(p.duration))}</p>` : ''}
       </button>`;
   }
 
@@ -107,25 +105,25 @@ const Playlists = (() => {
     if (browseValue === 'deleted') return _drawDeleted(box);
     if (!lists) {
       box.innerHTML = lists === null ? '<div class="text-center py-8"><div class="inline-block w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>'
-        : '<p class="text-sm text-danger">Could not load the playlists.</p>';
+        : `<p class="text-sm text-danger">${esc(say('playlists.not_loaded'))}</p>`;
       return;
     }
     const q = foldText(_filterText());
     const list = lists.playlists.filter(p => !q || foldText(p.name).includes(q));
     if (sort === 'name') list.sort((x, y) => _cmp(x.name, y.name));
     const gone = lists.deleted && !q ? `
-      <a class="pl-deleted" href="#library/playlists/deleted"><i class="bi bi-trash3"></i><span>Deleted playlists</span>
+      <a class="pl-deleted" href="#library/playlists/deleted"><i class="bi bi-trash3"></i><span>${esc(say('playlists.deleted'))}</span>
         <span class="text-outline tabular-nums">${lists.deleted}</span><i class="bi bi-chevron-right text-xs"></i></a>` : '';
     if (!lists.playlists.length) {
       box.innerHTML = `<div class="text-center py-16"><i class="bi ${ICON} text-5xl text-outline block mb-5"></i>
-        <h4 class="text-on-surface font-medium text-lg">No playlists yet</h4>
-        <p class="text-sm text-on-surface-v mt-2 mb-6">Make one here, or add tracks and albums from their menus.</p>
-        <button class="btn-primary-new" data-on-click="Playlists.make()">New playlist</button></div>${gone}`;
+        <h4 class="text-on-surface font-medium text-lg">${esc(say('playlists.none'))}</h4>
+        <p class="text-sm text-on-surface-v mt-2 mb-6">${esc(say('playlists.none_about'))}</p>
+        <button class="btn-primary-new" data-on-click="Playlists.make()">${esc(say('playlists.new'))}</button></div>${gone}`;
       return;
     }
     const make = `<button class="browse-card group" data-on-click="Playlists.make()"><span class="pl-new"><i class="bi bi-plus-lg"></i></span>
-        <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">New playlist</h3></button>`;
-    box.innerHTML = !list.length ? '<p class="text-sm text-outline">Nothing matches.</p>'
+        <h3 class="font-headline font-bold text-sm leading-tight text-on-surface truncate mt-3">${esc(say('playlists.new'))}</h3></button>`;
+    box.innerHTML = !list.length ? `<p class="text-sm text-outline">${esc(say('common.nothing_matches'))}</p>`
       : `<div class="${_CARD_GRID}">${q ? '' : make}${list.map(_cardHtml).join('')}</div>${gone}`;
   }
 
@@ -163,29 +161,29 @@ const Playlists = (() => {
       <div class="pl-pick" data-playlist="${esc(p.id)}">
         ${_mosaic(p)}
         <span class="min-w-0 flex-1"><span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
-          <span class="block text-xs text-on-surface-v">${inIt(p.tracks, p.episodes) || 'No tracks'} · ${plural(p.days_left, 'day')} left</span></span>
+          <span class="block text-xs text-on-surface-v">${esc(inIt(p.tracks, p.episodes) || say('playlists.no_tracks'))} · ${esc(say('playlists.days_left', { n: p.days_left }))}</span></span>
         <span class="flex flex-wrap justify-end gap-2">
-          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.bringBack(this.dataset.id)">Bring back</button>
-          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.purge(this.dataset.id)">Delete for good</button></span>
+          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.bringBack(this.dataset.id)">${esc(say('playlists.bring_back'))}</button>
+          <button class="btn-ghost-new" data-id="${esc(p.id)}" data-on-click="Playlists.purge(this.dataset.id)">${esc(say('playlists.purge'))}</button></span>
       </div>`;
-    box.innerHTML = `${_browseHeaderHtml([['Playlists', browseHash('playlists', '')]], 'Deleted playlists', '')}
-      <p class="text-sm text-on-surface-v -mt-4 mb-5">They stay here for 30 days, then they are gone. Their tracks stay in your library.</p>
-      ${deleted === null ? '' : !deleted ? '<p class="text-sm text-danger">Could not load the playlists.</p>'
-        : list.length ? `<div class="bg-surface-low rounded-lg p-2 max-w-3xl">${list.map(row).join('')}</div>` : `<p class="text-sm text-outline">${q ? 'Nothing matches.' : 'Nothing here.'}</p>`}`;
+    box.innerHTML = `${_browseHeaderHtml([[say('playlists.playlists'), browseHash('playlists', '')]], say('playlists.deleted'), '')}
+      <p class="text-sm text-on-surface-v -mt-4 mb-5">${esc(say('playlists.deleted_about'))}</p>
+      ${deleted === null ? '' : !deleted ? `<p class="text-sm text-danger">${esc(say('playlists.not_loaded'))}</p>`
+        : list.length ? `<div class="bg-surface-low rounded-lg p-2 max-w-3xl">${list.map(row).join('')}</div>` : `<p class="text-sm text-outline">${esc(say(q ? 'common.nothing_matches' : 'playlists.deleted_none'))}</p>`}`;
   }
 
   async function bringBack(id) {
     const p = await _inTurn(`/${id}/restore`);
     if (!p) return _changed();
-    _told(`${p.name} is back`, 'Open', () => open(id));
+    _told(say('playlists.is_back', { name: p.name }), say('common.open'), () => open(id));
     _changed();
   }
 
   function purge(id) {
     const p = deleted?.playlists.find(x => x.id === id);
     if (!p) return;
-    _ask(`Delete ${p.name} for good?`, 'It cannot be brought back.', 'Delete for good', async () => {
-      if (await _inTurn(`/${id}/purge`)) toast(`${p.name} is gone`);
+    _ask(say('playlists.ask_purge', { name: p.name }), say('playlists.ask_purge_about'), say('playlists.purge'), async () => {
+      if (await _inTurn(`/${id}/purge`)) toast(say('playlists.is_gone', { name: p.name }));
       _changed();
     });
   }
@@ -230,7 +228,7 @@ const Playlists = (() => {
     } catch (e) {
       if (mine !== opened || currentView !== 'playlist') return null;
       if (quiet && e.status !== 404) return false;
-      toast(failureText(e, 'This playlist is not there any more'), 'error');
+      toast(failureText(e, say('playlists.page_gone')), 'error');
       page = null;
       location.hash = '#library/playlists';
       return false;
@@ -266,21 +264,21 @@ const Playlists = (() => {
     const line = at?.closest('.pl-line')?.dataset.entry, label = at && (at.getAttribute('aria-label') || at.title), seen = at?.matches(':focus-visible');
     const p = page, y = window.scrollY, here = p.items.some(canPlay);
     $('playlist-body').innerHTML = `
-      <div class="mb-6"><button class="album-back" data-on-click="Playlists.close()" title="Back (Esc)"><i class="bi bi-arrow-left text-lg"></i> Back</button></div>
+      <div class="mb-6"><button class="album-back" data-on-click="Playlists.close()" title="${esc(say('common.back_esc'))}"><i class="bi bi-arrow-left text-lg"></i> ${esc(say('common.back'))}</button></div>
       <div class="album-top">
         <div class="album-top-cover"><div class="album-cover pl-cover">${_mosaicHtml(p.covers.map(art_hash => ({ art_hash })), ICON)}</div></div>
         <div class="min-w-0 space-y-5">
           <div>
-            <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">Playlist</p>
+            <p class="font-label text-2xs uppercase tracking-[0.15em] font-bold text-primary mb-2">${esc(say('playlists.playlist'))}</p>
             <h3 class="font-headline font-bold text-3xl @xl:text-4xl @5xl:text-5xl text-on-surface tracking-tight leading-tight line-clamp-3 break-words" id="playlist-title" data-page-name>${esc(p.name)}</h3>
           </div>
           <div id="playlist-facts" class="flex flex-wrap gap-1.5"></div>
           <div class="flex flex-wrap items-center gap-2">
-            ${here ? `<button class="btn-primary-new btn-compact" data-on-click="Playlists.play()" aria-label="Play"><i class="bi bi-play-fill text-lg"></i><span>Play</span></button>
-            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.play({ shuffle: true })" title="Play it in a random order" aria-label="Shuffle"><i class="bi bi-shuffle"></i><span>Shuffle</span></button>
-            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.queue()" title="Add to the end of the queue" aria-label="Add to queue"><i class="bi bi-plus-lg"></i><span>Add to queue</span></button>` : ''}
-            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.rename()" title="Rename" aria-label="Rename"><i class="bi bi-pencil"></i><span>Rename</span></button>
-            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.remove()" title="Delete" aria-label="Delete"><i class="bi bi-trash3"></i><span>Delete</span></button>
+            ${here ? `<button class="btn-primary-new btn-compact" data-on-click="Playlists.play()" aria-label="${esc(say('queue.play'))}"><i class="bi bi-play-fill text-lg"></i><span>${esc(say('queue.play'))}</span></button>
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.play({ shuffle: true })" title="${esc(say('queue.shuffle_about'))}" aria-label="${esc(say('queue.shuffle'))}"><i class="bi bi-shuffle"></i><span>${esc(say('queue.shuffle'))}</span></button>
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.queue()" title="${esc(say('queue.add_about'))}" aria-label="${esc(say('queue.add'))}"><i class="bi bi-plus-lg"></i><span>${esc(say('queue.add'))}</span></button>` : ''}
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.rename()" title="${esc(say('common.rename'))}" aria-label="${esc(say('common.rename'))}"><i class="bi bi-pencil"></i><span>${esc(say('common.rename'))}</span></button>
+            <button class="btn-ghost-new btn-compact" data-on-click="Playlists.remove()" title="${esc(say('common.delete'))}" aria-label="${esc(say('common.delete'))}"><i class="bi bi-trash3"></i><span>${esc(say('common.delete'))}</span></button>
           </div>
         </div>
       </div>
@@ -295,18 +293,19 @@ const Playlists = (() => {
 
   function _facts() {
     const { items } = page;
-    $('playlist-facts').innerHTML = items.length ? _chip(inIt(items.length, items.filter(isEpisode).length)) + _chip(fmtLength(items.reduce((sum, i) => sum + (i.can_play === false ? 0 : i.duration), 0))) : _chip('No tracks yet');
+    $('playlist-facts').innerHTML = items.length ? _chip(inIt(items.length, items.filter(isEpisode).length)) + _chip(fmtLength(items.reduce((sum, i) => sum + (i.can_play === false ? 0 : i.duration), 0))) : _chip(say('playlists.no_tracks_yet'));
   }
 
   function _lineHtml(i) {
+    const words = _words();
     const gone = !canPlay(i), episode = isEpisode(i), title = episode ? titleBeside(i) : i.title, goesOn = episode && !gone && Podcasts.begun(i);
     const art = i.art_hash ? `<img src="/art/${esc(i.art_hash)}-300.jpg" alt="" loading="lazy" class="w-10 h-10 rounded object-cover">`
       : `<span class="w-10 h-10 rounded bg-surface flex items-center justify-center"><i class="bi ${episode ? 'bi-mic' : 'bi-vinyl'} text-outline-v"></i></span>`;
-    const sub = episode ? (gone ? (i.why === 'gone' ? 'Its podcast no longer has it' : Podcasts.off() ? 'Podcasts are turned off' : 'You no longer follow its podcast') : Podcasts.beside(Podcasts.link(i, true), i, goesOn ? Podcasts.leftText(i) : ''))
-      : gone ? 'Its file is gone' : [i.artist && artistLink(i.artist), albumLink(i, true)].filter(Boolean).join(' · ');
+    const sub = episode ? (gone ? esc(say(i.why === 'gone' ? 'playlists.episode_gone' : Podcasts.off() ? 'playlists.podcasts_off' : 'playlists.not_followed')) : Podcasts.beside(Podcasts.link(i, true), i, goesOn ? Podcasts.leftText(i) : ''))
+      : gone ? esc(say('playlists.file_gone')) : [i.artist && artistLink(i.artist), albumLink(i, true)].filter(Boolean).join(' · ');
     return `
-      <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="Play from here"`}>
-        <button class="pl-handle" title="Move" aria-label="Move ${esc(title)}: arrow keys, up or down"><i class="bi bi-grip-vertical"></i></button>
+      <div class="pl-line${gone ? ' gone' : ''}" data-entry="${i.item}"${gone ? '' : ` data-track-id="${i.id}" title="${words.from}"`}>
+        <button class="pl-handle" title="${words.move}" aria-label="${esc(say('playlists.move_about', { title }))}"><i class="bi bi-grip-vertical"></i></button>
         <span class="line-art">${art}</span>
         <div class="pl-text min-w-0">
           <p ${gone ? 'data-act="row" tabindex="0"' : rowKey([title, i.artist].filter(Boolean).join(', '))} data-slide class="pl-title text-sm text-on-surface truncate">${esc(title)}</p>
@@ -316,7 +315,7 @@ const Playlists = (() => {
         <span class="track-end">
           ${gone ? '' : `<span class="font-label text-sm text-on-surface-v tabular-nums">${episode ? (i.duration ? fmtHours(i.duration) : '') : fmtDuration(i.duration)}</span>`}
           <span class="track-buttons">${gone ? '' : heartButton(episode ? 'episode' : 'track', i.id, i.liked, '', title)}
-            <button class="track-action pl-out" title="Remove" aria-label="Remove ${esc(title)}"><i class="bi bi-x-lg"></i></button></span>
+            <button class="track-action pl-out" title="${words.out}" aria-label="${esc(say('common.remove_name', { name: title }))}"><i class="bi bi-x-lg"></i></button></span>
         </span>
       </div>`;
   }
@@ -326,17 +325,17 @@ const Playlists = (() => {
     _facts();
     more?.disconnect();
     if (!page.items.length) {
-      box.innerHTML = `<div class="bg-surface-low rounded-lg text-center px-6 py-12"><p class="text-on-surface">Nothing in it yet.</p>
-        <p class="text-sm text-on-surface-v mt-2 mb-5">On any track or album, choose “Add to a playlist”.</p>
-        <a class="btn-ghost-new" href="#library">Go to the albums</a></div>`;
+      box.innerHTML = `<div class="bg-surface-low rounded-lg text-center px-6 py-12"><p class="text-on-surface">${esc(say('playlists.empty'))}</p>
+        <p class="text-sm text-on-surface-v mt-2 mb-5">${esc(say('playlists.empty_about'))}</p>
+        <a class="btn-ghost-new" href="#library">${esc(say('playlists.to_albums'))}</a></div>`;
       return;
     }
     const gone = page.items.filter(isLost).length;
     shown = Math.min(page.items.length, Math.max(shown, PART));
     Keys.keep(box, () => {
       box.innerHTML = `${gone ? `<div class="pl-gone" role="note"><i class="bi bi-exclamation-circle"></i>
-          <span class="flex-1">${gone === 1 ? '1 track is no longer in the library. It is skipped.' : `${gone.toLocaleString()} tracks are no longer in the library. They are skipped.`}</span>
-          <button data-on-click="Playlists.removeGone()">${gone === 1 ? 'Remove it' : 'Remove them'}</button></div>` : ''}
+          <span class="flex-1">${esc(say('playlists.lost', { n: gone }))}</span>
+          <button data-on-click="Playlists.removeGone()">${esc(say('playlists.lost_remove', { n: gone }))}</button></div>` : ''}
         <div data-rows class="pl-lines bg-surface-low rounded-lg px-3 py-1">${page.items.slice(0, shown).map(_lineHtml).join('')}</div>
         ${shown < page.items.length ? '<div id="playlist-more" class="h-12"></div>' : ''}`;
     });
@@ -425,7 +424,7 @@ const Playlists = (() => {
   async function _takeOut(items, words) {
     const { id } = page;
     if (!await _change('remove', { items }, lines => lines.filter(i => !items.includes(i.item)))) return;
-    _told(words, 'Undo', async () => {
+    _told(words, say('common.undo'), async () => {
       await _inTurn(`/${id}/put_back`, { items });
       _touched(id);  // without an answer too: it may have been done
       _changed();
@@ -434,7 +433,7 @@ const Playlists = (() => {
 
   function removeGone() {
     const items = page.items.filter(isLost).map(i => i.item);
-    _takeOut(items, items.length === 1 ? 'Removed 1 track' : `Removed ${items.length.toLocaleString()} tracks`);
+    _takeOut(items, say('playlists.removed_tracks', { n: items.length }));
   }
 
   // ── the order: a line is dragged by its handle, or moved with the arrow keys while the handle has the focus ──
@@ -469,7 +468,7 @@ const Playlists = (() => {
       const item = Number(row.dataset.entry), line = page.items.find(i => i.item === item);
       if (!line) return;
       if (e.target.closest('.pl-out')) {
-        if (e.detail < 2) _takeOut([item], `Removed ${shownTitle(line)}`);  // the second press of a double click falls on the line after it
+        if (e.detail < 2) _takeOut([item], say('playlists.removed', { title: shownTitle(line) }));  // the second press of a double click falls on the line after it
       }
       else if (canPlay(line)) play({ item });
     });
@@ -481,7 +480,7 @@ const Playlists = (() => {
       if (from < 0 || to < 0 || to >= page.items.length) return;
       if (to >= shown) shown = to + 1;
       _move(from, to);
-      $('playlist-say').textContent = `${shownTitle(page.items[to])}: ${to + 1} of ${page.items.length}`;
+      $('playlist-say').textContent = say('playlists.moved', { title: shownTitle(page.items[to]), n: to + 1, total: page.items.length });
       document.activeElement?.scrollIntoView({ block: 'nearest' });
     });
     document.addEventListener('keydown', _escape);
@@ -511,7 +510,7 @@ const Playlists = (() => {
     field.select();
   }
 
-  function typed() { Locked.set($('playlist-name-save'), $('playlist-name-field').value.trim() ? '' : 'Type a name first.'); }
+  function typed() { Locked.set($('playlist-name-save'), $('playlist-name-field').value.trim() ? '' : say('playlists.type_name')); }
 
   async function named() {
     const name = $('playlist-name-field').value.trim(), save = $('playlist-name-save');
@@ -543,11 +542,11 @@ const Playlists = (() => {
   }
 
   /** What has gone since the page showed it is not in it: that is said. `ids`: what was asked for. */
-  const _without = (p, ids = []) => (!p.missing ? '' : ids.some(Podcasts.isOne) ? `, without ${p.missing.toLocaleString()} no longer there`
-    : `, without ${plural(p.missing, 'track')} no longer in the library`);
+  const ADDED = ['playlists.added', 'playlists.added_without', 'playlists.added_without_any'], SAVED = ['playlists.saved_as', 'playlists.saved_without', 'playlists.saved_without_any'];
+  const _done = ([all, without, any], p, ids = []) => say(!p.missing ? all : ids.some(Podcasts.isOne) ? any : without, { name: p.name, n: p.missing });
 
   /** A new one, empty or with `what`: { track_ids } or { album_id }. The page of an empty one opens. */
-  function make(what = null, title = 'New playlist', sub = '', name = '') {
+  function make(what = null, title = say('playlists.new'), sub = '', name = '') {
     const id = chance();  // sent twice, as an answer was lost: one playlist
     const save = async name => {
       const ids = what?.track_ids || [], parts = OUTSIDE && ids.length > AT_ONCE, who = person;
@@ -561,22 +560,22 @@ const Playlists = (() => {
         if (!more) {
           const there = naming === save && $('playlist-name').classList.contains('app-modal-visible');
           _changed();
-          _told(there ? 'Not all of it is saved yet: press Save again' : `Not all of ${p.name} is saved`, 'Open', () => { if (there) AppModal.hide('playlist-name'); open(id); }, 'error');
+          _told(there ? say('playlists.not_all_again') : say('playlists.not_all', { name: p.name }), say('common.open'), () => { if (there) AppModal.hide('playlist-name'); open(id); }, 'error');
           return false;
         }
         p = { ...more, missing: Math.max(0, ids.length - more.tracks) };  // counted at the end: a part that was there already does not say what it lacked
       }
       _changed();
-      if (what) _told(`Saved as ${p.name}${_without(p, what.track_ids)}`, 'Open', () => open(p.id));
+      if (what) _told(_done(SAVED, p, what.track_ids), say('common.open'), () => open(p.id));
       else open(p.id);
       return true;
     };
-    _name(title, sub, name, what ? 'Save' : 'Create', save);
+    _name(title, sub, name, say(what ? 'common.save' : 'playlists.create'), save);
   }
 
   function rename() {
     const p = page;
-    _name('Rename the playlist', '', p.name, 'Save', async name => {
+    _name(say('playlists.rename'), '', p.name, say('common.save'), async name => {
       const answer = await _inTurn(`/${p.id}/rename`, { name });
       if (!answer) return false;
       _changed();
@@ -591,7 +590,7 @@ const Playlists = (() => {
 
   function remove() {
     const p = page;
-    _ask(`Delete ${p.name}?`, 'You can bring it back for 30 days.', 'Delete', async () => {
+    _ask(say('playlists.ask_delete', { name: p.name }), say('playlists.ask_delete_about'), say('common.delete'), async () => {
       if (!await _inTurn(`/${p.id}/delete`)) return;
       askedAt = 0;
       if (page?.id === p.id && currentView === 'playlist') {
@@ -599,7 +598,7 @@ const Playlists = (() => {
         fromApp = false;
         location.replace('#library/playlists');  // Back does not lead to a page that is gone
       } else _changed();
-      _told(`${p.name} is deleted`, 'Undo', async () => {
+      _told(say('playlists.is_deleted', { name: p.name }), say('common.undo'), async () => {
         await _inTurn(`/${p.id}/restore`);
         _changed();
       });
@@ -608,8 +607,9 @@ const Playlists = (() => {
 
   // ── Add to a playlist ────────────────────────────────────
 
-  async function _choose(what, name, title, track) {
-    adding = { what, title, once: chance() };
+  /** `begins`: what a new playlist would begin with, in words. */
+  async function _choose(what, name, begins, track) {
+    adding = { what, begins, once: chance() };
     const mine = adding;
     $('playlist-add-sub').textContent = name;
     $('playlist-add-list').innerHTML = '';
@@ -623,30 +623,32 @@ const Playlists = (() => {
     }
     if (adding !== mine) return;
     $('playlist-add-list').innerHTML = `
-      <button class="pl-pick" data-on-click="Playlists.addToNew()"><span class="pl-covers"><span class="pl-new"><i class="bi bi-plus-lg"></i></span></span><b class="text-sm">New playlist</b></button>
+      <button class="pl-pick" data-on-click="Playlists.addToNew()"><span class="pl-covers"><span class="pl-new"><i class="bi bi-plus-lg"></i></span></span><b class="text-sm">${esc(say('playlists.new'))}</b></button>
       ${all.playlists.map(p => `<button class="pl-pick" data-playlist="${esc(p.id)}" data-on-click="Playlists.addTo(this)">${_mosaic(p)}
         <span class="min-w-0 flex-1"><span class="block text-sm text-on-surface truncate">${esc(p.name)}</span>
-          <span class="block text-xs text-on-surface-v">${inIt(p.tracks, p.episodes) || 'No tracks yet'}</span></span>
-        ${p.has ? '<i class="bi bi-check-lg text-lg text-primary" role="img" aria-label="Is in it" title="Is in it"></i>' : ''}</button>`).join('')}`;
+          <span class="block text-xs text-on-surface-v">${esc(inIt(p.tracks, p.episodes) || say('playlists.no_tracks_yet'))}</span></span>
+        ${p.has ? `<i class="bi bi-check-lg text-lg text-primary" role="img" aria-label="${esc(say('playlists.is_in'))}" title="${esc(say('playlists.is_in'))}"></i>` : ''}</button>`).join('')}`;
   }
+
+  const _with = title => title && say('playlists.with', { title });
 
   function addTrack(id, el) {
     const row = el.closest('[data-track-id]')?.querySelector('[data-act="row"]'), said = row?.getAttribute('aria-label') || '';
     const title = row?.textContent.trim() || said, artist = said.startsWith(`${title}, `) ? said.slice(title.length + 2) : '';
-    _choose({ track_ids: [id] }, [title, artist].filter(Boolean).join(' · '), title, id);
+    _choose({ track_ids: [id] }, [title, artist].filter(Boolean).join(' · '), _with(title), id);
   }
 
-  const addEpisode = (e, podcast) => _choose({ track_ids: [e.id] }, [shownTitle(e), podcast].filter(Boolean).join(' · '), shownTitle(e), e.id);
+  const addEpisode = (e, podcast) => _choose({ track_ids: [e.id] }, [shownTitle(e), podcast].filter(Boolean).join(' · '), _with(shownTitle(e)), e.id);
 
   function addAlbum(id) {
     const a = _currentAlbum?.id === id ? _currentAlbum : albums.find(x => x.id === id);
-    _choose({ album_id: id }, a ? `${a.title} · ${plural(a.track_count, 'track')}` : '', a ? `the ${plural(a.track_count, 'track')} of ${a.title}` : '');
+    _choose({ album_id: id }, a ? `${a.title} · ${say('count.tracks', { n: a.track_count })}` : '', a ? say('playlists.with_album', { n: a.track_count, title: a.title }) : '');
   }
 
   function addToNew() {
-    const { what, title } = adding;
+    const { what, begins } = adding;
     AppModal.hide('playlist-add');
-    make(what, 'New playlist', title && `With ${title}`);
+    make(what, say('playlists.new'), begins);
   }
 
   async function addTo(el) {
@@ -658,7 +660,7 @@ const Playlists = (() => {
     _touched(id);  // without an answer too: it may have been done
     if (!p) return;
     if (adding === mine) AppModal.hide('playlist-add');  // else it was closed, and is open for something else now
-    _told(`Added to ${p.name}${_without(p, what.track_ids)}`, 'Undo', async () => {
+    _told(_done(ADDED, p, what.track_ids), say('common.undo'), async () => {
       await _inTurn(`/${id}/remove`, { items: p.added });
       _touched(id);
       _changed();
@@ -667,16 +669,25 @@ const Playlists = (() => {
 
   /** What plays and what comes next, from Up next (player.js). */
   function save(trackIds) {
-    const day = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    make({ track_ids: trackIds }, 'Save as a playlist', `What plays and what comes next: ${inIt(trackIds.length, trackIds.filter(Podcasts.isOne).length)}`, day);
+    const day = Texts.date(new Date(), 'weekday_month');
+    make({ track_ids: trackIds }, say('playlists.save_as'), say('playlists.save_as_about', { what: inIt(trackIds.length, trackIds.filter(Podcasts.isOne).length) }), day);
   }
 
   // ── the buttons of a track, in any list ──────────────────
 
-  const _three = id => `<button class="track-action track-wide" data-on-click="queueTracks([${id}], 'next')" title="Play next"><i class="bi bi-arrow-return-right"></i></button>
-      <button class="track-action track-wide" data-on-click="queueTracks([${id}], 'end')" title="Add to queue"><i class="bi bi-plus-lg"></i></button>
-      <button class="track-action track-wide" data-on-click="Playlists.addTrack(${id}, this)" title="Add to a playlist"><i class="bi ${ICON}"></i></button>`;
-  const _dots = (id, cls, icon, says = '') => `<button class="track-action ${cls}" data-says="${esc(says)}" data-on-click="Playlists.trackMenu(this, ${id})" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i class="bi ${icon}"></i></button>`;
+  let said = null;  // the words that are the same on each line of a list, for HTML: once for a language
+  function _words() {
+    if (said?.language !== Texts.language()) {
+      const w = key => esc(say(key));
+      said = { language: Texts.language(), next: w('queue.play_next'), end: w('queue.add'), add: w('playlists.add_to'), more: w('common.more'), from: w('queue.play_from'), move: w('playlists.move'), out: w('common.remove') };
+    }
+    return said;
+  }
+
+  const _three = (id, w = _words()) => `<button class="track-action track-wide" data-on-click="queueTracks([${id}], 'next')" title="${w.next}"><i class="bi bi-arrow-return-right"></i></button>
+      <button class="track-action track-wide" data-on-click="queueTracks([${id}], 'end')" title="${w.end}"><i class="bi bi-plus-lg"></i></button>
+      <button class="track-action track-wide" data-on-click="Playlists.addTrack(${id}, this)" title="${w.add}"><i class="bi ${ICON}"></i></button>`;
+  const _dots = (id, cls, icon, says = '', w = _words()) => `<button class="track-action ${cls}" data-says="${esc(says)}" data-on-click="Playlists.trackMenu(this, ${id})" title="${w.more}" aria-label="${w.more}" aria-haspopup="menu" aria-expanded="false"><i class="bi ${icon}"></i></button>`;
 
   /** Play next, Add to queue, Add to a playlist; on a phone one button with these three. */
   const trackButtons = id => `${_three(id)}
@@ -686,17 +697,17 @@ const Playlists = (() => {
   const lineButtons = (id, says) => `${_three(id)}
       ${_dots(id, 'track-dots', 'bi-three-dots-vertical', says)}`;
 
-  const forAdding = run => [{ name: 'Add to a playlist', icon: ICON, run }];
+  const forAdding = run => [{ name: say('playlists.add_to'), icon: ICON, run }];
 
   /** The whole title is at its top: a line shows two lines of it at most, and some are a tracklist. */
   function trackMenu(el, id) {
     const row = el.closest('[data-track-id]'), title = row?.querySelector('[data-act="row"]')?.textContent, album = Number(row?.dataset.album);
     PopMenu.toggle(el, `track:${id}`, () => [
       ...(title ? [{ head: title, says: el.dataset.says }] : []),
-      { name: 'Play next', icon: 'bi-arrow-return-right', run: () => queueTracks([id], 'next') },
-      { name: 'Add to queue', icon: 'bi-plus-lg', run: () => queueTracks([id], 'end') },
+      { name: say('queue.play_next'), icon: 'bi-arrow-return-right', run: () => queueTracks([id], 'next') },
+      { name: say('queue.add'), icon: 'bi-plus-lg', run: () => queueTracks([id], 'end') },
       ...forAdding(() => addTrack(id, el)),
-      ...(album ? [{ name: 'Go to the album', icon: 'bi-vinyl', run: () => showAlbum(album, id) }] : []),  // not on the album's own page
+      ...(album ? [{ name: say('album.go_to'), icon: 'bi-vinyl', run: () => showAlbum(album, id) }] : []),  // not on the album's own page
     ]);
   }
 
@@ -728,7 +739,8 @@ const Playlists = (() => {
   return {
     draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
     nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
-    trackButtons, lineButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, SORTS, sort: () => sort,
+    trackButtons, lineButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, sort: () => sort,
+    get SORTS() { return [['changed', esc(say('playlists.sort_changed'))], ['name', esc(say('playlists.sort_name'))]]; },  // for HTML (browse.js)
   };
 })();
 

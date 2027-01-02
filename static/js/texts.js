@@ -19,6 +19,7 @@ const Texts = (() => {
     day_year: { day: 'numeric', month: 'short', year: 'numeric' },
     day_long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
     weekday_day: { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
+    weekday_month: { weekday: 'long', day: 'numeric', month: 'long' },
     weekday: { weekday: 'short' },
     month: { month: 'short' },
     month_year: { month: 'short', year: 'numeric' },

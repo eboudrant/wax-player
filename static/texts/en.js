@@ -791,4 +791,99 @@ Texts.add('en', {
   // {older}: a link with the text below
   'notes.older': '{older}, on GitHub',
   'notes.older_releases': 'Older releases',
+
+  // ── for all parts: buttons, and what a track or an album can do ──
+  'common.back': 'Back',
+  // shown when the pointer rests on it: the key that does the same
+  'common.back_esc': 'Back (Esc)',
+  'common.open': 'Open',
+  'common.undo': 'Undo',
+  // spoken only: the button "Remove" beside a line
+  'common.remove_name': 'Remove {name}',
+  'common.rename': 'Rename',
+  'common.delete': 'Delete',
+  'common.name': 'Name',
+  // a button with three dots
+  'common.more': 'More',
+  'common.nothing_matches': 'Nothing matches.',
+  'count.episodes': { one: '{n} episode', other: '{n} episodes' },
+  // buttons that start music, or put it in the queue: to do it
+  'queue.play': 'Play',
+  'queue.shuffle': 'Shuffle',
+  'queue.shuffle_about': 'Play it in a random order',
+  'queue.play_next': 'Play next',
+  'queue.add': 'Add to queue',
+  'queue.add_about': 'Add to the end of the queue',
+  'queue.play_from': 'Play from here',
+  'album.go_to': 'Go to the album',
+
+  // ── playlists (static/js/playlists.js). {name} is the name that somebody gave a playlist ──
+  'playlists.playlists': 'Playlists',
+  // above the name on a playlist's own page
+  'playlists.playlist': 'Playlist',
+  'playlists.sort_changed': 'Recent',
+  'playlists.sort_name': 'Name',
+  'playlists.new': 'New playlist',
+  'playlists.add_to': 'Add to a playlist',
+  'playlists.no_tracks_yet': 'No tracks yet',
+  'playlists.no_tracks': 'No tracks',
+  'playlists.not_loaded': 'Could not load the playlists.',
+  'playlists.none': 'No playlists yet',
+  'playlists.none_about': 'Make one here, or add tracks and albums from their menus.',
+  'playlists.gone': 'It is not there any more',
+  'playlists.page_gone': 'This playlist is not there any more',
+  // deleted ones, which can be brought back for 30 days
+  'playlists.deleted': 'Deleted playlists',
+  'playlists.deleted_about': 'They stay here for 30 days, then they are gone. Their tracks stay in your library.',
+  'playlists.deleted_none': 'Nothing here.',
+  'playlists.days_left': { one: '{n} day left', other: '{n} days left' },
+  'playlists.bring_back': 'Bring back',
+  'playlists.purge': 'Delete for good',
+  'playlists.ask_purge': 'Delete {name} for good?',
+  'playlists.ask_purge_about': 'It cannot be brought back.',
+  'playlists.is_back': '{name} is back',
+  'playlists.is_gone': '{name} is gone',
+  'playlists.ask_delete': 'Delete {name}?',
+  'playlists.ask_delete_about': 'You can bring it back for 30 days.',
+  'playlists.is_deleted': '{name} is deleted',
+  // its page. A line that cannot be played says why
+  'playlists.empty': 'Nothing in it yet.',
+  'playlists.empty_about': 'On any track or album, choose “Add to a playlist”.',
+  'playlists.to_albums': 'Go to the albums',
+  'playlists.episode_gone': 'Its podcast no longer has it',
+  'playlists.podcasts_off': 'Podcasts are turned off',
+  'playlists.not_followed': 'You no longer follow its podcast',
+  'playlists.file_gone': 'Its file is gone',
+  'playlists.lost': { one: '{n} track is no longer in the library. It is skipped.', other: '{n} tracks are no longer in the library. They are skipped.' },
+  'playlists.lost_remove': { one: 'Remove it', other: 'Remove them' },
+  // a handle to drag a line by
+  'playlists.move': 'Move',
+  // spoken only, at that handle: the keys that move it
+  'playlists.move_about': 'Move {title}: arrow keys, up or down',
+  // spoken only, after it was moved: its place now
+  'playlists.moved': '{title}: {n} of {total}',
+  // short messages
+  'playlists.removed': 'Removed {title}',
+  'playlists.removed_tracks': { one: 'Removed {n} track', other: 'Removed {n} tracks' },
+  'playlists.added': 'Added to {name}',
+  'playlists.added_without': { one: 'Added to {name}, without {n} track no longer in the library', other: 'Added to {name}, without {n} tracks no longer in the library' },
+  // tracks and episodes together
+  'playlists.added_without_any': { one: 'Added to {name}, without {n} no longer there', other: 'Added to {name}, without {n} no longer there' },
+  'playlists.saved_as': 'Saved as {name}',
+  'playlists.saved_without': { one: 'Saved as {name}, without {n} track no longer in the library', other: 'Saved as {name}, without {n} tracks no longer in the library' },
+  'playlists.saved_without_any': { one: 'Saved as {name}, without {n} no longer there', other: 'Saved as {name}, without {n} no longer there' },
+  'playlists.not_all_again': 'Not all of it is saved yet: press Save again',
+  'playlists.not_all': 'Not all of {name} is saved',
+  // the window for a name
+  'playlists.type_name': 'Type a name first.',
+  'playlists.create': 'Create',
+  'playlists.rename': 'Rename the playlist',
+  'playlists.save_as': 'Save as a playlist',
+  // {what}: "5 tracks, 2 episodes"
+  'playlists.save_as_about': 'What plays and what comes next: {what}',
+  // what the new playlist begins with: a track or an episode, or the tracks of an album
+  'playlists.with': 'With {title}',
+  'playlists.with_album': { one: 'With the {n} track of {title}', other: 'With the {n} tracks of {title}' },
+  // a tick beside a playlist that has the track already
+  'playlists.is_in': 'Is in it',
 });
