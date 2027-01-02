@@ -508,8 +508,8 @@ class File internal constructor(private var fd: Int, private val d: Descriptor, 
     }
 }
 
-private fun openDescriptor(path: String, read: Boolean, write: Boolean, create: Boolean, excl: Boolean, trunc: Boolean, append: Boolean, mode: Int): Descriptor {
-    val handle = sysfiles.open(path, read, write, create, excl, trunc, append, mode)
+private fun openDescriptor(path: String, read: Boolean, write: Boolean, create: Boolean, excl: Boolean, trunc: Boolean, append: Boolean, mode: Int, noLink: Boolean = false, noWait: Boolean = false): Descriptor {
+    val handle = sysfiles.open(path, read, write, create, excl, trunc, append, mode, noLink, noWait)
     return Descriptor(os.path.abspath(path), handle, append).also { d -> d.last = handle.stat() ?: runCatching { sysfiles.stat(path, true) }.getOrNull() }
 }
 
@@ -843,6 +843,8 @@ object os {
     val O_CREAT = if (isMac) 512 else 64
     val O_TRUNC = if (isMac) 1024 else 512
     val O_EXCL = if (isMac) 2048 else 128
+    val O_NOFOLLOW = if (isMac) 256 else 131072
+    val O_NONBLOCK = if (isMac) 4 else 2048
     val F_OK = 0
     val X_OK = 1
     val W_OK = 2
@@ -948,7 +950,8 @@ object os {
 
     fun open(path: Any, flags: Int, mode: Int = 511): Int {
         val access = flags and 3
-        return keep(openDescriptor(path.toString(), access != O_WRONLY, access != O_RDONLY, flags and O_CREAT != 0, flags and O_CREAT != 0 && flags and O_EXCL != 0, flags and O_TRUNC != 0 && access != O_RDONLY, flags and O_APPEND != 0, mode))
+        return keep(openDescriptor(path.toString(), access != O_WRONLY, access != O_RDONLY, flags and O_CREAT != 0, flags and O_CREAT != 0 && flags and O_EXCL != 0, flags and O_TRUNC != 0 && access != O_RDONLY, flags and O_APPEND != 0, mode,
+            flags and O_NOFOLLOW != 0, flags and O_NONBLOCK != 0))
     }
 
     fun fdopen(fd: Int, mode: String = "r", buffering: Int = -1, encoding: String? = null, errors: String? = null): File = base.open(fd, mode, buffering, encoding, errors)

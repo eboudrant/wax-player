@@ -734,6 +734,11 @@ object handler {
                 val data = if (m.group(2) == "meters") otherserver.levels(long(m.group(1))) else otherserver.waveform(long(m.group(1)))
                 return if (!data.isNullOrEmpty()) sendJson(data) else _404()
             }
+            m = re.fullmatch("""/api/tracks/(\d{1,12})/lyrics""", p)
+            if (m != null) {  // not in Python. For who asked alone: nothing on the way keeps it
+                val data = lyrics.get(long(m.group(1)))
+                return if (!data.isNullOrEmpty()) sendJson(data, headers = mapOf("Cache-Control" to "private, no-store")) else _404()
+            }
             m = re.fullmatch("""/api/tracks/(\d+)/waveform""", p)
             if (m != null && podcasts.isOne(long(m.group(1)))) {  // what is here: only an episode that plays gets one
                 val number = long(m.group(1)); val mine = _outside()
@@ -954,6 +959,9 @@ object handler {
             }
             if (p == "/api/settings/podcasts") {
                 return sendJson(podcasts.public())
+            }
+            if (p == "/api/settings/lyrics") {  // not in Python
+                return sendJson(lyrics.public())
             }
             if (p == "/api/settings/jam") {
                 return if (_outside()) _onlyAtHome("a jam") else sendJson(jam.public())
@@ -1211,6 +1219,12 @@ object handler {
                     return sendJson(dictOf("error" to "on: true or false"), 400)
                 }
                 return sendJson(player.switchPodcasts(body.flag("on")))
+            }
+            if (p == "/api/settings/lyrics") {  // not in Python
+                if (body["on"] !is Boolean) {
+                    return sendJson(dictOf("error" to "on: true or false"), 400)
+                }
+                return sendJson(lyrics.turnOn(body.flag("on")))
             }
             if (p.startsWith("/api/jam/")) {
                 return _jam(p, body)

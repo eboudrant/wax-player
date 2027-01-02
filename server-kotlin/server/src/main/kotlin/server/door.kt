@@ -669,9 +669,14 @@ object door {
         fun _letIn(path: String): Boolean {
             val method = if (command == "HEAD") "GET" else command
             if (_device) {  // nothing of the sign-in pages: they lead on to other addresses
-                return _signedIn() && (_named(INSIDE, method, path) || tell.there() && method == "POST" && path == "/api/podcasts/tell")  // the second is not in Python
+                return _signedIn() && (_inside(method, path) || tell.there() && method == "POST" && path == "/api/podcasts/tell")  // the second is not in Python
             }
-            return _named(OPEN, method, path) || (_signedIn() && _named(INSIDE, method, path))
+            return _named(OPEN, method, path) || (_signedIn() && _inside(method, path))
+        }
+
+        /** INSIDE, and what is not in Python: the words of a song, while they are turned on. */
+        fun _inside(method: String, path: String): Boolean {
+            return _named(INSIDE, method, path) || method == "GET" && lyrics.ready() && re.fullmatch("""/api/tracks/\d{1,12}/lyrics""", path) != null
         }
 
         fun _signedIn(): Boolean {

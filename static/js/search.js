@@ -46,7 +46,7 @@ function _trackResultHtml(t) {
       </div>
       <div class="flex items-center gap-2">
         <span class="track-actions-always" data-on-click="event.stopPropagation()">
-          ${heartButton('track', t.id, !!t.liked)}
+          ${heartButton('track', t.id, !!t.liked, '', t.title)}
           ${Playlists.trackButtons(t.id)}
         </span>
         <span class="font-label text-xs text-outline tabular-nums">${fmtDuration(t.duration)}</span>

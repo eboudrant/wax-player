@@ -59,7 +59,7 @@
         <div class="bg-surface-low rounded-lg">
           ${[['Harbour Lights', '4:05'], ['Low Tide Letters', '3:12']].map(([title, long], i) => `<div class="track-row"><span class="track-place font-label text-xs text-outline tabular-nums">${i + 1}</span>
             <div class="min-w-0"><p class="track-name text-sm text-on-surface">${title}</p></div>
-            <span class="track-end"><span class="font-label text-sm text-on-surface-v tabular-nums">${long}</span><span class="track-buttons pr-5">${heartButton('track', i + 1, !i)}</span></span></div>`).join('')}
+            <span class="track-end"><span class="font-label text-sm text-on-surface-v tabular-nums">${long}</span><span class="track-buttons pr-5">${heartButton('track', i + 1, !i, '', title)}</span></span></div>`).join('')}
         </div>
         <div class="flex gap-3 flex-wrap items-center"><button class="btn-primary-new"><i class="bi bi-play-fill"></i> Play</button>
           <button class="btn-ghost-new"><i class="bi bi-shuffle"></i> Shuffle</button><button class="btn-ghost-new btn-danger">Remove</button></div>
