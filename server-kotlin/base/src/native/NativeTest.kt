@@ -474,4 +474,73 @@ class NativeTest {
         assertTrue("$little before, ${heap().second} now", heap().second < little + (8L shl 20))
         assertTrue("well before the collector's own ten seconds", time.monotonic() - began < 6)
     }
+
+    /** What a `deterministic` function said of a text is not asked again, as long as there is room for it. */
+    @Test
+    fun the_same_name_is_asked_once() {
+        val db = sqlite3.connect(":memory:")
+        var calls = 0
+        db.createFunction("f", 1, { x: String -> x.lower().also { calls++ } }, deterministic = true)
+        db.createFunction("g", 1, { x: String -> x.lower().also { calls++ } })
+        db.execute("CREATE TABLE t (artist, title)")
+        for (album in 0 until 50) for (n in 0 until 12) db.execute("INSERT INTO t VALUES (?, ?)", "Artist $album", "Title $album")
+        assertEquals(600, db.execute("SELECT f(artist), f(title) FROM t").fetchall().size)
+        assertEquals(100, calls)
+        db.execute("SELECT f(artist), f(title) FROM t").fetchall()
+        assertEquals(100, calls)
+        calls = 0
+        db.execute("SELECT g(artist) FROM t").fetchall()
+        assertEquals(600, calls)
+        calls = 0
+        repeat(3) { db.execute("SELECT f(?)", "x".repeat(1025)).fetchone() } // too long to be kept
+        assertEquals(3, calls)
+        repeat(2) { assertThrows(sqlite3.OperationalError::class.java) { db.execute("SELECT f(CAST(x'ff' AS TEXT))") } } // no text
+        db.close()
+    }
+
+    /** More names than there is room for, twice and in another order: each answer is the right one, and most are found while they fit. */
+    @Test
+    fun the_answers_that_are_kept() {
+        val db = sqlite3.connect(":memory:")
+        var calls = 0
+        db.createFunction("f", 1, { x: String -> ("<" + x + ">").also { calls++ } }, deterministic = true)
+        val names = "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?), t(x) AS (SELECT substr('abcdefghijklmnopqrstuvwxyz', 1 + i % 17, i % 9) || i FROM n) "
+        fun wrong(last: Int, order: String) = db.execute("$names SELECT COUNT(*) FROM (SELECT x FROM t ORDER BY $order) WHERE f(x) <> '<' || x || '>'", last).fetchone()!![0]
+        assertEquals(0, wrong(29_999, "1"))
+        assertEquals(30_000, calls)
+        assertEquals(0, wrong(29_999, "x"))
+        assertTrue("$calls", calls < 33_000) // a few had no free slot
+        for (order in listOf("1", "x")) assertEquals(0, wrong(149_999, order))
+        assertEquals(listOf<Any?>("<a\u0000b>", "<a>", "<é>", "<🎵>"), db.execute("SELECT f(?), f(?), f(?), f(?)", "a\u0000b", "a", "é", "🎵").fetchone()!!.toList())
+        db.close()
+    }
+
+    /** By it a kept list knows that it is old: each commit to this file, and nothing of another one. */
+    @Test
+    fun the_version_of_one_file() {
+        val folder = tempfile.mkdtemp()
+        try {
+            val c = sqlite3.connect("$folder/library.db")
+            c.execute("ATTACH DATABASE ? AS u", "$folder/user.db")
+            for (name in listOf("main", "u")) c.execute("PRAGMA $name.journal_mode=WAL")
+            c.executescript("CREATE TABLE tracks (id INTEGER PRIMARY KEY, a); CREATE TABLE u.plays (b); INSERT INTO tracks VALUES (1, 1), (2, 2)")
+            c.commit()
+            fun changes(file: String = "main", work: () -> Unit): Boolean = c.dataVersion(file).let { before -> work(); c.dataVersion(file) != before }
+            fun commits(sql: String) = { c.execute(sql); c.commit() }
+            assertEquals(listOf(false, true), listOf("main", "u").map { changes(it, commits("INSERT INTO u.plays VALUES (1)")) })
+            assertFalse(changes { c.execute("SELECT * FROM tracks").fetchall() })
+            for (sql in listOf("UPDATE tracks SET a = 5 WHERE id = 1", "INSERT INTO tracks VALUES (3, 3)", "DELETE FROM tracks WHERE id = 2", "DELETE FROM tracks", "CREATE TABLE more (x)"))
+                assertTrue(sql, changes(work = commits(sql)))
+            assertFalse(changes { c.execute("INSERT INTO tracks VALUES (9, 9)") }) // not committed
+            assertTrue(c.inTransaction)
+            assertFalse(changes { c.rollback() })
+            val other = sqlite3.connect("$folder/library.db")
+            assertTrue(changes { other.execute("INSERT INTO tracks VALUES (4, 4)"); other.commit(); c.execute("SELECT * FROM tracks").fetchall() })
+            assertThrows(sqlite3.Error::class.java) { c.dataVersion("nowhere") }
+            other.close()
+            c.close()
+        } finally {
+            shutil.rmtree(folder)
+        }
+    }
 }

@@ -244,6 +244,9 @@ object sqlitec {
 
     fun changes(db: Db): Long = library(db) { db.db.changes() }
 
+    /** The library has no way to it. All that was written by this connection: another number too, and more often. */
+    fun dataVersion(db: Db, name: String): Int = totalChanges(db).toInt()
+
     fun totalChanges(db: Db): Long = library(db) { db.db.total_changes() }
 
     fun lastInsertRowid(db: Db): Long {

@@ -109,4 +109,36 @@ class CollectionsTest {
             t.join()
         }
     }
+
+    /** Beside one that is written down plainly: the one longest unused goes first. */
+    @Test
+    fun what_a_cache_keeps() {
+        val chance = random.Random(9)
+        for (most in listOf(0, 1, 3, 10, null)) {
+            var calls = 0
+            val f = lruCache(most) { x: Int? -> calls++; "said $x" }
+            val plain = LinkedHashMap<Int?, String>()
+            var expected = 0
+            repeat(4000) {
+                val x = chance.randrange(15).let { if (it == 14) null else it }
+                if (x in plain) plain[x] = plain.remove(x)!!
+                else {
+                    expected++
+                    plain[x] = "said $x"
+                    if (most != null && plain.size > most) plain.remove(plain.keys.first())
+                }
+                assertEquals("said $x", f(x))
+                assertEquals(expected, calls)
+                if (it % 1000 == 999) {
+                    assertEquals(plain.size, f.size)
+                    f.cacheClear()
+                    plain.clear()
+                    assertEquals(0, f.size)
+                }
+            }
+        }
+        lateinit var fib: Cached1<Int, Long>
+        fib = lruCache(5) { n: Int -> if (n < 2) n.toLong() else fib(n - 1) + fib(n - 2) } // it asks itself while it is asked
+        assertEquals(12586269025L, fib(50))
+    }
 }

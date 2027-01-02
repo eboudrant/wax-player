@@ -269,7 +269,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
     fun <N : Number> _sum(a: N?, b: N): N = if (a == null) b else (if (b is Int) a.toInt() + b else if (b is Long) a.toLong() + b else a.toDouble() + b.toDouble()) as N
 
     /** What a name is sorted by, as the page sorts the albums: no accents, no case, and numbers by their value ("Volume 2" before "Volume 10"). */
-    val nameOrder = lruCache(65536) { asked: String? ->
+    val nameOrder = lruCache(0) { asked: String? ->  // not as Python, which keeps 65,536: SQLite asks, and base keeps what was said, in less room (sqliteNative.kt)
         var name = asked
         if (name.isNullOrEmpty()) {
             return@lruCache null
@@ -583,7 +583,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
 
     /** `liked` as the API says it: true or false, where SQLite has 1 or 0. */
     fun _liked(rows: List<Dict>): MutableList<Dict> {
-        return rows.map { r -> dictOf(*r.pairs, "liked" to truthy(r["liked"])) }.toMutableList()
+        return rows.map { r -> r.with("liked" to truthy(r["liked"])) }.toMutableList()
     }
 
     /** Tracks matching every word, best first; when the text is an artist's name, the tracks of that artist before those that mention it.
@@ -635,22 +635,27 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
         if (q.isNotEmpty()) {
             where = " WHERE t.id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)"; args = mutableListOf(q)
         }
+        // what is sorted by comes first, with NULLS LAST: as Python's `x IS NULL, x`, for which SQLite works x out twice
+        val then = "name_order(a.title), t.album_disc, $TRACK_NO, t.path"
+        val many = maxOf(1, minOf(int(limit), 500)); val from = maxOf(0, int(offset))
         // first which ones, then all about these only: what a track's likes and plays are is looked up for none that is not shown
         val by = if (order in PLAYED) ", ${s(PLAYED[order])} AS ${s(order)}" else ""
         var total: Any? = null
-        var ids: List<Dict> = listOf()
+        var ids: List<Long> = listOf()
         var rows: Map<Long, Dict> = mapOf()
         _lock.hold {
-            total = query("SELECT COUNT(*) AS n FROM tracks t$where", *args.toTypedArray())[0]["n"]
-            ids = query(
-                "SELECT t.id$by FROM tracks t JOIN albums a ON a.id = t.album_id$where" +
-                " ORDER BY ${s(order)} IS NULL, ${s(order)} ${if (desc) "DESC" else "ASC"}, name_order(a.title), t.album_disc, $TRACK_NO, t.path" +
-                " LIMIT ? OFFSET ?",
-                *args.toTypedArray(), maxOf(1, minOf(int(limit), 500)), maxOf(0, int(offset)),
-            )
-            rows = _about(ids.map { r -> r.long("id") }).associate { r -> r.long("id") to r }.toMutableMap()
+            if (q.isEmpty() && order !in PLAYED) {  // not as Python
+                val page = trackorder.page(s(order), desc, then, many, from); total = page.first; ids = page.second
+            } else {
+                total = query("SELECT COUNT(*) AS n FROM tracks t$where", *args.toTypedArray())[0]["n"]
+                ids = query(
+                    "SELECT t.id$by FROM tracks t JOIN albums a ON a.id = t.album_id$where ORDER BY ${s(order)} ${if (desc) "DESC" else "ASC"} NULLS LAST, $then LIMIT ? OFFSET ?",
+                    *args.toTypedArray(), many, from,
+                ).map { r -> r.long("id") }
+            }
+            rows = _about(ids).associate { r -> r.long("id") to r }.toMutableMap()
         }
-        return dictOf("total" to total, "offset" to offset, "tracks" to _liked(ids.map { r -> rows[r.long("id")]!! }))
+        return dictOf("total" to total, "offset" to offset, "tracks" to _liked(ids.mapNotNull { i -> rows[i] }))
     }
 
     /** What the list of tracks shows of these. */
