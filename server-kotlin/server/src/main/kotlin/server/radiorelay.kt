@@ -21,10 +21,12 @@ object radiorelay {
     var LINGER = 10.0
     var WAITS = listOf(1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
     var GIVE_UP = 300.0
+    var PLAYED = 30.0  // seconds of sound, before a break counts as a new one: a station that gives a little each time is called less and less often
     val FASTEST = 1_000_000  // bytes a second, on average over FAST_SECONDS: stations send more at the beginning
     val FAST_SECONDS = 10.0
     val TITLE_EVERY = 5.0  // seconds between two titles that are told
     val LIST = 65_536  // bytes of a file that only holds the address
+    val STEP = 4096  // bytes more, before the beginning of a stream is looked at again
     val ASKS = mapOf<String, String?>("Icy-MetaData" to "1")
 
     /** Why it does not play; one of these words and nothing else. */
@@ -74,8 +76,13 @@ object radiorelay {
         fun look(): radiosound.Sound {
             var head = b("")
             val until = time.monotonic() + outward.LIVE.seconds
+            var looked = 0
             while (true) {
                 head += _next()
+                if (len(head) < looked + STEP && len(head) < radiosound.LOOK && time.monotonic() <= until) {
+                    continue  // not after every small piece: each look is at all of it
+                }
+                looked = len(head)
                 val found = radiosound.of(head)
                 if (found != null) {
                     sound = found
@@ -227,11 +234,11 @@ object radiorelay {
             var tries = 0; var broken: Double? = null
             try {
                 while (_wanted()) {
-                    val before = _has.hold { _from + _pieces.size }
+                    val called = time.monotonic()
                     try {
                         _read()
                     } catch (e: outward.Refused) {
-                        if (_has.hold { _from + _pieces.size } > before) {  // it played meanwhile
+                        if (time.monotonic() - called >= PLAYED) {  // it played meanwhile
                             tries = 0; broken = null
                         }
                         val now = time.monotonic()

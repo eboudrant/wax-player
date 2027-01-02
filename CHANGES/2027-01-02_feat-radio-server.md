@@ -12,7 +12,7 @@ The owner: an experiment, as podcasts are, to add a radio station by its address
 
 ## Changes
 - Kotlin server only: `radio.kt`, `radiorelay.kt`, `radiosound.kt`, two kinds in `outward.kt`; `server-kotlin/shared/radio.md`.
-- A new table, `u.radio_stations`.
+- A new table in `user.db`, `u.radio_stations`: so the stations with their addresses are in each backup, also on Google Drive.
 
 ## Verification
 - `test_radio.kt`, `test_radiorelay.kt`, `test_radiosound.kt`, compiled and run by GitHub only, with invented stations.
