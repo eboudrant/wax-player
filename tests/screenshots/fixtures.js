@@ -2,7 +2,7 @@
 // The whole API is mocked with page.route(), so no real library is ever involved.
 
 const {
-  NOW, ALBUMS, LABELS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, coverSvg, coverCandidates, historyItems,
+  NOW, ALBUMS, LABELS, tracksFor, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, waveformJson, metersJson, lyrics, coverSvg, coverCandidates, historyItems,
 } = require('../../demo/fake-data.js');
 const FAKE = require('../../demo/fake-data.js');
 const { createFakeApi } = require('../../demo/fake-api.js');
@@ -107,12 +107,15 @@ async function mockApi(page, opts = {}) {
     const m = p.match(/^\/api\/albums\/(\d+)$/);
     if (p === '/api/albums') return json(route, albums);
     if (/^\/api\/tracks\/\d+\/waveform$/.test(p)) return json(route, waveformJson(221));
+    if (/^\/api\/tracks\/\d+\/lyrics$/.test(p)) return opts.lyrics ? json(route, lyrics(221, opts.lyrics)) : route.fulfill({ status: 404, json: { error: 'not found' } });
+    if (p === '/api/settings/lyrics' && 'lyrics' in opts) return json(route, (route.request().postDataJSON()?.on ?? !!opts.lyrics) ? { on: true, synced: 1100, plain: 100, tracks: 12000 } : { on: false });
     if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
     if (m) return json(route, { ...albumDetail(Number(m[1])), labels: opts.labels ? labelsOf(Number(m[1])) : [] });
     if (p === '/api/labels') return json(route, opts.labels ? opts.labels === true ? allLabels(albums) : opts.labels : []);
     if (p === '/api/hello') return json(route, { app: 'wax-player', api: 1, version: '1.2.3', can: opts.can || [] });
     if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', jam: jam?.status() || '', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters, cover_colors: coverColors });
     if (p === '/api/profiles') return json(route, peopleAnswer(opts.people));
+    if (p === '/api/player' && opts.lyrics && opts.player !== null) { const at = player(opts.player); return json(route, { ...at, track: at.track && { lyrics: opts.lyrics, ...at.track } }); }
     if (p === '/api/player') return json(route, opts.player === null ? { ...player(), zone: '', track: null, renderer: null, queue_length: 0 } : player(opts.player));
     if (p === '/api/player/queue') return json(route, opts.queue ? opts.queue(queue()) : queue());
     if (jam && (p === '/api/jam' || p.startsWith('/api/jam/'))) return json(route, jam.answer(p.split('/')[3], route.request().postDataJSON()));
