@@ -15,6 +15,7 @@ Prompts summary: lyrics as an experimental feature; the sung line stands out and
 ## Changes
 - `static/js/lyrics.js`: the lines, the following, the sums. `nowplaying.js` and `np-layout.js`: where they stand.
 - Settings > Experimental > Lyrics, with how many tracks have some. Its box is hidden on a server without lyrics. A screen reader hears, after they were turned on, that they are looked for and once how many there are.
+- The text under Podcasts there is one short line too; what the server downloads for a waveform stands in `docs/using.md`.
 - The demo has invented lyrics once they are turned on there.
 
 ## Verification

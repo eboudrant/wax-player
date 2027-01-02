@@ -465,7 +465,7 @@ async function saveMaxVolume(input) {
 
 /** Settings > Experimental: what is tried out, each off until it is turned on here. `path`: GET and POST /api/settings/<path>. */
 const EXPERIMENTS = [
-  { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library, for everyone here. The server downloads new episodes once before anybody plays them, for their waveform. The publisher counts that as a download.', done: s => Podcasts.chosen(s.on && !s.off) },
+  { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library.', done: s => Podcasts.chosen(s.on && !s.off) },
   { path: 'jam', box: 'settings-jam', name: 'A jam with friends', says: 'Guests scan a code and add songs from their browser, with no account. They can search your music, not play or download it. They see what plays and who added it.', done: () => pollStatus() },
   // only some servers have it: its box stays hidden on the others
   { path: 'lyrics', box: 'settings-lyrics', name: 'Lyrics', says: 'Lyrics provided in the library.', more: _lyricsFound, maybe: true, done: s => { _lyricsAsked(s.on); pollStatus(); _schedulePoll(0); } },
