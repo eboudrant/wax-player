@@ -7,7 +7,7 @@ import base.*
  * server-kotlin/shared/order.md and cases/order.json. */
 object orders {
     val TABS = listOf("albums", "playlists", "podcasts", "artists", "genres", "labels", "tags", "folders", "tracks")  // as static/index.html has them
-    val MOST = 1000  // tags
+    val MOST = 200  // tags: those behind them stand in their usual order
     val LONGEST = 200  // letters of one
 
     /** `own` with the others of `usual` at its end, and without what there is no more. */

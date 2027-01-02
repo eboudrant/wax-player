@@ -5,7 +5,7 @@ Only in the Kotlin server; `/api/hello` says `order`. Each profile has its own. 
 | | |
 |---|---|
 | `GET /api/order` | `{"tabs": ["albums", "playlists", ...], "tags": ["late night", ...], "changed": ["tags"]}`: both lists whole, as they are to be shown. `changed`: which have an order of their own |
-| `POST /api/order` | `{"tags": ["rain", "late night"]}`, `{"tabs": [...]}` or both; then the answer of `GET`. An empty list: the usual order again. At home only |
+| `POST /api/order` | `{"tags": ["rain", "late night"]}`, `{"tabs": [...]}` or both; then the answer of `GET`. An empty list: the usual order again. 200 names at most, each once: send the first 200, the others follow in their usual order. At home only |
 
 - `tabs`: `albums`, `playlists`, `podcasts`, `artists`, `genres`, `labels`, `tags`, `folders`, `tracks`. A client leaves out those that it does not have, or that are not there now.
 - What came since is in the lists already: a new tag at the end, a new tab after the one that stands before it in the usual order.

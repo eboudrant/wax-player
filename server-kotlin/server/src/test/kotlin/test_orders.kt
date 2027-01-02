@@ -60,7 +60,7 @@ class OrdersTest : TestCase() {
     @Test fun test_nothing_is_saved_unless_all_is_good() {
         for (bad in listOf(
             dictOf(), dictOf("tabs" to "albums"), dictOf("tabs" to listOf("albums", "albums")), dictOf("tabs" to listOf("settings")), dictOf("tags" to listOf(1)),
-            dictOf("tags" to listOf("")), dictOf("tags" to listOf("a".repeat(201))), dictOf("tags" to (0..1000).map { n -> "$n" }), dictOf("tabs" to listOf("tags"), "tags" to null),
+            dictOf("tags" to listOf("")), dictOf("tags" to listOf("a".repeat(201))), dictOf("tags" to (0..200).map { n -> "$n" }), dictOf("tabs" to listOf("tags"), "tags" to null),
         )) {
             assertRaises<ValueError> { orders.choose(bad as Dict) }
         }
