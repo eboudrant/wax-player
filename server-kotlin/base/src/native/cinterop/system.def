@@ -90,13 +90,15 @@ static int s_digits(double x, s_byte *to, int size) {
 
 // ── files ──
 
-/* how: 1 read, 2 write, 4 make it, 8 only when it is not there, 16 empty it, 32 at the end */
+/* how: 1 read, 2 write, 4 make it, 8 only when it is not there, 16 empty it, 32 at the end, 64 not when it is a link, 128 without waiting (a pipe) */
 static s_long s_open(const s_byte *path, int how, int mode) {
     int flags = (how & 3) == 3 ? O_RDWR : (how & 2) ? O_WRONLY : O_RDONLY;
     if (how & 4) flags |= O_CREAT;
     if (how & 8) flags |= O_EXCL;
     if (how & 16) flags |= O_TRUNC;
     if (how & 32) flags |= O_APPEND;
+    if (how & 64) flags |= O_NOFOLLOW;
+    if (how & 128) flags |= O_NONBLOCK;
     S_TELL(open((const char *)path, flags | O_CLOEXEC, mode));
 }
 
