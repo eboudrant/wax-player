@@ -910,7 +910,8 @@ Texts.add('en', {
   'sets.old_server': 'This Wax Player cannot do that: reload the page',
   'sets.ungroup': 'Ungroup',
   'sets.back_to': { one: 'Back to {n} disc', other: 'Back to {n} discs' },
-  // on the cover
+  // on the cover, which is spoken as 'sets.cover_choose' below: known to be wrong, as the word that is seen should be in it. Translate each as it is, and do not
+  // copy the pair
   'sets.cover_change': 'Change',
   // spoken, and the other one shown when the pointer rests on the cover
   'sets.cover_choose': 'Choose the cover',
@@ -992,4 +993,44 @@ Texts.add('en', {
   'sets.selected': { one: '{n} selected', other: '{n} selected' },
   'sets.tap_covers': 'Tap the covers to group',
   'sets.select_two': 'Select two albums or more.',
+
+  // ── the first start: where the music is, the device, online or not (static/js/setup.js) ──
+  // the button that leads to the next step
+  'setup.next': 'Next',
+  'setup.skip': 'Skip for now',
+  'setup.start': 'Start listening',
+  'setup.folder_first': 'Add the folder of your music first.',
+  'setup.folder': 'Where is your music?',
+  'setup.folder_about': 'Choose the folder that holds your FLAC, MP3, WAV, AIFF and AAC (.m4a) files. Wax Player only reads it: nothing is moved, renamed or retagged. You can add more folders later in Settings.',
+  'setup.folder_use': 'Use this folder',
+  // {example}: a part of a command
+  'setup.folder_docker': 'In Docker, the music must be mounted into the container first (e.g. {example}).',
+  'setup.folder_hint': 'Add a folder to continue',
+  'setup.folder_closed': 'Cannot open this folder',
+  'setup.no_folders': 'No sub-folders.',
+  'setup.folder_added': 'Folder added, scanning it now',
+  'setup.folder_not_added': 'Could not add this folder',
+  'setup.device': 'Where do you listen?',
+  'setup.device_about': 'Wax Player plays on UPnP / DLNA players on your network: streamers, amplifiers, AV receivers, some speakers and TVs. The music goes straight from Wax Player to the device, without transcoding.',
+  'setup.searching': 'Searching your network…',
+  // on the button, while it searches
+  'setup.searching_short': 'Searching…',
+  'setup.search_again': 'Search again',
+  'setup.no_device': 'No device found yet. Check that it is on and on the same network as Wax Player.',
+  // “This browser”: a line in the list of devices
+  'setup.no_device_browser': 'Meanwhile you can listen in this browser: “This browser”, with the speaker button at the top.',
+  'setup.device_hint': 'You can choose later with the speaker button',
+  'setup.device_failed': 'Could not select this device',
+  'setup.online': 'Album info and covers',
+  'setup.online_about': 'Wax Player can complete your library with release dates, labels, album stories and missing covers.',
+  // two choices, and what each does with one's data: say exactly the same
+  'setup.online_yes': 'Look them up online',
+  'setup.online_yes_about': 'Album titles and artists are sent to MusicBrainz, Wikipedia, Apple and Deezer. No account needed.',
+  'setup.online_no': 'Stay offline',
+  'setup.online_no_about': 'Only the tags and covers in your files are used. Nothing leaves your network, unless you set it up yourself.',
+  'setup.online_locked': 'The project file of this server says so, with METADATA_ONLINE.',
+  'setup.online_set': 'Set by the METADATA_ONLINE environment variable.',
+  'setup.online_hint': 'Your library is scanned next',
+  'setup.not_saved': 'Could not save the setup',
+  'setup.scanning': 'Scanning your music',
 });
