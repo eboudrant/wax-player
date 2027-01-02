@@ -1144,4 +1144,66 @@ Texts.add('en', {
   'library.resyncing': 'Re-syncing the library',
   'library.no_scan': 'Could not start a scan',
   'library.not_loaded': 'Could not load the library',
+
+  // ── correcting an album: the form "Edit album" (static/js/albumedit.js) ──
+  'edit.edit_album': 'Edit album',
+  'edit.files_stay': 'Your music files are not changed. Likes, tags and plays stay with the album.',
+  'edit.cover_change': 'Change cover',
+  'edit.cover_find': 'Find a cover',
+  // in an empty field
+  'edit.no_year': 'No year',
+  'edit.no_genre': 'No genre: Folk, Chamber pop…',
+  // small words before a value that can be chosen for a field: where it comes from. The other ones are "MusicBrainz", and the next
+  'edit.files': 'Files',
+  'edit.in_library': { one: 'In your library, {n} album', other: 'In your library, {n} albums' },
+  // in the place of such a value: the files say nothing
+  'edit.nothing': 'nothing',
+  // a button at a field that says something else than the files
+  'edit.undo': 'Edited · Undo',
+  'edit.undo_about': 'Back to what your files say',
+  // the same button, spoken. {field}: "Title", "Artist", "Year" or "Genres": a form that fits all four
+  'edit.undo_field': '{field} is edited. Undo',
+  'edit.twin': 'You have another album by this name, in {folder}. They stay two albums.',
+  'edit.group': 'Two discs of one album? Group them',
+  // {why}: a sentence, sometimes the server's in English
+  'edit.not_saved': 'The album details were not saved: {why}',
+  'edit.saved': 'Album details saved',
+  'album.gone': 'This album is no longer in the library',
+
+  // ── the titles of its tracks from online, opened from that form (static/js/albumtitles.js) ──
+  'titles.find': 'Find the track titles online',
+  'titles.from_online': { one: '{n} title is from online', other: '{n} titles are from online' },
+  'titles.to_files': 'Back to the files’ titles',
+  // an album came out in several editions: which one does somebody have
+  'titles.which': 'Which one is yours?',
+  'titles.looking': 'Looking online',
+  'titles.busy': 'MusicBrainz is busy',
+  'titles.busy_about': 'It often answers a moment later.',
+  'titles.offline': 'No internet',
+  'titles.turned_off': 'This server does not look anything up online',
+  'titles.nothing': 'Nothing found',
+  'titles.other_words': 'Search other words',
+  'common.search': 'Search',
+  // the years in which an edition came out: "1994 to 1999"
+  'titles.years': '{from} to {to}',
+  'titles.no_date': 'Date unknown',
+  'count.editions': { one: '{n} edition', other: '{n} editions' },
+  // at an edition: of how many tracks the length fits those that somebody has
+  'titles.fit': { one: '{n} of {total} fit', other: '{n} of {total} fit' },
+  // a table: the titles as they are, and the new ones beside them
+  'titles.new': 'New titles',
+  'titles.now': 'Now',
+  'titles.in_files': 'In your files',
+  'titles.online': 'Online',
+  'titles.none': 'No title found',
+  'titles.unlike': 'Length does not fit',
+  // spoken only, at the box that takes a title or not. {number}: of the track, "3", or "2.3" on the second disc
+  'titles.row': '{number}: {title}',
+  'titles.row_unlike': '{number}: {title}, length does not fit',
+  'titles.files_stay': 'Your music files stay as they are.',
+  'titles.use': 'Use these titles',
+  'titles.select_first': 'Select a title first.',
+  'titles.changed': 'Track titles changed',
+  'titles.files_back': 'The files’ titles are back',
+  'titles.not_changed': 'The titles were not changed: {why}',
 });
