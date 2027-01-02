@@ -59,7 +59,10 @@ async function renderStats() {
   document.getElementById('stats-periods').classList.toggle('hidden', statsTab !== 'listening');
   if (statsTab === 'library') return renderLibraryStats();
   const box = document.getElementById('stats-body');
-  document.querySelectorAll('.stats-period').forEach(b => b.classList.toggle('active', Number(b.dataset.days) === statsDays));
+  document.querySelectorAll('.stats-period').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.days) === statsDays);
+    b.setAttribute('aria-pressed', String(Number(b.dataset.days) === statsDays));
+  });
   let s, detail;
   const days = statsDays;
   try {
@@ -207,7 +210,11 @@ let _lastListening = null;
 function setStatsGrain(g) {
   statsGrain = g;
   localStorage.setItem('wp.statsGrain', g);
-  if (_lastListening) document.getElementById('stats-over-time').innerHTML = _overTimeHtml(_lastListening);
+  if (!_lastListening) return;
+  const box = document.getElementById('stats-over-time'), at = document.activeElement;
+  const held = box.contains(at), seen = held && at.matches(':focus-visible');
+  box.innerHTML = _overTimeHtml(_lastListening);
+  if (held) box.querySelector('[data-grain][aria-pressed="true"]').focus({ preventScroll: true, focusVisible: seen });  // drawn anew: the keyboard stays on it
 }
 
 const _DAY_MS = 86400000;
@@ -279,14 +286,15 @@ function _overTimeHtml(s) {
   const gap = series.length > 120 ? 0 : series.length > 60 ? 1 : 2;
   const labelEvery = Math.max(1, Math.ceil(series.length / 6));
   const nothing = say('stats.nothing_played');
+  const last = series.findLastIndex(b => b.seconds);
   const cols = series.map((b, i) => {
     const h = b.seconds ? Math.max(1.5, (b.seconds / top) * 100) : 0;
     const tip = `${_bucketLabel(b.date, grain, true)}|${b.seconds ? _hours(b.seconds) : nothing}${b.listens ? ` · ${say('count.tracks', { n: b.listens })}` : ''}`;
-    return `<div class="tl-col" data-tip="${esc(tip)}"><span style="height:${h}%"></span></div>`;
+    return `<div class="tl-col" ${_mark(tip, i === last)}><span style="height:${h}%"></span></div>`;
   }).join('');
   const xlabels = series.map((b, i) => (i % labelEvery === 0 ? `<span style="left:${((i + 0.5) / series.length) * 100}%">${esc(_bucketLabel(b.date, grain))}</span>` : '')).join('');
   const grains = ['auto', 'day', 'week', 'month', 'year']
-    .map(g => `<button class="filter-chip ${statsGrain === g ? 'active' : ''}" data-on-click="setStatsGrain('${g}')">${esc(say(`stats.grain_${g}`))}</button>`).join('');
+    .map(g => `<button class="filter-chip ${statsGrain === g ? 'active' : ''}" data-grain="${g}" aria-pressed="${statsGrain === g}" data-on-click="setStatsGrain('${g}')">${esc(say(`stats.grain_${g}`))}</button>`).join('');
   const grid = ticks.map(v => `<div class="tl-grid" style="bottom:${(v / top) * 100}%"><span>${esc(_axisLabel(v))}</span></div>`).join('');
   const about = esc(say(`stats.per_${grain}`));
   return `
@@ -294,11 +302,17 @@ function _overTimeHtml(s) {
       <p class="text-sm text-on-surface-v">${about}</p>
       <div class="flex flex-wrap gap-2">${grains}</div>
     </div>
-    <div class="tl-chart" role="img" aria-label="${about}">
-      ${grid}
-      <div class="tl-cols" style="gap:${gap}px">${cols}</div>
+    <div class="tl-chart" role="group" aria-label="${about}">
+      <div aria-hidden="true">${grid}</div>
+      <div class="tl-cols" data-marks="${series.length}" style="gap:${gap}px">${cols}</div>
     </div>
-    <div class="tl-x">${xlabels}</div>`;
+    <div class="tl-x" aria-hidden="true">${xlabels}</div>
+    <div class="sr-only">
+      <table><caption>${about}</caption>
+        <thead><tr><th scope="col">${esc(say(`stats.grain_${grain}`))}</th><th scope="col">${esc(say('stats.col_heard'))}</th><th scope="col">${esc(say('stats.col_tracks'))}</th></tr></thead>
+        <tbody>${series.filter(b => b.seconds).map(b => `<tr><th scope="row">${esc(_bucketLabel(b.date, grain, true))}</th><td>${esc(_hours(b.seconds))}</td><td>${esc(Texts.number(b.listens))}</td></tr>`).join('')}</tbody></table>
+      <p>${esc(say('stats.empty_left_out'))}</p>
+    </div>`;
 }
 
 const _weekday = d => new Date(2024, 0, 1 + d).toLocaleDateString(Texts.locale(), { weekday: 'short' });  // 0: Monday
@@ -320,17 +334,20 @@ function _heatPeak(heatmap) {
 function _heatmapHtml(s) {
   const max = Math.max(1, ...s.heatmap.flat());
   const nothing = say('stats.nothing_played'), times = Array.from({ length: 24 }, (_, h) => _hourLabel(h));
-  const cells = s.heatmap.map((row, d) => `<span class="hm-day">${esc(_weekday(d))}</span>` + row.map((v, h) => {
+  const { hour: peak, best } = _heatPeak(s.heatmap);
+  const cells = s.heatmap.map((row, d) => `<span class="hm-day" aria-hidden="true">${esc(_weekday(d))}</span>` + row.map((v, h) => {
     const step = _heatStep(v, max);
     const tip = `${say('stats.slot', { weekdays: _weekdays(d), hour: times[h] })}|${v ? _hours(v) : nothing}`;
-    return `<span class="hm-cell hm-${step}" data-tip="${esc(tip)}"></span>`;
+    return `<span class="hm-cell hm-${step}" ${_mark(tip, d === best[1] && h === best[2])}></span>`;
   }).join('')).join('');
   const hours = [0, 6, 12, 18].map(h => `<span style="grid-column:${h + 2}">${esc(times[h])}</span>`).join('');
-  const { hour: peak, best } = _heatPeak(s.heatmap);
   const strong = v => `<span class="text-on-surface">${v}</span>`;
   const most = { hour: times[peak], slot: say('stats.slot_at', { weekdays: _weekdays(best[1]), hour: times[best[2]] }) };
   return `
-    <div class="hm" role="img" aria-label="${esc(say('stats.heatmap_about'))}">${cells}<span></span><div class="hm-hours">${hours}</div></div>
+    <div class="hm" role="group" aria-label="${esc(say('stats.heatmap_about'))}" data-marks="24">${cells}<span></span><div class="hm-hours" aria-hidden="true">${hours}</div></div>
+    <div class="sr-only"><table><caption>${esc(say('stats.heatmap_about'))}</caption>
+      <thead><tr><th scope="col">${esc(say('stats.col_weekday'))}</th>${times.map(t => `<th scope="col">${esc(t)}</th>`).join('')}</tr></thead>
+      <tbody>${s.heatmap.map((row, d) => `<tr><th scope="row">${esc(_weekdays(d))}</th>${row.map(v => `<td>${esc(_hours(v))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="flex flex-wrap items-center justify-between gap-3 mt-4 text-xs text-outline">
       <p>${sayHtml('stats.peak', most, { hour: strong, slot: strong })}</p>
       <div class="flex items-center gap-1.5">${esc(say('stats.less'))} ${[1, 2, 3, 4, 5].map(i => `<span class="hm-cell hm-${i} hm-key"></span>`).join('')} ${esc(say('stats.more'))}</div>
@@ -399,6 +416,26 @@ function _listeningDetailHtml(s) {
       </div>`)}`;
 }
 
+// The marks of a chart (a column, a square) are one Tab stop: the arrows go from one to the next (data-marks: so many in a row), Home and End to the ends of the
+// row, and the bubble of the mouse shows, until Escape. The one with the focus has the bubble's words as its name. All the numbers are in a table beside the chart
+const _mark = (tip, stop) => `data-tip="${esc(tip)}"${stop ? ` tabindex="0" role="img" aria-label="${esc(_markName(tip))}"` : ''}`;
+const _markName = tip => tip.replace('|', ': ');
+
+function _toMark(from, key) {
+  const box = from.closest('[data-marks]'), marks = [...box.querySelectorAll('[data-tip]')], row = Number(box.dataset.marks);
+  const at = marks.indexOf(from), start = at - (at % row);
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, ArrowUp: at - row, ArrowDown: at + row, Home: start, End: Math.min(marks.length, start + row) - 1 }[key];
+  if (to === undefined || (row === marks.length && /Up|Down/.test(key))) return false;
+  const next = marks[to];
+  if (!next) return true;
+  for (const name of ['tabindex', 'role', 'aria-label']) from.removeAttribute(name);
+  next.tabIndex = 0;
+  next.setAttribute('role', 'img');
+  next.setAttribute('aria-label', _markName(next.dataset.tip));
+  next.focus({ focusVisible: true });
+  return true;
+}
+
 // one tooltip for every chart mark with data-tip="title|value"
 function _chartTip() {
   let tip = document.getElementById('chart-tip');
@@ -420,7 +457,18 @@ function _chartTip() {
   };
   document.addEventListener('pointerover', show);
   document.addEventListener('click', show);
-  document.addEventListener('scroll', () => tip.classList.add('hidden'), true);
+  const held = () => (document.activeElement?.matches('[data-marks] [data-tip]:focus-visible') ? document.activeElement : null);
+  document.addEventListener('scroll', () => (held() && !tip.classList.contains('hidden') ? show({ target: held() }) : tip.classList.add('hidden')), true);
+  document.addEventListener('focusin', e => { if (e.target === held()) show(e); });
+  document.addEventListener('focusout', () => tip.classList.add('hidden'));
+  document.addEventListener('keydown', e => {
+    const at = e.target.closest?.('[data-marks] [data-tip]');
+    if (!at || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape' && !tip.classList.contains('hidden')) tip.classList.add('hidden');
+    else if (!_toMark(at, e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   return tip;
 }
 
