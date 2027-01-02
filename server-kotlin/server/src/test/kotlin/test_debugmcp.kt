@@ -488,7 +488,10 @@ class WhatItSays : Debug() {
     }
 
     @Test fun test_numbers() {
-        assertEqual(tool("library")["version"], config.VERSION)
+        val library = tool("library") as Dict
+        assertEqual(library["version"], config.VERSION)
+        assertEqual(library["kotlin"], KotlinVersion.CURRENT.toString(), "not in Python, whose own version stands there")
+        assertNotIn("python", library)
         assertIn("running", tool("work")["scan"])
     }
 

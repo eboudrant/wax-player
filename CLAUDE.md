@@ -17,7 +17,9 @@ Owner: GitHub `eboudrant`.
   detail view pattern, hash router.
 - **Runs on the NAS** in Docker with `network_mode: host` (SSDP discovery and UPnP events do not work behind the bridge network).
 - Fat server / thin client (same rule as More'Wax): the browser only talks to wax-player; wax-player talks to the Evo.
-- Stack: **same architecture and libraries as More'Wax** (owner decision, 2026-12-04): Python standard library only
+- Two servers since 2027-01-01 (owner decision): the Python one below, which every release, image and update runs, and the same in Kotlin, `server-kotlin/`, which is to take its place and is in no release
+  yet. A fix goes into both, a new feature of the server into Kotlin only. The web app is one for both.
+- Stack of the Python server: **same architecture and libraries as More'Wax** (owner decision, 2026-12-04): Python standard library only
   (`http.server.ThreadingHTTPServer` + `BaseHTTPRequestHandler`, `server.py` entry point + `server/` package, `unittest`),
   `sqlite3` for the library, `ffprobe`/`ffmpeg` subprocesses for tags, durations and cover art (no mutagen, no Pillow).
   UPnP control in Phase 2 will also be stdlib (sockets for SSDP, urllib for SOAP, http.server for GENA events).
@@ -338,7 +340,7 @@ On the owner's Mac port 8780 is taken by the server in use (below), so not with 
   **Python Lint** (`ruff check` + `ruff format --check`), **Python Security** (`bandit -r server/ -ll --skip B104`),
   **JavaScript** (`node --check`, no `eval`), **HTML** (script references in `static/index.html`),
   **Screenshot Tests** (Playwright in Docker, `Dockerfile.test`; fake data only in `tests/screenshots/fixtures.js`, the
-  whole API is mocked). After a UI change: `npm run test:screenshots:build && npm run test:screenshots:update`, look at
+  whole API is mocked), **Kotlin** (`server-kotlin/`: compiled, its tests in Java on four machines, only when it, `shared/` or the check changes; the ruleset does not ask for it yet, so look). After a UI change: `npm run test:screenshots:build && npm run test:screenshots:update`, look at
   the new PNGs, commit them.
   A failed Python or screenshot run leaves a page in the PR's Artifacts tab ("Python 3.x failures", "Screenshot diffs": expected,
   actual and diff pictures), made by `tools/check_report.py` and taken away when the check passes again (same-repo PRs only).
