@@ -387,8 +387,8 @@ const Bookmarks = (() => {
     if (now === null && of?.id === m.episode && marks && !marks.some(x => x.id === m.id)) _keep([...marks, mark]);
     if (!now) return;
     Toasts.show({ text: `Bookmark at ${time(m)} removed`, kind: 'done', key: 'bookmark', action: ['Undo', async () => {
-      const again = { ...m, id: newId() };
-      if (await _send({ ...again }) && of?.id === m.episode) read();
+      const { episode, position, color: was, comment } = m;
+      if (await _send({ id: newId(), episode, position, color: was, comment }) && of?.id === m.episode) read();
     }] });
   }
 

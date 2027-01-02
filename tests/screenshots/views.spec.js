@@ -9416,6 +9416,74 @@ test.describe('podcasts', () => {
     expect(await lines.evaluateAll(all => new Set(all.map(l => l.dataset.mark)).size)).toBe(120);
   });
 
+  /** So many bookmarks as the server would answer them, 50 at a time; `state`: { total, slow (ms), fails, gone, asked }. */
+  const manyMarks = (page, state) => page.route('**/api/podcasts/bookmarks?*', async r => {
+    const start = Number(new URL(r.request().url()).searchParams.get('start'));
+    state.asked.push(start);
+    if (state.slow) await new Promise(done => setTimeout(done, state.slow));
+    if (state.fails) return r.abort();
+    const mark = n => ({ id: String(n).padStart(32, '0'), episode: 100000001001, position: 60 * n, color: '', comment: `Mark ${n}`, added: 9000 - n,
+      item: { id: 100000001001, podcast: 1, title: 'Night Drive 1', short_title: 'Night Drive 1', podcast_title: 'Night Drive', art_hash: '', gone: n === state.gone } });
+    return r.fulfill({ json: { total: state.total, more: start + 50 < state.total, items: Array.from({ length: Math.max(0, Math.min(50, state.total - start)) }, (_, i) => mark(start + i + 1)) } });
+  });
+  const allMarks = async (page, state) => {
+    await openTab(page, { can: ['bookmarks_all'] });
+    await manyMarks(page, state);
+    await page.evaluate(() => YourBookmarks.changed());
+    await page.locator('.pod-which-tab .filter-chip', { hasText: 'Bookmarks' }).click();
+    await expect(page.locator('#browse-body .pod-count')).toBeVisible();
+  };
+
+  test('your bookmarks: the focus stays on its line while more come, and a search reads to the end', async ({ page }) => {
+    const state = { total: 230, slow: 150, asked: [] }, lines = page.locator('.mark-line');
+    await allMarks(page, state);
+    await expect(lines).toHaveCount(50);
+    await lines.nth(44).locator('.mark-name').focus();
+    await lines.last().scrollIntoViewIfNeeded();
+    await expect.poll(() => lines.count()).toBeGreaterThan(50);
+    expect(await page.evaluate(() => document.activeElement.closest('.mark-line')?.querySelector('.mark-name').textContent)).toBe('Mark 45');
+    // typed for longer than the two seconds after which the list is read anew
+    await page.locator('#filter-input').pressSequentially('mark 229', { delay: 320 });
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toContainText('Mark 229');
+    await page.waitForTimeout(700);
+    const asked = state.asked.length;
+    await page.waitForTimeout(700);
+    expect(state.asked.length, 'it has come to rest').toBe(asked);
+    expect(asked).toBeLessThan(20);
+  });
+
+  test('your bookmarks: a server away for a moment closes nothing, and the next page is tried again by hand', async ({ page }) => {
+    const state = { total: 120, asked: [] }, lines = page.locator('.mark-line');
+    await allMarks(page, state);
+    await page.route('**/api/hello', r => r.abort());
+    state.fails = true;
+    await page.evaluate(async () => { Hello.forget(); await YourBookmarks.load(); await YourBookmarks.load(); });
+    await expect(lines).toHaveCount(50);
+    await lines.last().scrollIntoViewIfNeeded();
+    const again = page.locator('#browse-body').getByRole('button', { name: /again/i });
+    await expect(again).toBeVisible();
+    const asked = state.asked.length;
+    await page.waitForTimeout(500);
+    expect(state.asked.length).toBe(asked);
+    state.fails = false;
+    await page.unroute('**/api/hello');
+    await again.click();
+    await expect.poll(() => lines.count()).toBeGreaterThan(50);
+  });
+
+  test('your bookmarks: Undo brings back one of an episode that is gone', async ({ page }) => {
+    await allMarks(page, { total: 3, gone: 2, asked: [] });
+    const sent = [];
+    await page.route('**/api/podcasts/bookmark', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ...sent.at(-1) } }); });
+    await page.locator('.mark-line').nth(1).click();
+    await page.locator('#bookmark-edit .mark-remove').click();
+    await page.locator('#toast-container').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[0].gone).toBe(true);
+    expect(sent[1]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), episode: 100000001001, position: 120, color: '', comment: 'Mark 2' });
+  });
+
   test('a server without the answer for all bookmarks: nothing of it, and it is not asked', async ({ page }) => {
     const asked = [];
     page.on('request', r => { if (r.url().includes('/api/podcasts/bookmarks')) asked.push(r.url()); });

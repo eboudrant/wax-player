@@ -13,40 +13,15 @@ const YourBookmarks = (() => {
   let all = null;       // { total, items, more }; null: not read, or this server has no such answer
   let showing = false;  // the tab shows all of them, in place of what else it has
   let readAt = 0;
-  let asked = 0;        // an answer that is late, or about somebody else, is not shown
-  let going = false;    // the next ones are on their way
-  let failed = false;   // they could not be had
+  let person = 0;       // an answer about somebody else is not shown
+  let working = false;  // one question at a time: a list that is read anew and its next page would else undo each other
+  let wants = {};       // what comes next: { anew, deep: all pages that are here, and not only the first; next: one page more }
+  let failed = false;   // the next page could not be had
   let sight = null;     // looks at the end of the list
 
   const has = () => !!all?.total;
   const shows = () => showing && has();
-
-  async function _get(start) {
-    return apiGet(`/api/podcasts/bookmarks?start=${start}`);
-  }
-
-  /** Read anew, as many as are here already. */
-  async function load() {
-    const my = ++asked, had = all?.items.length || 0;
-    readAt = Date.now();
-    let now = null;
-    if (await Hello.can('bookmarks_all')) {
-      try {
-        now = await _get(0);
-        while (my === asked && now.more && now.items.length < had) now = _more(now, await _get(now.items.length));
-      } catch (e) {
-        Hello.forget();  // another server may answer here by now
-        if (my === asked) going = false;
-        return;
-      }
-    }
-    if (my !== asked) return;
-    going = failed = false;
-    const same = JSON.stringify(now) === JSON.stringify(all);
-    all = now;
-    if (!has()) showing = false;
-    if (!same) Podcasts.drawTab();
-  }
+  const _get = start => apiGet(`/api/podcasts/bookmarks?start=${start}`);
 
   /** One that was made meanwhile moves the others: what is here already is left out. */
   function _more(before, next) {
@@ -54,21 +29,52 @@ const YourBookmarks = (() => {
     return { ...next, more: next.more && next.items.length > 0, items: [...before.items, ...next.items.filter(m => !here.has(m.id))] };
   }
 
-  async function rest() {
-    if (going || !all?.more) return;
-    const my = asked;
-    going = true;
-    failed = false;
-    try {
-      const next = await _get(all.items.length);
-      if (my !== asked) return;
-      all = _more(all, next);
-    } catch (e) {
-      if (my !== asked) return;
-      failed = true;
+  /** The list as it is now. Only its first page is read when that says that nothing was made or taken away; `deep`: every page that is here. */
+  async function _anew(deep) {
+    const can = await Hello.can('bookmarks_all');
+    if (can === null) throw new Error('no answer');
+    if (!can) return null;
+    const had = all?.items || [];
+    let now = await _get(0);
+    if (!deep && now.total === all?.total && now.items.every((m, i) => m.id === had[i]?.id)) return { ...all, items: [...now.items, ...had.slice(now.items.length)] };
+    while (now.more && now.items.length < had.length) now = _more(now, await _get(now.items.length));
+    return now;
+  }
+
+  async function _work() {
+    if (working) return;
+    working = true;
+    while (wants.anew || (wants.next && all?.more)) {
+      const my = person, { anew, deep } = wants, before = JSON.stringify([all, failed]);
+      if (anew) wants.anew = wants.deep = false;
+      else wants.next = false;
+      try {
+        const now = anew ? await _anew(deep) : _more(all, await _get(all.items.length));
+        if (my !== person) continue;
+        all = now;
+        failed = false;
+      } catch (e) {
+        if (my !== person) continue;
+        if (e?.status === 404) Hello.forget();  // another server answers here by now
+        if (!anew) failed = true;
+      }
+      readAt = Date.now();
+      if (!has()) showing = false;
+      if (JSON.stringify([all, failed]) !== before) Podcasts.drawTab();
     }
-    going = false;
-    Podcasts.drawTab();
+    wants.next = false;
+    working = false;
+  }
+
+  function load(deep = false) {
+    wants.anew = true;
+    wants.deep ||= deep;
+    return _work();
+  }
+
+  function rest() {
+    wants.next = true;
+    return _work();
   }
 
   // ── what the tab shows ───────────────────────────────────
@@ -111,7 +117,7 @@ const YourBookmarks = (() => {
     sight = null;
     if (Date.now() - readAt > AGAIN_AFTER) load();
     const end = document.getElementById('marks-rest');
-    if (!end || failed) return;
+    if (!end) return;
     if (q) return void rest();
     sight = new IntersectionObserver(seen => { if (seen.some(x => x.isIntersecting)) rest(); }, { rootMargin: '600px' });
     sight.observe(end);
@@ -122,7 +128,9 @@ const YourBookmarks = (() => {
     if (showing) Podcasts.showBookmarks();
     readAt = 0;
     Podcasts.drawTab();
-    if (showing) window.scrollTo(0, 0);
+    if (!showing) return;
+    window.scrollTo(0, 0);
+    if (document.activeElement === document.body) document.querySelector('.pod-which-tab [data-on-click="YourBookmarks.toggle()"]')?.focus({ preventScroll: true });  // "Show all" is gone
   }
 
   const leave = () => { showing = false; };
@@ -130,14 +138,16 @@ const YourBookmarks = (() => {
   /** One was made, changed or removed here (bookmarks.js). */
   function changed() {
     readAt = 0;
-    if (Podcasts.onTab()) load();
+    wants.deep = true;
+    if (Podcasts.onTab()) load(true);
   }
 
   /** Another person listens here now, or podcasts were switched. */
   function again() {
-    asked++;
+    person++;
     all = null;
-    showing = going = failed = false;
+    wants = {};
+    showing = failed = false;
     readAt = 0;
     Hello.forget();  // what it can depends on that switch
   }
@@ -151,7 +161,7 @@ const YourBookmarks = (() => {
     return true;
   }
 
-  return { load, rest, toggle, shows, sectionHtml, pillHtml, allHtml, drawn, leave, changed, again, click };
+  return { load: () => load(), rest, toggle, shows, sectionHtml, pillHtml, allHtml, drawn, leave, changed, again, click };
 })();
 
 Acts.of('YourBookmarks', YourBookmarks, 'rest toggle');

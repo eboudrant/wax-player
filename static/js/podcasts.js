@@ -327,6 +327,7 @@ const Podcasts = (() => {
   /** What is shown may be old: read again, quietly. */
   function _readAgain() {
     askedAt = likedAt = 0;
+    YourBookmarks.changed();  // a podcast that is no longer followed, or again, takes its own along
     if (_onTab() && likedOn) loadLiked();
     if (_onTab() || (currentView === 'podcast' && page)) load();
     if (currentView === 'podcast' && page) _read(page.id, true);
@@ -439,7 +440,7 @@ const Podcasts = (() => {
   /** Draws a part of the page again: the button that had the focus has it again. (A list alone: Keys.keep.) */
   function _keep(box, again) {
     const at = box.contains(document.activeElement) ? document.activeElement : null, seen = at?.matches(':focus-visible');
-    const line = el => el.closest('.pod-line')?.dataset.episode;
+    const line = el => el.closest('.pod-line')?.dataset.episode || el.closest('.mark-line')?.dataset.mark;
     again();
     if (!at || at.isConnected) return;
     const like = [...box.querySelectorAll('button, [tabindex="0"]')].filter(el => el.className === at.className && line(el) === line(at));
