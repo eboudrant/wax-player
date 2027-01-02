@@ -8,7 +8,7 @@
 const Labels = (() => {
   let list = null, old = false;  // old: another one is to be asked for
   let asking = null, asked = 0, failed = false, sought = {}, told = '';
-  let away = null, can = false, turn;  // away: those that are hidden, null: not asked yet; turn: the server's number for the labels
+  let away = null, awayOld = false, can = false, turn;  // away: those that are hidden, null: not asked yet; awayOld: another answer is to be asked for; turn: the server's number for the labels
 
   const labelHash = id => browseHash('labels', id);
   const count = (n, one = 'album') => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
@@ -79,6 +79,7 @@ const Labels = (() => {
   /** What is hidden now: the names on an album follow, and the page in Settings. */
   function _away(now) {
     away = now;
+    awayOld = false;
     for (const el of document.querySelectorAll('[data-label]')) {
       const html = _chip({ id: el.dataset.label, name: el.textContent });
       if (el.outerHTML !== html) el.outerHTML = html;
@@ -89,8 +90,8 @@ const Labels = (() => {
   /** Asked when it is needed and not known: by an album that names a label, and by Settings. */
   let looking = null;
   function look() {
-    if (away || asking) return;
-    looking ||= _hidden().then(now => { if (!away) _away(now); }).catch(() => { /* asked again by the next one */ }).finally(() => { looking = null; });
+    if ((away && !awayOld) || asking) return;
+    looking ||= _hidden().then(now => { if (!away || awayOld) _away(now); }).catch(() => { /* asked again by the next one */ }).finally(() => { looking = null; });
   }
 
   async function _put(id, hidden) {
@@ -111,18 +112,27 @@ const Labels = (() => {
     const keys = [...document.querySelectorAll('#browse-body .label-more')].map(el => el.dataset.key), at = keys.indexOf(id);
     if (!await _put(id, true)) return;
     if (browseMode === 'labels') {
-      if (browseValue === id) location.replace(labelHash(''));
+      if (browseValue === id) {
+        window.addEventListener('hashchange', () => setTimeout(() => document.querySelector('#browse-tabs .active')?.focus({ preventScroll: true })), { once: true });  // the list is drawn then
+        location.replace(labelHash(''));
+      }
       else if (!browseValue) {
         redraw();
         const next = keys[at + 1] ?? keys[at - 1], box = document.getElementById('browse-body');
         ([...box.querySelectorAll('.label-more')].find(el => el.dataset.key === next) || box.querySelector('.label-rest') || document.querySelector('#browse-tabs .active')).focus({ preventScroll: true });
       }
     }
-    Toasts.show({ text: say('labels.is_hidden', { name }), kind: 'done', key: 'label', action: [say('common.undo'), () => _put(id, false)] });
+    Toasts.show({ text: say('labels.is_hidden', { name }), kind: 'done', key: 'label', action: [say('common.undo'), () => _undo(id)] });
+  }
+  async function _undo(id) {
+    const had = document.activeElement?.matches('.toast-do');  // its button goes, and the focus with it
+    if (!await _put(id, false)) return;
+    await load();
+    if (had) [...document.querySelectorAll('#browse-body .label-more')].find(el => el.dataset.key === id)?.focus({ preventScroll: true });
   }
 
   async function showAgain(button, id) {
-    const at = [...button.closest('#settings-hidden-labels').querySelectorAll('button')].indexOf(button), name = away.find(l => l.id === id).name;
+    const at = [...button.closest('#settings-hidden-labels').querySelectorAll('button')].indexOf(button), name = button.dataset.name;
     Toasts.close('label');  // its Undo is done by this
     if (!await _put(id, false)) return;
     const left = document.querySelectorAll('#settings-hidden-labels button');
@@ -142,7 +152,7 @@ const Labels = (() => {
       const a = l.albums.map(id => by.get(id)).find(x => x?.art_hash);
       return `<div class="flex items-center gap-3 px-4 py-3">${_pictureHtml(a)}
         <span class="flex-1 min-w-0 text-sm text-on-surface break-words">${esc(l.name)}</span>
-        <button class="btn-ghost-new shrink-0" data-key="${esc(l.id)}" data-on-click="Labels.showAgain(this, this.dataset.key)" aria-label="${esc(say('labels.show_again_name', { name: l.name }))}">${esc(say('labels.show_again'))}</button>
+        <button class="btn-ghost-new shrink-0" data-key="${esc(l.id)}" data-name="${esc(l.name)}" data-on-click="Labels.showAgain(this, this.dataset.key)" aria-label="${esc(say('labels.show_again_name', { name: l.name }))}">${esc(say('labels.show_again'))}</button>
       </div>`;
     }).join('') : `<p class="px-4 py-3 text-sm text-outline">${esc(say('labels.none_hidden'))}</p>`;
     if (html !== drawn || !box.firstChild) box.innerHTML = drawn = html;  // the same again: a button keeps the focus
@@ -173,7 +183,7 @@ const Labels = (() => {
     sought = s || {};
     const theirs = typeof playerState === 'undefined' ? undefined : playerState?.labels_turn;
     if (theirs !== undefined && theirs !== turn) {  // somebody hid one in another browser, perhaps
-      if (turn !== undefined && away) { away = null; if (list) stale(); else look(); }
+      if (turn !== undefined && away) { awayOld = true; if (list) stale(); if (looking) looking.then(() => { awayOld = true; look(); }); else look(); }  // what was hidden stays so until the answer is here
       turn = theirs;
     }
     if (browseMode !== 'labels') failed = false;  // the next look at the tab asks anew
