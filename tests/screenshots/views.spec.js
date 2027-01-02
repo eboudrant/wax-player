@@ -1993,7 +1993,7 @@ test.describe('Browse', () => {
   });
 
   const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'], TAGS = ['late night', 'rain', 'sea'];
-  const withOrder = (more = {}) => ({ can: ['order'], tags: TAGS, order: { tabs: [...TABS], tags: [...TAGS], changed: [], usual: { tabs: TABS, tags: TAGS }, ...more } });
+  const withOrder = (more = {}) => ({ can: ['order'], tags: TAGS, order: { tabs: [...TABS], tags: [...TAGS], changed: [], usual: { tabs: TABS, tags: TAGS } }, ...more });
   const tabsSeen = page => page.locator('#browse-tabs [data-mode]:not(.hidden)'), tagsSeen = page => page.locator('#library-chips [data-tag]');
   const middle = async el => { const b = await el.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 
@@ -2116,6 +2116,57 @@ test.describe('Browse', () => {
     await expect(page.locator('.pop-menu')).toHaveCount(0);
     await page.locator('#library-chips > *', { hasText: 'Liked' }).click({ button: 'right' });
     await expect(page.locator('.pop-menu')).toHaveCount(0);
+  });
+
+  test('an order that could not be read is not written over; what is not saved goes back to what the server has', async ({ page }) => {
+    const opts = withOrder({ order: { tabs: ['genres', 'artists', ...TABS.filter(t => !['genres', 'artists'].includes(t))], tags: ['sea', 'rain', 'late night'], changed: ['tabs', 'tags'], usual: { tabs: TABS, tags: TAGS } } });
+    let reads = 'fail', saves = [];
+    await mockApi(page, opts);
+    await page.route('**/api/order', async r => {
+      if (r.request().method() === 'GET') return reads === 'fail' ? r.abort() : r.fallback();
+      const how = saves.shift();
+      if (how) await how;
+      return how ? r.abort() : r.fallback();
+    });
+    await page.goto('/#library');
+    await expect(tabsSeen(page).first()).toHaveText('Albums');
+    await expect(tagsSeen(page)).toHaveCount(3);
+    await page.locator('#browse-tabs [data-mode="tags"]').click({ button: 'right' });
+    await expect(page.locator('.pop-menu')).toHaveCount(0);  // nobody knows the order: nothing moves
+    reads = 'well';
+    await page.evaluate(() => Order.load());
+    await expect(tabsSeen(page).first()).toHaveText('Genres');
+    await expect(tagsSeen(page)).toHaveText([/sea/, /rain/, /late night/]);
+
+    // three quick moves of a tag and one of a tab, and the first request fails: all of it goes back
+    let go;
+    saves = [new Promise(done => { go = done; })];
+    await tagsSeen(page).first().click({ button: 'right' });
+    const right = page.getByRole('menuitem', { name: 'Move right' });
+    await right.click();
+    await right.click();
+    await page.keyboard.press('Escape');
+    await page.locator('#browse-tabs [data-mode="artists"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move left' }).click();
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+    await expect(tagsSeen(page)).toHaveText([/rain/, /late night/, /sea/]);
+    go();
+    await expect(page.locator('.toast-text')).toHaveText('The order could not be saved');
+    await expect(tabsSeen(page).first()).toHaveText('Genres');
+    await expect(tagsSeen(page)).toHaveText([/sea/, /rain/, /late night/]);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+  });
+
+  test('the web app opens with the podcasts when they are the first tab, and there are any', async ({ page }) => {
+    const order = () => ({ tabs: ['podcasts', 'genres', ...TABS.filter(t => !['podcasts', 'genres'].includes(t))], tags: [...TAGS], changed: ['tabs'], usual: { tabs: TABS, tags: TAGS } });
+    await mockApi(page, withOrder({ order: order(), status: { podcasts: true } }));
+    await page.goto('/');
+    await expect(page.locator('#browse-tabs .active')).toHaveText('Podcasts');
+    await page.goto('about:blank');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await mockApi(page, withOrder({ order: order(), status: { podcasts: false } }));
+    await page.goto('/');
+    await expect(page.locator('#browse-tabs .active')).toHaveText('Genres');
   });
 
   test('a server without an order: a tab that is held stays, and a right click is the browser\'s', async ({ page }) => {

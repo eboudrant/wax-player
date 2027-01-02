@@ -10,6 +10,8 @@ Prompts summary: only in the web app; no mode and no arrow buttons: a long click
 - Held and let go in its place, a right click, the menu key or Shift+F10: "Move left", "Move right", and "Usual order" once it was changed.
 - "Liked" stays before the tags. The web app opens with the first tab.
 - Changed at home only, as the server has it.
+- Nothing can be moved before the server has said the order, or after it could not be read: it would be written over. Changes are sent one after the other; what is not
+  saved goes back to what the server has.
 
 ## Changes
 - `static/js/holddrag.js`: the holding and dragging of a name in a row. `static/js/order.js`: the order, its menu, and what is said to a screen reader.
