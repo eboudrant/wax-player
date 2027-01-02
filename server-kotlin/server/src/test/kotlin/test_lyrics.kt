@@ -34,6 +34,9 @@ class ReadTest : TestCase() {
         assertEqual(lyrics.parsed("x\n".repeat(20_000), "plain")!!.list<Dict>("lines").size, lyrics.MOST_LINES)
         val many = (0 until 20_000).joinToString("\n") { n -> "[${n / 60}:${n % 60}][${n / 60}:${n % 60}.5]x" }
         assertEqual(lyrics.parsed(many, "synced")!!.list<Dict>("lines").size, lyrics.MOST_LINES)
+        val repeated = lyrics.parsed((0 until 50).joinToString("\n") { n -> (0 until 100).joinToString("") { s -> "[$n:${s % 60}.$s]" } + "a".repeat(500) }, "synced")!!.list<Dict>("lines")
+        assertTrue(repeated.sumOf { l -> l.str("text").length } <= lyrics.MOST_LETTERS)
+        assertGreater(repeated.size, 400, "and the first ones are there")
         assertEqual(lyrics.parsed("[9999:59.999]x", "synced")!!.list<Dict>("lines")[0]["at"], lyrics.LATEST)
         for (odd in listOf("[".repeat(100_000), "[00:01.00]".repeat(50_000), "<00:01.00>".repeat(50_000), "[offset:" + "9".repeat(50_000) + "]", "[00:75.00]".repeat(50_000),
             "[00:75.00]".repeat(50_000) + "\nwords", (1..5_000).joinToString("\n") { n -> "[00:01.00]$n" + "a".repeat(90) })) {
@@ -185,6 +188,13 @@ class ScanTest : TestCase() {
         os.symlink(root / "secret.txt", music / "Album/01 Boats.txt")
         assertIsNone(lyrics.get(boats), "never out of the music folder")
         patch(lyrics, "MOST_BYTES", 4) { assertIsNone(lyrics.get(tide), "too long") }
+        // a link that was put there after the path was looked at
+        patch(libraries, "resolve", returnValue = music / "Album/01 Boats.txt") { assertIsNone(lyrics.get(tide), "no link is followed") }
+        (music / "Album/02 Tide.txt").unlink()
+        subprocess.run(listOf("mkfifo", str(music / "Album/02 Tide.txt")), check = true)
+        val began = time.monotonic()
+        assertIsNone(lyrics.get(tide))
+        assertLess(time.monotonic() - began, 2.0, "nobody waits for a pipe")
         (music / "Album/02 Tide.txt").unlink()
         (music / "Album/02 Tide.txt").mkdir()
         assertIsNone(lyrics.get(tide))

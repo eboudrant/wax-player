@@ -21,4 +21,4 @@ experiment.
 
 ## Files modified
 - `server-kotlin/server/src/main/kotlin/server/` (`lyrics.kt`, `scanner.kt`, `database.kt`, `player.kt`, `handler.kt`, `door.kt`, `hello.kt`), `server-kotlin/shared/`,
-  `server-kotlin/tools/new.txt`, `server-kotlin/build.gradle.kts`, `test_lyrics.kt`
+  `server-kotlin/base/` (`os.O_NOFOLLOW`, `os.O_NONBLOCK`), `server-kotlin/tools/new.txt`, `server-kotlin/build.gradle.kts`, `test_lyrics.kt`

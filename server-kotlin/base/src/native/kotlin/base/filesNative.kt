@@ -138,9 +138,9 @@ internal object sysfiles {
     /** What kind of file it is and who may do what with it (`st_mode`). -1: the system refuses, mostly as nothing is there. */
     fun mode(path: String, follow: Boolean): Int = cText(path).seen { s_mode(it, if (follow) 1 else 0) }
 
-    fun open(path: String, read: Boolean, write: Boolean, create: Boolean, excl: Boolean, trunc: Boolean, append: Boolean, mode: Int): FileHandle {
+    fun open(path: String, read: Boolean, write: Boolean, create: Boolean, excl: Boolean, trunc: Boolean, append: Boolean, mode: Int, noLink: Boolean = false, noWait: Boolean = false): FileHandle {
         fun bit(on: Boolean, n: Int) = if (on) n else 0
-        val how = bit(read, 1) or bit(write || append, 2) or bit(create, 4) or bit(excl, 8) or bit(trunc, 16) or bit(append, 32)
+        val how = bit(read, 1) or bit(write || append, 2) or bit(create, 4) or bit(excl, 8) or bit(trunc, 16) or bit(append, 32) or bit(noLink, 64) or bit(noWait, 128)
         val n = at(path) { s_open(it, how, mode) }.toInt()
         return Opened(n, s_seek(n, 0, 1) >= 0, path)
     }

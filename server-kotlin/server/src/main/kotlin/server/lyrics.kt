@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS lyrics (
     var MOST_BYTES = 512 * 1024  // a longer file is none of lyrics
     var MOST_LINES = 5000
     val LONGEST = 500  // letters of a line
+    var MOST_LETTERS = 256 * 1024  // of all lines together: one line can have many times
     val TOGETHER = 8  // lines with the same time
     val LATEST = 100 * 3600.0  // seconds
 
@@ -152,11 +153,12 @@ CREATE TABLE IF NOT EXISTS lyrics (
         val row = database.query("SELECT l.file FROM lyrics l JOIN tracks t ON t.path = l.path WHERE t.id = ?", trackId).firstOrNull() ?: return null
         val file = libraries.resolve(row.str("file")) ?: return null  // never out of the music folders, by a link neither
         val data = try {
-            val st = file.stat()
-            if (!stat.S_ISREG(st.stMode) || st.stSize > MOST_BYTES) {
-                return null
-            }
-            with_(file.open("rb")) { f -> f.read(MOST_BYTES + 1) }!!
+            // opened first, and then looked at: another program writes into these folders, and may put a link in the file's place meanwhile
+            val fd = os.open(file, os.O_RDONLY or os.O_NOFOLLOW or os.O_NONBLOCK)
+            with_(os.fdopen(fd, "rb")) { f ->
+                val st = os.fstat(fd)
+                if (stat.S_ISREG(st.stMode) && st.stSize <= MOST_BYTES) f.read(MOST_BYTES + 1) else null
+            } ?: return null
         } catch (e: OSError) {
             return null
         }
@@ -217,11 +219,20 @@ CREATE TABLE IF NOT EXISTS lyrics (
                         there.add(said)
                     }
                 }
-                return dictOf("kind" to "synced", "lines" to at.map { (t, said) -> dictOf("at" to t, "text" to said.joinToString("\n").chars_.take(LONGEST).joinToString("")) })
+                return dictOf("kind" to "synced", "lines" to _upTo(at.map { (t, said) -> dictOf("at" to t, "text" to said.joinToString("\n").chars_.take(LONGEST).joinToString("")) }))
             }
         }
         val plain = lines.map { l -> l.take(4 * LONGEST) }.filter { l -> kind == "plain" || TAG.fullmatch(l.strip()) == null }.map { l -> _clean(if (kind == "plain") l else BROKEN.sub("", l.strip())) }
             .dropWhile { l -> l.isEmpty() }.dropLastWhile { l -> l.isEmpty() }
-        return if (plain.isEmpty()) null else dictOf("kind" to "plain", "lines" to plain.map { l -> dictOf("text" to l) })
+        return if (plain.isEmpty()) null else dictOf("kind" to "plain", "lines" to _upTo(plain.map { l -> dictOf("text" to l) }))
+    }
+
+    /** The first ones, until there are MOST_LETTERS. */
+    fun _upTo(lines: List<Dict>): List<Dict> {
+        var letters = 0
+        return lines.takeWhile { l ->
+            letters += l.str("text").length
+            letters <= MOST_LETTERS
+        }
     }
 }
