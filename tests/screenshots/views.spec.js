@@ -1957,6 +1957,8 @@ test.describe('Browse', () => {
     await expect(body.getByRole('button', { name: 'Play, left: Paper Lanterns' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.mouse.move(0, 0);  // it lay on a title, which has another color then
+    // the whole page in one image: without the bars, which would stand in its middle
+    await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });
     await expect(page).toHaveScreenshot('compare.png', { fullPage: true });
     // the mark can be read, and its line seen, in every theme
     for (const { id } of await page.evaluate(() => WaxDesign.themes)) {
