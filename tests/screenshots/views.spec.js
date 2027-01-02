@@ -1956,7 +1956,24 @@ test.describe('Browse', () => {
     await expect(body.locator('.cmp-not')).toHaveText('Not on this one');
     await expect(body.getByRole('button', { name: 'Play, left: Paper Lanterns' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.mouse.move(0, 0);  // it lay on a title, which has another color then
     await expect(page).toHaveScreenshot('compare.png', { fullPage: true });
+    // the mark can be read, and its line seen, in every theme
+    for (const { id } of await page.evaluate(() => WaxDesign.themes)) {
+      await page.evaluate(t => WaxDesign.apply(t), id);
+      const [words, line, outline] = await page.evaluate(() => {
+        const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), over = ([r, g, b, a = 1], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+        const light = c => { const [r, g, b] = c.map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+        const css = el => getComputedStyle(el), ground = rgb(css(document.body).backgroundColor).slice(0, 3);
+        const cell = document.querySelector('.cmp-tracks td.cmp-other'), chip = document.querySelector('.cmp-chip.cmp-other'), tint = over(rgb(css(cell).backgroundColor), ground);
+        return [Math.min(contrast(rgb(css(cell.querySelector('.cmp-words')).color), tint), contrast(rgb(css(cell.querySelector('.cmp-time')).color), tint)),
+          contrast(rgb(css(cell).borderLeftColor), ground), contrast(rgb(css(chip).borderTopColor), ground)];
+      });
+      expect([id, words >= 4.5, line >= 3, outline >= 3]).toEqual([id, true, true, true]);
+      if (id === 'silver-hifi') await expect(page).toHaveScreenshot('compare-silver.png', { fullPage: true });
+    }
+    await page.evaluate(() => WaxDesign.apply('black-hifi'));
 
     await body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' }).click();
     await expect(page).toHaveURL(/#album\/2$/);
