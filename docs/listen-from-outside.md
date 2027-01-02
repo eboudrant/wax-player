@@ -8,6 +8,14 @@ In Wax Player this is called **Wax Everywhere**, and so is its page in the setti
 
 `music.example.com` stands for a name of your own everywhere on this page. `192.168.1.20` stands for your NAS.
 
+## Which way, and is it https?
+
+| Where you listen | What to use | The address |
+|---|---|---|
+| At home | nothing more | `http`, at port 8780. It stays so, as many players cannot play from https |
+| Away, only you | Tailscale, below | `http` too. Tailscale encrypts it already |
+| Away, others too | Wax Everywhere, the rest of this page | always `https` |
+
 ## Only you listen: Tailscale
 
 [Tailscale](https://tailscale.com) is a private network between your own devices. There is nothing to set in Wax Player and no port to open, and you have all of it, as at home:
