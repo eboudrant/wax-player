@@ -132,7 +132,7 @@ const Compare = (() => {
     if (had) _title().focus({ preventScroll: true });
   }
 
-  /** Both asked again without a word: one may have been corrected meanwhile, or another person is here. Drawn anew only when something differs. */
+  /** Both asked again without a word: one may have been corrected meanwhile. Drawn anew only when something differs. */
   async function look() {
     const mine = ++seq;
     let got;
@@ -147,11 +147,10 @@ const Compare = (() => {
     if (at >= 0) (stops()[at] || _title()).focus({ preventScroll: true });
   }
 
-  /** Another person: the hearts and the plays are theirs (profiles.js). */
+  /** Another person: the hearts and the plays are theirs (profiles.js). Emptied first: should no answer come, nothing of the last one may stay. */
   function otherPerson() {
-    if (currentView !== 'compare') shown = '';
-    else if (shown && box().querySelector('table')) look();
-    else if (ids.length) again();
+    shown = '';
+    if (currentView === 'compare') again();
   }
   const again = () => show(...ids);
   const _title = () => box().querySelector('[data-page-name]');

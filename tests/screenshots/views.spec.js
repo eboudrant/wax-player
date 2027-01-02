@@ -1995,6 +1995,10 @@ test.describe('Browse', () => {
     await page.goto('about:blank');
     await page.goto('/#compare/1,2');  // an address of its own
     await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    fails = true;  // another person is chosen, and no answer comes: nothing of the last one stays
+    await page.evaluate(() => Compare.otherPerson());
+    await expect(body.getByRole('alert')).toHaveText('The albums could not be loaded');
+    await expect(body.locator('table')).toHaveCount(0);
     await body.getByRole('button', { name: 'Close' }).click();
     await expect(page).toHaveURL(/#library$/);
     await expect(page.locator('#browse-tabs .active')).toBeFocused();
