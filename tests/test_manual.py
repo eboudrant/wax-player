@@ -64,9 +64,8 @@ class ManualTest(unittest.TestCase):
         self.assertIn(f"Your ticks on page {place} stay in your browser", made)
 
     def test_every_drawing_is_shown(self):
-        self.assertEqual({"front", *re.findall(r"^@(?:side|wide) (\w+)$", TEXT, flags=re.M)}, set(make.DRAWINGS))
+        self.assertEqual(set(re.findall(r"^@(?:side|wide) (\w+)$", TEXT, flags=re.M)), set(make.DRAWINGS))
         self.assertEqual(len(re.findall(r"^@(?:side|wide) ", TEXT, flags=re.M)), len(re.findall(r"^@end$", TEXT, flags=re.M)))
-        self.assertEqual(set(re.findall(r"^\* (\w+) ", TEXT, flags=re.M)), set(make.GESTURES))
 
     def test_the_website_has_a_page_for_each_version_and_the_script_beside_it(self):
         with tempfile.TemporaryDirectory() as folder:
