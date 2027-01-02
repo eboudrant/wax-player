@@ -19,6 +19,7 @@ object radiorelay {
     val KEPT = 5.0  // seconds
     val LEAST_KEPT = 65_536  // bytes: a slow station's five seconds are too few for some devices
     var LINGER = 10.0
+    var NOTHING = 2.0  // seconds
     var WAITS = listOf(1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
     var GIVE_UP = 300.0
     var PLAYED = 30.0  // seconds of sound, before a break counts as a new one: a station that gives a little each time is called less and less often
@@ -280,8 +281,17 @@ object radiorelay {
 
         /** The next piece; "" when the radio is over. One that was too slow goes on with the oldest that is here. */
         fun next(): ByteArray {
+            while (true) {
+                return soon() ?: continue
+            }
+        }
+
+        /** The same; null when nothing came for NOTHING seconds, so that whoever asks can look whether anybody still listens. */
+        fun soon(): ByteArray? {
             line._has.hold {
-                line._has.waitFor({ line.ended || line._pieces.isNotEmpty() && _at < line._from + line._pieces.size })
+                if (!line._has.waitFor({ line.ended || line._pieces.isNotEmpty() && _at < line._from + line._pieces.size }, timeout = NOTHING)) {
+                    return null
+                }
                 if (line.ended) {
                     return b("")
                 }

@@ -4347,10 +4347,10 @@ object player {
 
     /** Not in Python. Settings > Experimental. Off: at once, for everybody. */
     fun switchRadio(on: Boolean): Dict {
+        radio.turnOn(on)  // first: a room that does not answer must not hold this up, nor may one begin meanwhile
         if (!on) {
             stopStation(null)
         }
-        radio.turnOn(on)
         return radio.public()
     }
 

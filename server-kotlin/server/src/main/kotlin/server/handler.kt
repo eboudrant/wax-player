@@ -1400,6 +1400,9 @@ object handler {
                 if (m != null) {
                     return sendJson(_zone().playHistory(long(m.group(1)), truthy(body["resume"])))
                 }
+                if (p == "/api/player/play" && "station" in body && _outside()) {  // not in Python
+                    return sendJson(dictOf("error" to "radio plays at home only"), 403)
+                }
                 if (p.startsWith("/api/player/")) {
                     val pl = _zone(); val command = p.cut(len("/api/player/"))
                     var told: Dict? = null
@@ -2435,14 +2438,20 @@ object handler {
                 return _empty(503)
             }
             with_(listener) {
-                var piece = listener.next()
-                if (piece.isEmpty()) {
-                    return _empty(502)  // it never came: nothing was said yet
-                }
-                _stationHead(kind)
-                while (piece.isNotEmpty() && player.playsStation(id)) {
+                var began = false
+                while (player.playsStation(id)) {  // looked at anew also while the station is silent
+                    val piece = listener.soon() ?: continue
+                    if (piece.isEmpty()) {
+                        break
+                    }
+                    if (!began) {
+                        began = true
+                        _stationHead(kind)
+                    }
                     wfile.write(piece)
-                    piece = listener.next()
+                }
+                if (!began) {
+                    return _empty(502)  // it never came: nothing was said yet
                 }
             }
             return null
