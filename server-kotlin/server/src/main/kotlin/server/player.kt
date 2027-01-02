@@ -306,6 +306,8 @@ object player {
         @Volatile var transport = "NO_MEDIA_PRESENT"
         @Volatile var position = 0.0
         @Volatile var duration = 0.0
+            set(x) { field = x; _length = null }
+        @Volatile var _length: Any? = null  // the same as the track has it, a whole number or not, when the device said none: Python's number is one or the other
         @Volatile var volume: Int? = null
         @Volatile var _volumeAsked: Triple<Int, Int, Double>? = null  // (asked for, before, when): did the device follow? (capabilities.py)
         @Volatile var error = ""
@@ -3253,6 +3255,7 @@ object player {
                     if (duration <= 0.0 && 0 <= index && index < len(queue)) {
                         val t = _track(queue[index].track)
                         duration = if (!t.isNullOrEmpty()) t.num("duration") else 0.0  // the Evo reports 0:00:00 for WAV
+                        _length = t?.get("duration")
                     }
                 }
                 if (transport != "TRANSITIONING" || !now.isNullOrEmpty()) {
@@ -3948,7 +3951,7 @@ object player {
                             "disc_name" to t["disc_name"],
                             "art_hash" to album.get("art_hash", ""),
                             "cover_color" to album["cover_color"],
-                            "duration" to ((if (elsewhere != null) elsewhere.track["duration"] else duration) or { t["duration"] }),
+                            "duration" to ((if (elsewhere != null) elsewhere.track["duration"] else _length ?: duration) or { t["duration"] }),
                             // Not in Python: what the file is that plays (an episode says it too). Another server's file is its own, not ours
                             *listOf("codec", "sample_rate", "bits").map { k -> k to (if (elsewhere != null) elsewhere.track[k] else t[k]) }.toTypedArray(),
                             "liked" to database.query("SELECT 1 FROM u.likes WHERE profile = wax_profile() AND kind = 'track' AND key = ?", t["path"]).isNotEmpty(),
