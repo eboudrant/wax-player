@@ -16,6 +16,13 @@
   "semanticCommitScope": null,
   "packageRules": [
     {
+      "description": "The server in Kotlin is in no release yet: nothing is proposed for its build files",
+      "matchFileNames": [
+        "server-kotlin/**"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Every dependency of ours is a chore: the server has none",
       "matchPackageNames": [
         "*"

@@ -297,8 +297,9 @@ class JamTest(Jams):
             real()
 
         with mock.patch.object(jam, "LOOK", 0.005), mock.patch.object(jam, "look", look), mock.patch.object(jam, "_watch", WATCH), mock.patch("builtins.print"):
+            before = threading.enumerate()  # one of an earlier test may have begun only now, and sleeps for LOOK's five seconds
             jam.start(self.pl)
-            first = next(t for t in threading.enumerate() if t.name == "jam")
+            first = next(t for t in threading.enumerate() if t.name == "jam" and t not in before)
             self.comes(lambda: len(looks) >= 5)
             jam.end()
             self.pl.begin_turns("a queue that came late")
@@ -311,7 +312,7 @@ class JamTest(Jams):
             self.now += 0.001
             time.sleep(0.05)
             self.now += jam.LOST
-            for t in [t for t in threading.enumerate() if t.name == "jam"]:
+            for t in [t for t in threading.enumerate() if t.name == "jam" and t not in before]:
                 t.join(2)
                 self.assertFalse(t.is_alive())
 

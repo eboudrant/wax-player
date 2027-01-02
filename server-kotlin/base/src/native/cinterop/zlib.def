@@ -1,0 +1,8 @@
+package = zlibc
+headers = zlib.h
+headerFilter = zlib.h zconf.h
+linkerOpts.osx = -lz
+---
+// these two are macros in C, which Kotlin does not see
+static int z_inflate_begin(z_streamp z, int window) { return inflateInit2(z, window); }
+static int z_deflate_begin(z_streamp z, int level, int window) { return deflateInit2(z, level, Z_DEFLATED, window, 8, Z_DEFAULT_STRATEGY); }

@@ -177,17 +177,17 @@ class PausePlayTest(logic.PlayerLogicTest):
         real = time.time
         for name, (self.dev.lags, late, self.dev.title) in says.items():
             for wait in (0.2, 0.5, 1, 2, 2.9) if self.dev.title == "T" else (0.2, 3, 9):
-                with self.subTest(name, wait=wait):
+                clock = [real()]  # stands still but for the wait: on a busy machine 2.9 s would else become more than the 3 s that count
+                with self.subTest(name, wait=wait), mock.patch.object(time, "time", lambda clock=clock: clock[0]):
                     self.dev.late, self.dev.transport = None, "PLAYING"
                     self.pl._poll()
                     self.dev.late = late
                     self.pl.pause()
                     self.assertEqual(self.dev.transport, "PAUSED_PLAYBACK")
-                    for passed in (wait / 2, wait):  # the poll goes on meanwhile
-                        with mock.patch.object(time, "time", lambda passed=passed: real() + passed):
-                            self.pl._poll()
-                            if passed == wait:
-                                self.pl.resume()
+                    for _ in range(2):  # the poll goes on meanwhile
+                        clock[0] += wait / 2
+                        self.pl._poll()
+                    self.pl.resume()
                     self.assertEqual(self.dev.transport, "PLAYING")
 
     def test_as_it_was_seen_on_a_device(self):
@@ -758,11 +758,13 @@ class PausePlayTest(logic.PlayerLogicTest):
 
     def test_refused_right_after_the_radio_was_started(self):
         self.radio("pause")
-        self.pl.resume()
-        self.dev.source = "pause"  # its answer is late
-        with mock.patch.object(player, "SETTLES", 0.1), mock.patch.object(streammagic, "control", side_effect=self.no()) as control:
-            with mock.patch.object(self.pl, "_other_state", return_value="play"), self.assertRaises(UpnpError):
-                self.pl.pause()
+        now = time.time()
+        with mock.patch.object(time, "time", lambda: now):  # it stands still: a busy machine would else use up the moment before the second try
+            self.pl.resume()
+            self.dev.source = "pause"  # its answer is late
+            with mock.patch.object(player, "SETTLES", 0.1), mock.patch.object(streammagic, "control", side_effect=self.no()) as control:
+                with mock.patch.object(self.pl, "_other_state", return_value="play"), self.assertRaises(UpnpError):
+                    self.pl.pause()
         self.assertGreater(control.call_count, 1, "tried again first")
 
     @staticmethod

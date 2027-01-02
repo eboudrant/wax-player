@@ -1,0 +1,6 @@
+# What may differ between the program and Python's server, one on a line: the part, and words that its difference holds. Each with its reason above it.
+# `proof.py` counts such a difference as known. Nothing stands here that nobody has looked at.
+#
+# a version of HTTP that there is not: Python 3.14.11 refuses it with headers, 3.14.3, which Kotlin follows, with the page alone
+both   GET / HTTP/9.9
+both   GET /api/tags HTTP/abc

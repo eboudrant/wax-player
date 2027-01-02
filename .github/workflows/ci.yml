@@ -5,7 +5,7 @@ name: CI
 #
 # Made to be quick: the unit tests run several files at a time, the page tests on eight machines, and
 # a check that has nothing to do says so at once (.github/actions/needed): main after a merge, when its files are the ones the pull request was
-# checked with, and the page tests when no file of the page has changed.
+# checked with, the page tests when no file of the page has changed, and the Kotlin server's when nothing of it has.
 #
 # A pull request's checks end in under 15 minutes (tests/test_workflows.py): each job has a time limit, 12 minutes at most, and the last one,
 # which waits for the others, has 2.
@@ -44,6 +44,7 @@ jobs:
       actions: read
       pull-requests: write  # the failure report on the pull request
     strategy:
+      fail-fast: false  # a red one ends no other: each says what it found
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
 
@@ -294,6 +295,79 @@ jobs:
           path: test-results/
           retention-days: 14
 
+  # The server in Kotlin (server-kotlin/), which no release has: compiled, and its tests in Java, when something of it has changed. Each machine
+  # compiles all of it and runs a part of the tests
+  kotlin:
+    name: Kotlin (${{ matrix.part }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+        with:
+          paths: server-kotlin shared .github/workflows/ci.yml .github/actions
+
+      - name: Set up Python (the tests start some programs of it)
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install ffmpeg (tags, art, test tracks)
+        if: steps.needed.outputs.run == 'true'
+        timeout-minutes: 8
+        uses: ./.github/actions/ffmpeg
+
+      - name: Install the fake renderer's package
+        if: steps.needed.outputs.run == 'true'
+        run: pip install -r requirements.txt
+
+      # Gradle and every library are checked against the sums in server-kotlin/gradle/, also those that were kept
+      - name: The libraries, kept from another run
+        if: steps.needed.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-${{ hashFiles('server-kotlin/gradle/libs.versions.toml', 'server-kotlin/gradle/verification-metadata.xml') }}
+
+      - name: Compile
+        if: steps.needed.outputs.run == 'true'
+        working-directory: server-kotlin
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --console=plain assemble testClasses
+
+      # Each test class has a network that ends at this machine. Ubuntu lets nobody make one without this setting; without such a network: red
+      - name: Run a part of the tests
+        if: steps.needed.outputs.run == 'true'
+        working-directory: server-kotlin
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -o pipefail
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          ./gradlew --console=plain test --continue -PtestForks=4 "-Ppart=$PART/4" 2>&1 | tee "$RUNNER_TEMP/kotlin.log"
+          ! grep "NOT kept to this machine" "$RUNNER_TEMP/kotlin.log"
+
+      - name: Upload what the tests said
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: kotlin-tests-${{ matrix.part }}
+          path: server-kotlin/*/build/test-results/eachClass/
+          retention-days: 14
+
   # A pull request can read what main keeps, not what another pull request keeps: main has both ready, also when it has nothing to check
   keep-ready:
     name: Keep the test image and ffmpeg
@@ -325,7 +399,7 @@ jobs:
   # request can merge, so that main does not check the same files again.
   screenshot-tests:
     name: Screenshot Tests
-    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation]
+    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2

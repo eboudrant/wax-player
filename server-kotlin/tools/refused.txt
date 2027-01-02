@@ -1,0 +1,31 @@
+# Routes that both servers only ever refuse in the tests, and why that is so: tools/routes.py reads this file. Any other such route is red, as nothing of it is compared.
+# "open" is a gap: the two servers' answers to what somebody really asks there are not compared by these tests. The converted tests of the server have such cases.
+#
+# method and path as a regular expression | the reason, and where the route is tested instead
+
+# there is nothing at these addresses, on purpose
+[A-Z]+ /(?:.*/)?(?:nothing|explode|scan-nothing)(?:/.*)? | no such thing
+[A-Z]+ /(?:/static//js/api\.js|%00|API/.*|api/?|api//.*|api/%61lbums|api/tags/\.\./status|art|media|favicon\.ico) | odd ways to write an address
+[A-Z]+ /(?:api/albums|api/files|media)/(?:-1|abc|<id>\.5|<id>/<id>|\.\.%2f.*) | no such number
+GET /api/capabilities | never was an address
+
+# needs somebody outside
+POST /api/podcasts/(?:look|add|check) | needs a publisher of podcasts: tools/feeds.sh
+(?:GET|HEAD) /(?:media|api/files)/<id>(?:\.mp3)? | an episode, whose publisher cannot be reached here: tools/feeds.sh. Tracks are answered
+GET /api/covers/image | needs a place that has covers; tools/tls.sh fetches one
+POST /api/albums/<id>/titles/find | open: needs MusicBrainz
+POST /api/discogs/token | open: needs Discogs
+POST /api/backup/drive/(?:client|connect) | open here: needs Google
+POST /api/outside/(?:check|prove) | open: needs the way back in from outside
+
+# needs a device at home that can do it
+(?:GET|POST) /api/devicetest(?:/(?:start|answer|stop|report|reported|later))? | open: the fake player is not offered for the test of a device
+(?:GET|HEAD) /devicetest/<file> | open: its sounds are only there during that test
+POST /api/renderers/(?:meters|power) | open: needs a device with a standby, or with meters
+POST /api/calibration/save | open: needs taps that agree
+GET /api/player/art | open: needs a device that plays from another source
+
+# needs a launcher
+POST /api/update(?:/(?:auto|auto/not|back|settings))? | needs a launcher: the parts `launcher` and `starter`
+# more than one album that is there twice
+POST /api/library/remove/batch | open: the sample music has no two such albums

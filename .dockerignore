@@ -9,3 +9,5 @@ playwright-report/
 *.bak
 spike-report*.json
 **/__pycache__/
+# The server in Kotlin is in no image
+server-kotlin/
