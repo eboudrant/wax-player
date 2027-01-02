@@ -303,7 +303,10 @@ class PausePlayTest(logic.PlayerLogicTest):
                     self.pl._poll()
                     getattr(self.pl, last)()  # what the first one then turns round
                     threads = [threading.Thread(target=self.quietly(getattr(self.pl, name))) for name in (first, last)]
+                    before, until = self.pl._commands, time.monotonic() + 5
                     threads[0].start()
+                    while self.pl._commands == before and time.monotonic() < until:
+                        time.sleep(0.001)  # its number, or a busy machine may begin with the other one
                     time.sleep(gap)
                     threads[1].start()
                     for t in threads:

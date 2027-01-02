@@ -33,7 +33,7 @@ object admins {
         "|playlists(?:/.+)?|podcasts/.+" +  // each profile's own (server/playlists.py, server/podcasts.py)
         """|albums/\d+/(?:tags|details|info/refresh|cover(?:/reset|/upload)?|titles(?:/find)?)|sets(?:/.+)?""" +
         "|renderers/(?:search|select|power|volume_again)|settings/theme" +
-        "|order|labels/hidden" +  // not in Python: each profile's own, and everybody's, as the tags are
+        "|order" +  // not in Python: each profile's own. /api/labels/hidden is for everybody at home, and comes back in Settings: an admin's
         "|jam/(?:start|name|code|close|away|skip|end)" +  // whoever is at home (server/jam.py)
         "|admin/(?:pin|unlock|lock)|outside/(?:reserve|prove)" +  // who has an invitation is no admin
         ")",

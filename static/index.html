@@ -67,6 +67,8 @@
 <div id="view-library" class="view">
   <main class="px-6 md:px-10 xl:px-14 pt-8 pb-32 w-full">
     <section class="sticky top-[57px] z-40 bg-bg/80 backdrop-blur-xl -mx-6 px-6 md:-mx-10 md:px-10 xl:-mx-14 xl:px-14 py-3 mb-6">
+      <p id="order-say" class="sr-only" aria-live="polite"></p>
+      <p id="order-how" hidden data-say="order.how">Hold, right-click or press Shift+F10 to change the order</p>
       <nav id="browse-tabs" class="flex gap-4 md:gap-5 overflow-x-auto no-scrollbar mb-2" aria-label="Browse the library">
         <a class="browse-tab" data-mode="albums" href="#library">Albums</a>
         <a class="browse-tab" data-mode="playlists" href="#library/playlists">Playlists</a>
@@ -215,6 +217,9 @@
         <a href="#settings/tidy" class="settings-cat" data-settings-cat="tidy"><i class="bi bi-stars"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Tidy up</span><span class="settings-cat-sum" data-settings-sum="tidy"></span></span>
           <span data-settings-badge="tidy"></span><i class="bi bi-chevron-right settings-chev"></i></a>
+        <a href="#settings/labels" class="settings-cat hidden" data-settings-cat="labels"><i class="bi bi-eye-slash"></i>
+          <span class="settings-cat-text"><span class="settings-cat-name" data-say="labels.hidden">Hidden labels</span><span class="settings-cat-sum" data-settings-sum="labels"></span></span>
+          <span data-settings-badge="labels"></span><i class="bi bi-chevron-right settings-chev"></i></a>
         <p class="settings-group">Your data</p>
         <a href="#settings/history" class="settings-cat" data-settings-cat="history"><i class="bi bi-clock-history"></i>
           <span class="settings-cat-text"><span class="settings-cat-name">Listening history</span><span class="settings-cat-sum" data-settings-sum="history"></span></span>
@@ -393,6 +398,14 @@
             <button id="trash-empty" class="btn-ghost-new btn-danger" data-on-click="openEmptyTrash()"><i class="bi bi-trash3"></i> Empty trash…</button>
           </div>
         </div>
+      </section>
+
+      <!-- record labels that are left out of the list (labels.js renderHidden) -->
+      <section class="settings-page" data-settings-page="labels">
+        <a href="#settings" class="settings-back"><i class="bi bi-chevron-left"></i> Settings</a>
+        <h2 class="settings-title" tabindex="-1" data-say="labels.hidden">Hidden labels</h2>
+        <p class="text-sm text-outline mb-5" data-say="labels.hidden_about">They are not in the list of labels. Their albums stay in your library.</p>
+        <div id="settings-hidden-labels" class="bg-surface-low rounded-lg py-1"></div>
       </section>
 
       <section class="settings-page" data-settings-page="history">
@@ -1104,6 +1117,8 @@
 <script src="/static/js/links.js"></script>
 <script src="/static/js/labels.js"></script>
 <script src="/static/js/linedrag.js"></script>
+<script src="/static/js/holddrag.js"></script>
+<script src="/static/js/order.js"></script>
 <script src="/static/js/playlists.js"></script>
 <script src="/static/js/hello.js"></script>
 <script src="/static/js/podcasts.js"></script>

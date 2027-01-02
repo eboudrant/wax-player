@@ -57,6 +57,27 @@ class ClicksTest : TestCase() {
         assertTrue(samples.subList((calibrate.LEAD + 15) * calibrate.RATE, (calibrate.LEAD + 15) * calibrate.RATE + 100).any { truthy(it) }, "the last click")
         assertEqual(calibrate.clickFile(), f, "made once")
     }
+
+    @Test fun test_some_that_want_it_at_once() {
+        val made = sharedList<Any?>(); val got = sharedList<Any?>(); val real = original(calibrate, "_makeClicks")
+
+        fun make(dest: Path) {
+            made.add(dest)
+            time.sleep(0.05)  // the others are here by now
+            real(dest)
+        }
+
+        patch(calibrate, "_makeClicks", ::make) {
+            val threads = (0 until 4).map { threading.Thread(target = { got.add(calibrate.clickFile().exists()) }) }
+            for (t in threads) {
+                t.start()
+            }
+            for (t in threads) {
+                t.join()
+            }
+        }
+        assertEqual(Pair(made.size, got.toList()), Pair(1, listOf(true, true, true, true)))
+    }
 }
 
 

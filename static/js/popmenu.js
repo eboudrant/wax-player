@@ -2,9 +2,10 @@
 //  POPUP MENU: a small list beside the button that opened it, on a cover (library.js AlbumMenu) or in the top bar
 //  (shortcuts.js). One at a time, closed by any click elsewhere, by Escape, and when its button moves away.
 //  An item: { name, icon, run } does something and closes; { name, icon, says, list } opens a list in its place, `says` what is
-//  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name);
+//  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name); { name, icon, run, stays: true, off } does something and the menu stays too; `off`: dimmed, it is at an end, but the focus stays and `run` can say so;
 //  { head, says }: what the menu is about, no choice ("A / B" on two lines);
 //  with `last` the choice closes the menu, and has no tick: its `mark` stands there; `number`: typed, it goes to that item; { line: true } between two.
+//  `{ again: () => el }` when what it is about is drawn again meanwhile (a line that was moved): the button as it is now, and the menu goes along with it.
 //  `{ list: true }` for a long list: under the button's left edge, as high as there is room, and it begins at the choice made.
 // ─────────────────────────────────────────────────────────────────
 const PopMenu = (() => {
@@ -16,13 +17,16 @@ const PopMenu = (() => {
   let key = '';
   let top = 0;  // where the button was when the menu opened
   let long = false;
+  let anew = null;
   let typed = '', typedAt = 0;
 
   function close(focus = false) {
     if (!menu) return;
+    _follow();
     menu.remove();
     menu = null;
-    button.setAttribute('aria-expanded', 'false');
+    if (button.hasAttribute('aria-haspopup')) button.setAttribute('aria-expanded', 'false');
+    else button.removeAttribute('aria-expanded');  // a tab or a tag: it is no menu's button
     if (focus) (button.isConnected ? button : button.id && document.getElementById(button.id))?.focus?.({ preventScroll: true });  // drawn again meanwhile: the new one
     button = null;
   }
@@ -44,12 +48,21 @@ const PopMenu = (() => {
     if (it.line) return '<div class="pop-line" role="separator"></div>';
     if (it.head) return `<div class="pop-head" role="presentation"><p class="pop-head-name">${esc(it.head.split(/\s+\/\s+/).join('\n'))}</p>${it.says ? `<p class="pop-head-says">${esc(it.says)}</p>` : ''}</div>`;
     const choice = it.on !== undefined;
-    return `<button type="button" role="${choice ? 'menuitemradio' : 'menuitem'}" tabindex="-1" ${choice ? `aria-checked="${it.on}"` : ''} ${it.list ? 'aria-haspopup="menu"' : ''} ${it.number !== undefined ? `data-number="${it.number}"` : ''}>
+    return `<button type="button" role="${choice ? 'menuitemradio' : 'menuitem'}" tabindex="-1" ${it.off ? 'aria-disabled="true"' : ''} ${choice ? `aria-checked="${it.on}"` : ''} ${it.list ? 'aria-haspopup="menu"' : ''} ${it.number !== undefined ? `data-number="${it.number}"` : ''}>
       ${it.last ? '' : `<i aria-hidden="true" class="bi ${choice ? (it.on ? 'bi-check-lg' : 'pop-no-icon') : it.icon}"></i>`}${it.mark || ''}<span class="pop-name">${esc(it.name)}</span>${it.says ? `<span class="pop-says">${esc(it.says)}</span>` : ''}${it.list ? '<i aria-hidden="true" class="bi bi-chevron-right pop-more"></i>' : ''}</button>`;
+  }
+
+  /** The button was drawn again: the new one is what the menu belongs to. */
+  function _follow() {
+    const now = anew && !button.isConnected ? anew() : null;
+    if (!now) return;
+    button = now;
+    button.setAttribute('aria-expanded', 'true');
   }
 
   /** The items of `make`, a function: asked again after a choice, for what is set now. `back`: the list this one was opened from. */
   function _show(make, back = null, at = 0) {
+    _follow();
     const items = [...(back ? [{ name: back.name, icon: 'bi-chevron-left', back }] : []), ...make()];
     menu.innerHTML = items.map(_itemHtml).join('');
     const about = items.find(it => it.head);
@@ -61,6 +74,7 @@ const PopMenu = (() => {
         if (it.back) _show(it.back.make, null, it.back.at);
         else if (it.list) _show(it.list, { name: it.name, make, at: i }, 1);
         else if (it.on !== undefined && !it.last) { it.run(); if (menu) _show(make, back, i); }
+        else if (it.stays) { it.run(); if (menu) _show(make, back, i); }
         else { close(true); it.run(); }
       });
     });
@@ -71,13 +85,14 @@ const PopMenu = (() => {
   }
 
   /** `id`: what the menu is for; asked for again, it closes. */
-  function toggle(el, id, make, { list = false } = {}) {
+  function toggle(el, id, make, { list = false, again = null } = {}) {
     const same = button && key === id;
     close();
     if (same) return;
     button = el;
     key = id;
     long = list;
+    anew = again;
     typed = '';
     button.setAttribute('aria-expanded', 'true');
     menu = document.createElement('div');
@@ -112,5 +127,8 @@ const PopMenu = (() => {
   // a scroll event also comes with nothing moved, or for a list elsewhere: closed only when the button has left its place
   document.addEventListener('scroll', () => { if (button?.isConnected && Math.abs(button.getBoundingClientRect().top - top) > MOVED) close(); }, true);
 
-  return { toggle, close };
+  /** What it did was not saved: it goes, and its button has the focus again, unless somebody has gone on meanwhile. */
+  const undone = () => close(!!menu?.contains(document.activeElement));
+
+  return { toggle, close, undone };
 })();

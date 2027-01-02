@@ -468,6 +468,38 @@ jobs:
           server-kotlin/tools/proof.sh /home/runner/kept/out/server || code=$?
           [ "$code" = 3 ]
 
+  # What the server stands on (server-kotlin/base) has tests of its own, and they run without Java too: as one program, which "Kotlin program" does not build.
+  # In a network that ends at the machine. Only when base or its tools change
+  kotlin-base:
+    name: Kotlin base without Java
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      WAX_KEPT: /home/runner/kept
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - id: needed
+        uses: ./.github/actions/needed
+        with:
+          paths: server-kotlin/base server-kotlin/tools .github/workflows/ci.yml .github/actions
+
+      - name: Fetch the compiler and the C sources
+        if: steps.needed.outputs.run == 'true'
+        run: server-kotlin/tools/linux.sh fetch
+
+      - name: Build base's tests and run them
+        if: steps.needed.outputs.run == 'true'
+        env:
+          BOX: unshare -rn sh -c 'ip link set lo up && exec "$@"' sh
+        run: |
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          server-kotlin/tools/linux.sh cases
+
   # A pull request can read what main keeps, not what another pull request keeps: main has both ready, also when it has nothing to check
   keep-ready:
     name: Keep the test image and ffmpeg
@@ -499,7 +531,7 @@ jobs:
   # request can merge, so that main does not check the same files again.
   screenshot-tests:
     name: Screenshot Tests
-    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin, kotlin-program, kotlin-pair]
+    needs: [page-tests, python-checks, python-lint, python-security, js-checks, html-validation, kotlin, kotlin-program, kotlin-pair, kotlin-base]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2

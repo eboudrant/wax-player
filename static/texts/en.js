@@ -826,6 +826,26 @@ Texts.add('en', {
   'common.back_esc': 'Back (Esc)',
   'common.open': 'Open',
   'common.undo': 'Undo',
+  // the library's tabs and tags in an order of one's own. {name}: a tab or a tag, {n}, {of}: its place
+  'order.how': 'Hold, right-click or press Shift+F10 to change the order',
+  'order.left': 'Move left',
+  'order.right': 'Move right',
+  'order.usual': 'Usual order',
+  'order.place': '{name}, {n} of {of}',
+  'order.not_saved': 'The order could not be saved',
+  // record labels that are left out of the list. {name}: a label
+  'labels.hide': 'Hide this label',
+  'labels.hidden': 'Hidden labels',
+  'labels.hidden_about': 'They are not in the list of labels. Their albums stay in your library.',
+  'labels.how_many': { one: '{n} label', other: '{n} labels' },
+  'labels.is_hidden': '{name} is hidden',
+  'labels.is_back': '{name} is in the list again',
+  'labels.more_about': 'More about {name}',
+  'labels.none_hidden': 'No label is hidden.',
+  'labels.not_saved': 'This did not work. Try again.',
+  'labels.show_again': 'Show again',
+  // the same button for a screen reader: it begins with the words that are seen
+  'labels.show_again_name': 'Show again: {name}',
   // spoken only: the button "Remove" beside a line
   'common.remove_name': 'Remove {name}',
   'common.rename': 'Rename',

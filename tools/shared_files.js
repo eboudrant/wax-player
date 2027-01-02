@@ -132,7 +132,7 @@ function made() {
     const [path, query] = route.split('?');
     const r = (path.startsWith('/api/history') ? history : path.startsWith('/api/stats') ? stats : quiet).handle('GET', path, new URLSearchParams(query), {});
     if (r.status !== 200) throw new Error(`${route}: ${r.status}`);
-    out[`examples/${example}`] = r.body;
+    out[`examples/${example}`] = path === '/api/hello' ? { ...r.body, can: [] } : r.body;  // what the demo can beyond the Python server is in server-kotlin/shared
   }
   return Object.fromEntries(Object.entries(out).map(([f, body]) => [f, `${JSON.stringify(body, null, 1)}\n`]));
 }
