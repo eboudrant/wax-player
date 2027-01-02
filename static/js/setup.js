@@ -38,7 +38,7 @@ function _setupRender() {
 function _setupButtons(nextLabel, nextEnabled, hint = '') {
   const next = document.getElementById('setup-next');
   next.innerHTML = nextLabel;
-  next.disabled = !nextEnabled;
+  Locked.set(next, nextEnabled ? '' : 'Add the folder of your music first.');
   document.getElementById('setup-hint').textContent = hint;
 }
 
@@ -170,7 +170,7 @@ function _setupOnlineStep() {
   const locked = _setup.state.metadata_online_locked;
   const card = (value, icon, title, text) => `
     <button class="w-full flex items-start gap-4 rounded-lg px-4 py-4 text-left transition-colors ${_setup.online === value ? 'bg-primary/15 ring-1 ring-primary/50' : 'bg-surface-low hover:bg-surface-high'}"
-            data-on-click="setupChooseOnline(${value})" ${locked ? 'disabled' : ''} aria-pressed="${_setup.online === value}">
+            data-on-click="setupChooseOnline(${value})" ${Locked.html(locked && _setup.online !== value && 'The project file of this server says so, with METADATA_ONLINE.')} aria-pressed="${_setup.online === value}">
       <i class="bi ${icon} text-xl ${_setup.online === value ? 'text-primary' : 'text-outline'} mt-0.5"></i>
       <span class="flex-1">
         <span class="block text-sm text-on-surface font-medium">${title}</span>

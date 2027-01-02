@@ -595,7 +595,7 @@
       <input id="podcast-link" type="text" inputmode="url" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link" data-on-input="Podcasts.typed()"
              class="w-full bg-transparent border border-outline rounded-lg mt-4 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
       <div id="podcast-found" class="pod-found" aria-live="polite"></div>
-      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4" disabled>Add</button>
+      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4">Add</button>
       <p class="text-xs text-on-surface-v mt-4">Your server fetches the episodes, so the publisher sees your home's address on the internet. If the link holds a key of yours, your backups hold it too.</p>
     </form>
   </div>
@@ -1041,6 +1041,9 @@
   </div>
 </div>
 
+<!-- why a control is locked (locked.js). A child of the body, to lie above every dialog; a screen reader has the reason from the control itself -->
+<div id="why-say" class="why-say" aria-hidden="true"></div>
+
 <!-- volume level shown in the middle of the screen while it changes -->
 <div id="volume-osd" class="volume-osd" aria-hidden="true">
   <i class="bi bi-volume-up-fill text-4xl text-primary"></i>
@@ -1078,6 +1081,7 @@
 
 <script src="/static/js/acts.js"></script>
 <script src="/static/js/helpers.js"></script>
+<script src="/static/js/locked.js"></script>
 <script src="/static/js/toasts.js"></script>
 <script src="/static/js/api.js"></script>
 <script src="/static/js/modal.js"></script>

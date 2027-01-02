@@ -571,7 +571,8 @@ const Podcasts = (() => {
       : f ? `<span class="pod-cover pod-found-cover">${cover(f)}</span>
         <span class="min-w-0"><span class="block text-on-surface font-medium line-clamp-2">${esc(f.title)}</span>
           <span class="block text-sm text-on-surface-v truncate">${esc([f.author, plural(f.episodes, 'episode')].filter(Boolean).join(' · '))}</span></span>` : '';
-    $('podcast-add-yes').disabled = !f && !why;  // the same link can be tried once more
+    $('podcast-add-yes').disabled = busy;
+    Locked.set($('podcast-add-yes'), f || why || busy ? '' : /\S\.\S/.test($('podcast-link').value) ? 'The podcast at this link is looked up in a moment.' : 'Paste the link of a podcast first.');  // the same link can be tried once more
     $('podcast-add-yes').textContent = why ? 'Try again' : 'Add';
   }
 

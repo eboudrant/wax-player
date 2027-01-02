@@ -177,7 +177,7 @@ def why_not() -> str:
     """Why it cannot be turned on, "" when it can."""
     if not BUILT:
         return "This is not ready yet."
-    return "" if signin.is_on() else "Needs Wax Everywhere"
+    return "" if signin.is_on() else "Turn on Wax Everywhere first."
 
 
 def ready() -> bool:

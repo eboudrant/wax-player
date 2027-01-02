@@ -683,6 +683,16 @@ body.selecting .album-play { display: none; }
   visibility: hidden; opacity: 0; transition: opacity 0.12s;
 }
 .scan-progress:is(.on, :focus-visible:not(.shut)) .scan-say { visibility: visible; opacity: 1; }
+/* a control that is locked, and the same bubble with its reason (locked.js): above dialogs and the drawer */
+.why-say {
+  position: fixed; top: 0; left: 0; z-index: 1080; width: max-content; max-width: min(20rem, calc(100vw - 16px)); padding: 8px 12px; border-radius: var(--wx-radius); background: rgb(var(--wx-surface-top));
+  color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); line-height: 1.35; box-shadow: 0 8px 24px rgb(var(--wx-scrim) / 0.5); pointer-events: none;
+  visibility: hidden; opacity: 0; transition: opacity 0.12s;
+}
+.why-say.on { visibility: visible; opacity: 1; }
+[data-why] { cursor: default; }
+[data-why]:not(.set-cover, :has(> span > .play-on-name)) { opacity: 0.5; }  /* a cover stays as it is, a device out of reach is pale already */
+.btn-ghost-new[data-why]:hover { border-color: rgb(var(--wx-outline-v) / 0.3); color: rgb(var(--wx-on-surface-v)); }
 @media (hover: hover) { .scan-progress:hover .scan-say { visibility: visible; opacity: 1; } }
 .scan-progress:is(.on, :focus-visible:not(.shut)) .scan-now { visibility: hidden; }  /* the longer words take its place */
 @media (hover: hover) { .scan-progress:hover .scan-now { visibility: hidden; } }
@@ -2018,7 +2028,7 @@ input.number-boxes-field { position: absolute; inset: 0; width: 100%; height: 10
   background: rgb(var(--wx-scrim) / 0.7);
   color: rgb(var(--wx-on-scrim));
 }
-.set-cover:disabled .set-cover-label { display: none; }
+.set-cover:is(:disabled, [data-why]) .set-cover-label { display: none; }
 .set-cover-choice { border-radius: var(--wx-radius); border: 2px solid transparent; }
 .set-cover-choice.active, .set-cover-choice:hover { border-color: rgb(var(--wx-primary)); }
 
