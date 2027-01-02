@@ -221,8 +221,11 @@ class AnswerTest : TestCase() {
     }
 
     @Test fun test_a_file_that_cannot_be_written_is_no_error() {
+        (data / memory.FILE).unlink(missingOk = true)
         (data / memory.FILE).mkdir()
+        memory.note(51 * memory.MB)
         memory.write()
+        assertGreaterEqual(memory._waiting.size, 1)  // kept for the next time
         assertEqual(ask("/api/log/memory").first, 200)
     }
 }

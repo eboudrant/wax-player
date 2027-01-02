@@ -32,7 +32,7 @@ object memory {
     }
 
     var PROC = "/proc/self"  // the tests have another one
-    val LINE = re.compile("([pse]) ([0-9]{1,11}) ([0-9]{1,15})(?: ([0-9.]{1,20}|-))?|h ([0-9]{1,11}) ([0-9]{1,15}) ([0-9]{1,15}) ([0-9]{1,15})")
+    val LINE = re.compile("([pse]) ([0-9]{1,11}) ([0-9]{1,15})(?: ([0-9A-Za-z.+_-]{1,40}))?|h ([0-9]{1,11}) ([0-9]{1,15}) ([0-9]{1,15}) ([0-9]{1,15})")
 
     val _lock = threading.RLock()
     var _week = mutableListOf<Point>()
@@ -215,7 +215,7 @@ object memory {
             val hour = now / HOUR * HOUR
             val from = if (range == "day") _week else _hours + _week.filter { p -> p.at >= hour }
             val its = from.filter { p -> p.at in (now - whole)..now }
-            val points = its.groupBy { p -> p.at / each * each }.toSortedMap().map { (at, some) -> _mean(some, if (range == "day") some.last().at else at) }
+            val points = its.groupBy { p -> p.at / each * each }.toList().sortedBy { (at, _) -> at }.map { (at, some) -> _mean(some, if (range == "day") some.last().at else at) }
             return dictOf(
                 "range" to range, "now" to now, "from" to now - whole, "every" to each, "bytes" to bytes, "high" to HIGH, "since" to (_hours.firstOrNull() ?: _week.firstOrNull())?.at,
                 "lowest" to its.minOfOrNull { p -> p.low }, "mean" to (if (its.isEmpty()) null else its.sumOf { p -> p.mean } / its.size), "highest" to its.maxOfOrNull { p -> p.high },

@@ -67,7 +67,7 @@ class Parts : TestCase() {
         patchDict(start.PARTS, start.PARTS.keys.associateWith { name -> { ran.add(name) as Any? } }) {
             start.begin()
             assertEqual(ran, start.PARTS.keys.toList())
-            val order = "debug backup copies page smaller metadata labels discogs loudness scanner updates autoupdate podcasts devices player episodeahead"
+            val order = "debug backup memory copies page smaller metadata labels discogs loudness scanner updates autoupdate podcasts devices player episodeahead"
             assertEqual(ran, order.split())
             ran.clear()
             start.begin(listOf("player", "backup"))
