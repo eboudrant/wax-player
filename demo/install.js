@@ -48,7 +48,7 @@ function makeForm(pre) {
   box.innerHTML = `
     <label>Your music folder's location <small>File Station, right-click the folder, Properties, Location</small>
       <input name="music" value="/volume1/music" autocomplete="off" spellcheck="false"></label>
-    <label>The data folder's location <small>The folder <code>wax-player-data</code> of step 1, on the volume of your <code>docker</code> folder</small>
+    <label>The data folder's location <small>The folder <code>wax-player-data</code> of step 1, best in your <code>docker</code> folder</small>
       <input name="data" value="/volume1/docker/wax-player-data" autocomplete="off" spellcheck="false"></label>
     <label>Your time zone <small>Of this browser: change it if the NAS is elsewhere</small>
       <input name="tz" autocomplete="off" spellcheck="false"></label>
