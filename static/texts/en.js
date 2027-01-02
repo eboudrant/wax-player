@@ -830,7 +830,7 @@ Texts.add('en', {
   'common.move_up': 'Move up',
   'common.move_down': 'Move down',
   // the library's tabs and tags in an order of one's own. {name}: a tab or a tag, {n}, {of}: its place
-  'order.how': 'Hold or right-click to change the order',
+  'order.how': 'Hold, right-click or press Shift+F10 to change the order',
   'order.left': 'Move left',
   'order.right': 'Move right',
   'order.usual': 'Usual order',

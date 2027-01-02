@@ -25,7 +25,8 @@ const PopMenu = (() => {
     _follow();
     menu.remove();
     menu = null;
-    button.setAttribute('aria-expanded', 'false');
+    if (button.hasAttribute('aria-haspopup')) button.setAttribute('aria-expanded', 'false');
+    else button.removeAttribute('aria-expanded');  // a tab or a tag: it is no menu's button
     if (focus) (button.isConnected ? button : button.id && document.getElementById(button.id))?.focus?.({ preventScroll: true });  // drawn again meanwhile: the new one
     button = null;
   }

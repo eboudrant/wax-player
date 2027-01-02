@@ -108,7 +108,7 @@ const Order = (() => {
       return [
         { name: say('order.left'), icon: 'bi-arrow-left', stays: true, off: at <= 0, run: () => go(at - 1) },
         { name: say('order.right'), icon: 'bi-arrow-right', stays: true, off: at < 0 || at === seen.length - 1, run: () => go(at + 1) },
-        ...(now?.changed?.includes(what) ? [{ name: say('order.usual'), icon: 'bi-arrow-counterclockwise', run: () => _save(what, []) }] : []),
+        ...(now?.changed?.includes(what) ? [{ name: say('order.usual'), icon: 'bi-arrow-counterclockwise', run: () => { _save(what, []); if (again()) _say(what, again()); } }] : []),
       ];
     }, { again });
   }

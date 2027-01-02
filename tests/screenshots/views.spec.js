@@ -2024,11 +2024,13 @@ test.describe('Browse', () => {
     await expect(item('Usual order')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(playlists).toBeFocused();
-    await expect(playlists).toHaveAccessibleDescription('Hold or right-click to change the order');
+    await expect(playlists).toHaveAccessibleDescription('Hold, right-click or press Shift+F10 to change the order');
     await page.keyboard.press('Shift+F10');
     await item('Usual order').press('Enter');
     await expect(tabsSeen(page).first()).toHaveText('Albums');
     await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(page.locator('#order-say')).toHaveText('Playlists, 2 of 8');
+    await expect(playlists).not.toHaveAttribute('aria-expanded');
 
     await page.mouse.move(...await middle(tagsSeen(page).last()));
     await page.mouse.down();
