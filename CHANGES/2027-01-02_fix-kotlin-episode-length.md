@@ -6,6 +6,7 @@ servers saw a difference each time.
 
 ## Design
 The player keeps the track's own number beside its length when it took that from the track, and gives it on as it is. What a device says itself stays as it was.
+It goes along with a queue that moves to another device.
 
 ## Verification
 A test of the Kotlin server; it runs on GitHub.

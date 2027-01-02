@@ -784,10 +784,10 @@ object player {
         }
 
         /** (lock held) A queue handed over by _hand_over, whose music is here already: nothing is sent to the device. */
-        fun _playsAlready(moved: Dict, duration: Double, position: Double) {
+        fun _playsAlready(moved: Dict, duration: Double, position: Double, length: Any? = null) {
             _takeOver(dictOf(*moved.pairs, "mode" to ""))
             transport = "PLAYING"; external = false; now = null; userStopped = false
-            this.duration = duration; this.position = position; lastPlayingPosition = position
+            this.duration = duration; _length = length; this.position = position; lastPlayingPosition = position
             _started += 1
         }
 
@@ -3931,7 +3931,7 @@ object player {
                         if (color == null) {
                             covercolors.soon(t.str("art_hash"))
                         }
-                        val length = duration or { t["duration"] }
+                        val length = (_length ?: duration) or { t["duration"] }
                         val who = if (elsewhere != null) "" else profiles.chosen(queue[index].by)  // another server makes them for what it plays
                         val quiet = who.isEmpty() || queue[index].ear.isNotEmpty() || _incognito(who) || _quietEntry == queue[index].entry
                         track = dictOf(*t.pairs, "cover_color" to color, "duration" to length, "liked" to podcasts.likes(t.long("id")))
@@ -4564,17 +4564,18 @@ object player {
     fun _musicMoved(src: Player, heir: Device, uri: String): Boolean {
         val dst = zone(heir.udn)
         val duration: Double
+        val length: Any?
         val position: Double
         val moved: Dict
         val pos: Int
         src.lock.hold {
             pos = src._queuePos(uri) ?: return false
-            duration = src.duration; position = src.lastPlayingPosition
+            duration = src.duration; length = src._length; position = src.lastPlayingPosition
             moved = src._handOver(stop = false)
         }
         dst.lock.hold {
             dst.device = heir
-            dst._playsAlready(dictOf(*moved.pairs, "index" to pos), duration, position)
+            dst._playsAlready(dictOf(*moved.pairs, "index" to pos), duration, position, length)
         }
         _movedTo.pop(heir.udn, null)
         _movedTo[src.zoneUdn()] = heir.udn
@@ -4637,7 +4638,7 @@ object player {
             chosen.lock.release()
         }
         pl.lock.hold {
-            pl._playsAlready(dictOf(*moved.pairs, "index" to pos), if (!track.isNullOrEmpty()) track.num("duration") else 0.0, position)
+            pl._playsAlready(dictOf(*moved.pairs, "index" to pos), if (!track.isNullOrEmpty()) track.num("duration") else 0.0, position, track?.get("duration"))
         }
         if (quiet != null && chosen._commands == commands) {
             suppress<UpnpError> {
