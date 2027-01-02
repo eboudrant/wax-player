@@ -934,6 +934,47 @@ Texts.add('en', {
   'playlists.playlists': 'Playlists',
   // above the name on a playlist's own page
   'playlists.playlist': 'Playlist',
+  // ── radio: the tab, and the window where a station is added or edited (static/js/radio.js) ──
+  // the tab, and the switch in Settings > Experimental with the line under it
+  'radio.radio': 'Radio',
+  'radio.switch_about': 'Adds a Radio tab to the Library.',
+  'radio.search': 'Search stations…',
+  'radio.none': 'No stations yet',
+  'radio.none_about': 'Add a radio station by the address of its stream, and listen live.',
+  'radio.not_loaded': 'The stations could not be loaded',
+  // under a station's name: it plays now
+  'radio.live': 'Live',
+  'radio.home_only': 'Plays at home only',
+  // {n}: "192", behind AAC or MP3
+  'radio.kbps': '{n} kbit/s',
+  'radio.play': 'Play',
+  'radio.stop': 'Stop',
+  // spoken only, the button with three dots beside a station
+  'radio.more': 'More for {name}',
+  'radio.add': 'Add a station',
+  'radio.edit': 'Edit',
+  'radio.edit_title': 'Edit the station',
+  'radio.address': 'Address of the stream',
+  'radio.name': 'Name',
+  'radio.image': 'Image',
+  'radio.choose_image': 'Choose an image',
+  // under that button, while the station has the first letter of its name in the place of an image
+  'radio.or_letter': 'Or keep the letter',
+  'radio.no_image': 'Use the letter',
+  'radio.sees': 'The station sees the internet address of your home or phone.',
+  'radio.looking': 'Asking the station',
+  // {quality}: "AAC 192 kbit/s"
+  'radio.it_plays': 'It plays: {quality}',
+  'radio.known': 'You have this station already',
+  'radio.type_address': 'Type the address of a stream first.',
+  'radio.type_name': 'The station needs a name.',
+  'radio.gone': 'This station is not there any more',
+  'radio.added': '{name} is added',
+  'radio.saved': '{name} is saved',
+  'radio.image_kind': 'Use a JPEG, PNG or WebP picture',
+  'radio.image_big': 'The picture is too big: 15 MB at most',
+  'radio.ask_remove': 'Remove {name}?',
+  'radio.ask_remove_about': 'You can add it again with its address.',
   'playlists.sort_changed': 'Recent',
   'playlists.sort_name': 'Name',
   'playlists.new': 'New playlist',

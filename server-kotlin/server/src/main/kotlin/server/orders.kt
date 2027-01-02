@@ -6,7 +6,7 @@ import base.*
  * the whole list as it is to be shown, with what came since: a new tag at the end, a new tab after the one it stands behind for everybody else.
  * server-kotlin/shared/order.md and cases/order.json. */
 object orders {
-    val TABS = listOf("albums", "playlists", "podcasts", "artists", "genres", "labels", "tags", "folders", "tracks")  // as static/index.html has them
+    val TABS = listOf("albums", "playlists", "podcasts", "radio", "artists", "genres", "labels", "tags", "folders", "tracks")  // as static/index.html has them
     val MOST = 200  // tags: those behind them stand in their usual order
     val LONGEST = 200  // letters of one
 

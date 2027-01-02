@@ -5,6 +5,7 @@ Only in the Kotlin server, an experiment: `/api/hello` says `radio` while an adm
 | | |
 |---|---|
 | `GET`, `POST /api/settings/radio` | `{"on": false, "off": ""}`; `{"on": true}`. An admin's. `off`: why it cannot be turned on |
+| `GET /api/status` | `radio`: whether it is on here |
 | `GET /api/radio` | `{"stations": [{"id": 3, "name": "Radio Example", "codec": "aac", "kbps": 192, "art_hash": "", "away": true}]}`, by name. An admin at home gets `address` too. 404: radio is off |
 | `POST /api/player/play` | `{"station": 3}`. 404: there is no such station, or radio is off |
 | `POST /api/radio/look` | `{"link": "https://radio.example/live.aac"}`: asks the station, up to 15 seconds. `{"found", "name", "codec", "kbps", "away", "known"}`. Ten a minute |

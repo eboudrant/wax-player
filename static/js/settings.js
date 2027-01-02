@@ -467,6 +467,7 @@ async function saveMaxVolume(input) {
 /** Settings > Experimental: what is tried out, each off until it is turned on here. `path`: GET and POST /api/settings/<path>. */
 const EXPERIMENTS = [
   { path: 'podcasts', box: 'settings-podcasts', name: 'Podcasts', says: 'Adds a Podcasts tab to the Library.', done: s => Podcasts.chosen(s.on && !s.off) },
+  { path: 'radio', box: 'settings-radio', name: say('radio.radio'), says: say('radio.switch_about'), maybe: true, done: s => Radio.chosen(s.on && !s.off) },
   { path: 'jam', box: 'settings-jam', name: 'A jam with friends', says: 'Guests scan a code and add songs from their browser, with no account. They can search your music, not play or download it. They see what plays and who added it.', done: () => pollStatus() },
   // only some servers have it: its box stays hidden on the others
   { path: 'lyrics', box: 'settings-lyrics', name: 'Lyrics', says: 'Lyrics provided in the library.', more: _lyricsFound, maybe: true, done: s => { _lyricsAsked(s.on); pollStatus(); _schedulePoll(0); } },
@@ -1224,7 +1225,8 @@ const SettingsNav = (() => {
     ['Browsers signed in from outside', 'outside', '#outside-browsers', 'sign out sessions devices remove log out old unused inactive clean up'],
     ['Invite a device', 'outside', '#outside-invite', 'invitation code qr scan phone tablet without google account'],
     ['The address for outside, and Google', 'outside', '#outside-setup', 'sign in client id secret name domain login'],
-    ['Podcasts', 'experimental', '#settings-podcasts', 'podcast episode feed rss show radio tab experiment'],
+    ['Podcasts', 'experimental', '#settings-podcasts', 'podcast episode feed rss show tab experiment'],
+    ['Radio', 'experimental', '#settings-radio', 'station stream live broadcast internet radio tab experiment'],
     ['A jam with friends', 'experimental', '#settings-jam', 'party guests queue code qr share songs together turns experiment'],
     ['Lyrics', 'experimental', '#settings-lyrics', 'words song text lrc txt synchronized karaoke sing experiment'],
     ['Compressed music away from home', 'outside', '#settings-small-stream', 'data mobile smaller compress mp3 stream lossless bandwidth slow'],

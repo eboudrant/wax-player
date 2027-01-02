@@ -1061,6 +1061,7 @@ object handler {
                 "theme" to appearance.theme(),  // the profile's theme (static/wax-design/theme.js applies it)
                 "meters" to appearance.meters(),  // the look of its meters, when it has two (static/js/meter-faces.js)
                 *(if (_outside()) dictOf() else dictOf("jam" to jam.forPage())).pairs,  // home only: whether there can be one, and whether one runs
+                "radio" to radio.ready(),  // not in Python: the same
                 "podcasts" to podcasts.ready(),  // turned on in Settings > Experimental: the page shows its tab
                 "cover_colors" to appearance.coverColors(),  // how much of the cover's colour the player takes (static/js/cover-colors.js)
             )

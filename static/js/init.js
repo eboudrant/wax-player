@@ -40,13 +40,14 @@ const STATUS_PATIENCE = 20000;  // ms: a line that went away unseen must not end
 
 async function pollStatus() {
   try {
-    const choices = appearanceChoices, podcasts = Podcasts.changes();
+    const choices = appearanceChoices, podcasts = Podcasts.changes(), radio = Radio.changes();
     const s = await apiGet('/api/status', STATUS_PATIENCE);
     const current = choices === appearanceChoices;  // not from before a choice made here meanwhile
     if (s.theme && current) WaxDesign.apply(s.theme);  // the theme of who listens here, chosen on any page (Settings > Appearance)
     if (s.meters && current) MeterFaces.setLook(s.meters);  // and the look of its meters, when it has two
     if (current) _seenCoverColors(s.cover_colors || 'off');  // and how much of the cover's colour the player takes
     Podcasts.here(s.podcasts, podcasts);
+    Radio.here(s.radio, radio);
     Labels.seen(s.labels);
     Jam.seen(s.jam);
     _renderStatus(s);
@@ -138,9 +139,9 @@ document.addEventListener('visibilitychange', () => {
   // after the list is loaded, so an #album/<id> link can page through it; a place opened while it loaded is kept
   if (!startHash) await Promise.race([order, new Promise(done => setTimeout(done, 1500))]);  // at once, mostly: it was asked at the beginning
   let begins = startHash || Order.start();  // the first tab in this profile's order
-  const podcasts = /^#(podcast\/|library\/podcasts)/.test(begins);
+  const podcasts = /^#(podcast\/|library\/(podcasts|radio))/.test(begins);
   if (podcasts) await pollStatus();  // whether there are any here, before their place is shown
-  if (podcasts && !startHash && Podcasts.off()) begins = Order.start('podcasts');
+  if (podcasts && !startHash && (begins === browseHash('podcasts', '') ? Podcasts.off() : Radio.off())) begins = Order.start(Podcasts.off() && Radio.off() ? 'podcasts radio' : Podcasts.off() ? 'podcasts' : 'radio');
   routeFromHash(location.hash === shownHash ? begins : location.hash);
   if (!podcasts) pollStatus();
   if (!OUTSIDE) Updates.init();  // a new version: its card; an update that just happened: how it went

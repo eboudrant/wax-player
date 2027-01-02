@@ -10337,6 +10337,91 @@ test.describe('podcasts', () => {
   });
 });
 
+test.describe('radio', () => {
+  const openTab = async page => {
+    await page.goto('about:blank');
+    await mockApi(page, { live: 'podcasts' });
+    await page.goto('/#library');
+    await expect(page.locator('#library-grid > *').first()).toBeVisible();
+    await expect(page.locator('#browse-tabs [data-mode="radio"]')).toBeHidden();  // off at first
+    await page.evaluate(async () => { await apiPost('/api/settings/radio', { on: true }); await pollStatus(); });
+    await page.locator('#browse-tabs [data-mode="radio"]').click();
+    await expect(page.locator('.rad-card')).toHaveCount(4);
+  };
+  const card = (page, name) => page.locator('.rad-card', { hasText: name });
+
+  test('the tab: a tile plays its station and stops it, and one is removed', async ({ page }) => {
+    await openTab(page);
+    await expect(page.locator('.rad-name')).toHaveText(['Kettle Wave', 'Morning Ferry', 'Night Tower', 'Radio Example']);
+    await expect(page.locator('.rad-says')).toHaveText(['AAC 192 kbit/s', 'Plays at home only', 'MP3 128 kbit/s', 'AAC 192 kbit/s']);
+    await card(page, 'Radio Example').click();
+    await expect(card(page, 'Radio Example').locator('.rad-says')).toHaveText('Live');
+    await expect(card(page, 'Radio Example').locator('.rad-name')).toHaveAccessibleName('Radio Example, Live');
+    await expect(card(page, 'Radio Example').locator('.rad-name')).toHaveAttribute('aria-current', 'true');
+    expect(await page.evaluate(() => [playerState.playing, playerState.external, playerState.station.name])).toEqual([true, true, 'Radio Example']);
+    await page.mouse.move(0, 0);
+    await expect(page).toHaveScreenshot('radio-tab.png');
+    await page.evaluate(() => WaxDesign.apply('silver-hifi'));
+    await expect(page).toHaveScreenshot('radio-tab-silver.png');
+    await page.evaluate(() => WaxDesign.apply('black-hifi'));
+    await card(page, 'Night Tower').locator('.rad-name').press('Enter');
+    await expect(card(page, 'Night Tower').locator('.rad-says')).toHaveText('Live');
+    await expect(card(page, 'Radio Example').locator('.rad-says')).toHaveText('AAC 192 kbit/s');
+    await card(page, 'Night Tower').click();
+    await expect(card(page, 'Night Tower').locator('.rad-says')).toHaveText('MP3 128 kbit/s');
+    expect(await page.evaluate(() => playerState.playing)).toBe(false);
+
+    await card(page, 'Kettle Wave').getByRole('button', { name: 'More for Kettle Wave' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Edit', 'Remove']);
+    await page.getByRole('menuitem', { name: 'Remove' }).click();
+    await expect(page.locator('#playlist-ask')).toContainText('Remove Kettle Wave?');
+    await expect(page.locator('#playlist-ask')).toContainText('You can add it again with its address.');
+    await page.locator('#playlist-ask-yes').click();
+    await expect(page.locator('.rad-card')).toHaveCount(3);
+    await page.locator('#filter-input').fill('tower');
+    await expect(page.locator('.rad-card')).toHaveCount(1);
+    await page.locator('#filter-input').fill('');
+
+    await page.evaluate(async () => { await apiPost('/api/settings/radio', { on: false }); await pollStatus(); });  // turned off elsewhere
+    await expect(page.locator('#browse-tabs [data-mode="radio"]')).toBeHidden();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
+  test('a station is added by its address, and edited', async ({ page }) => {
+    await openTab(page);
+    const form = page.locator('#radio-form'), yes = page.locator('#radio-yes'), address = page.locator('#radio-address');
+    await page.getByRole('button', { name: 'Add a station' }).locator('visible=true').click();
+    await expect(address).toBeFocused();
+    await expect(form).toContainText('The station sees the internet address of your home or phone.');
+    await expect(page.locator('#radio-more')).toBeHidden();
+    await address.fill('https://radio.example/news');
+    await expect(page.locator('#radio-found')).toHaveText('This is a web page, not a stream. Look for the address of the stream on it.');
+    await expect(yes).toHaveText('Try again');
+    await expect(page).toHaveScreenshot('radio-wrong.png');
+    await address.fill('https://radio.example/live.aac');
+    await expect(page.locator('#radio-found')).toHaveText('It plays: AAC 192 kbit/s');
+    await expect(page.locator('#radio-name')).toHaveValue('Radio Example');
+    await expect(page).toHaveScreenshot('radio-add.png');
+    await page.locator('#radio-name').fill('Harbour Radio');
+    await expect(page.locator('#radio-picture .rad-letter')).toHaveText('H');
+    await yes.click();
+    await expect(form).toBeHidden();
+    await expect(page.locator('.rad-name')).toHaveText(['Harbour Radio', 'Kettle Wave', 'Morning Ferry', 'Night Tower', 'Radio Example']);
+
+    await card(page, 'Harbour Radio').getByRole('button', { name: 'More for Harbour Radio' }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await expect(address).toHaveValue('https://radio.example/live.aac');
+    await expect(yes).toHaveText('Save');
+    await page.locator('#radio-name').fill('<b>Harbour</b>');  // a name is words, never HTML
+    await yes.click();
+    await expect(page.locator('.rad-name').first()).toHaveText('<b>Harbour</b>');
+    await card(page, '<b>Harbour</b>').getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await address.fill('https://radio.example/kettle-wave.aac');
+    await expect(page.locator('#radio-found')).toHaveText('You have this station already');
+  });
+});
+
 test.describe('playlists', () => {
   const titles = page => page.locator('#playlist-lines .pl-title').allInnerTexts();
   const openTab = async (page, opts = {}) => {

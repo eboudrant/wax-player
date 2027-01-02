@@ -7,7 +7,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 const Keys = (() => {
-  const ROW = '[data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .pod-line, .label-line, .mark-row, .mark-line, .ly-line';
+  const ROW = '[data-album-id], .rad-card, .queue-row, .track-row, .tl-track, .pl-line, .pod-line, .label-line, .mark-row, .mark-line, .ly-line';
   const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]';
   const last = new WeakMap();  // a list -> the row it was left on
   let used = false;            // the last thing touched was the keyboard, not a mouse or a finger

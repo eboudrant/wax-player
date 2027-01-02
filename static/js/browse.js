@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────────────────────────
 //  BROWSE: the library by albums, artists, genres, tags, folders, or as one long track list
-//  Routes: #library, #library/playlists[/deleted] (playlists.js), #library/podcasts (podcasts.js), #library/artists[/<artist>], #library/genres[/<genre>], #library/labels[/<id>] (labels.js), #library/tags[/<tag>],
+//  Routes: #library, #library/playlists[/deleted] (playlists.js), #library/podcasts (podcasts.js), #library/radio (radio.js), #library/artists[/<artist>], #library/genres[/<genre>], #library/labels[/<id>] (labels.js), #library/tags[/<tag>],
 //          #library/folders[/<path>], #library/tracks
 // ─────────────────────────────────────────────────────────────────
 
-const BROWSE_MODES = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'];
+const BROWSE_MODES = ['albums', 'playlists', 'podcasts', 'radio', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'];
 let browseMode = 'albums';
 let browseValue = '';  // the genre (its key), label (its id), tag or folder being looked at; '' for the list of them
 const NO_GENRE = '~none';  // the place for albums without a genre tag, or without a label
@@ -16,14 +16,14 @@ function browseHash(mode = browseMode, value = browseValue) {
 
 /** Hash -> browse state, from the router. Keeps each place's scroll position, like the views do. */
 function setBrowse(mode, value = '') {
-  if (!BROWSE_MODES.includes(mode) || (mode === 'podcasts' && Podcasts.off())) mode = 'albums';
+  if (!BROWSE_MODES.includes(mode) || (mode === 'podcasts' && Podcasts.off()) || (mode === 'radio' && Radio.off())) mode = 'albums';
   if (mode === browseMode && value === browseValue) return;
   const onScreen = currentView === 'library';
   if (onScreen) _viewScroll[browseHash()] = window.scrollY;
   browseMode = mode;
   browseValue = value;
   PageTitle.look();
-  if (!_albumsLoaded && !['tracks', 'playlists', 'podcasts'].includes(mode)) return;  // not loaded yet: loadAlbums() renders
+  if (!_albumsLoaded && !['tracks', 'playlists', 'podcasts', 'radio'].includes(mode)) return;  // not loaded yet: loadAlbums() renders
   renderLibrary();
   if (mode === 'albums') searchTracks(document.getElementById('filter-input').value);
   if (onScreen) window.scrollTo(0, _viewScroll[browseHash()] || 0);
@@ -121,7 +121,7 @@ function browseAlbumFilter() {
 
 /** True when the page shows a list of genres, labels, tags or tracks rather than an album grid. */
 function browseIsList() {
-  return ['tracks', 'playlists', 'podcasts'].includes(browseMode) || (['artists', 'genres', 'labels', 'tags'].includes(browseMode) && browseValue === '');
+  return ['tracks', 'playlists', 'podcasts', 'radio'].includes(browseMode) || (['artists', 'genres', 'labels', 'tags'].includes(browseMode) && browseValue === '');
 }
 
 // ── the header: tabs, sort options per place ─────────────
@@ -153,7 +153,8 @@ function _renderBrowseChrome() {
   if (select.innerHTML !== html) select.innerHTML = html;
   select.value = value;
   if (browseMode !== 'podcasts') document.getElementById('podcast-add-wide').classList.remove('md:inline-flex');
-  document.getElementById('sort-box').classList.toggle('hidden', browseMode === 'podcasts');  // they are in the order of their names
+  if (browseMode !== 'radio') document.getElementById('radio-add-wide').classList.remove('md:inline-flex');
+  document.getElementById('sort-box').classList.toggle('hidden', ['podcasts', 'radio'].includes(browseMode));  // they are in the order of their names
   const dir = document.getElementById('sort-dir');
   dir.classList.toggle('hidden', browseMode !== 'tracks');
   dir.innerHTML = `<i class="bi ${trackDesc ? 'bi-sort-down-alt' : 'bi-sort-up-alt'}"></i>`;
@@ -162,10 +163,10 @@ function _renderBrowseChrome() {
   shuffle.classList.toggle('hidden', browseIsList());
   shuffle.classList.toggle('text-primary', !browseIsList() && sortMode === 'random');
   shuffle.setAttribute('aria-pressed', String(!browseIsList() && sortMode === 'random'));
-  Object.assign(document.getElementById('view-toggle').style, { visibility: browseIsList() ? 'hidden' : '', display: browseMode === 'podcasts' ? 'none' : '' });
+  Object.assign(document.getElementById('view-toggle').style, { visibility: browseIsList() ? 'hidden' : '', display: ['podcasts', 'radio'].includes(browseMode) ? 'none' : '' });
   document.getElementById('library-chips').classList.toggle('hidden', browseMode !== 'albums');
   document.getElementById('filter-input').placeholder = {
-    tracks: 'Search tracks…', playlists: 'Search playlists…', podcasts: 'Search podcasts…', genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
+    tracks: 'Search tracks…', playlists: 'Search playlists…', podcasts: 'Search podcasts…', radio: say('radio.search'), genres: browseValue === '' ? 'Find a genre…' : undefined, tags: browseValue ? undefined : 'Find a tag…',
     labels: browseValue ? undefined : 'Find a label…', artists: browseValue ? undefined : 'Find an artist…',
   }[browseMode] || 'Search tracks, albums, artists, folders…';
 }
@@ -302,6 +303,10 @@ function renderBrowseBody() {
   }
   if (browseMode === 'podcasts') {
     Podcasts.draw();
+    return false;
+  }
+  if (browseMode === 'radio') {
+    Radio.draw();
     return false;
   }
   if (browseMode === 'artists') {

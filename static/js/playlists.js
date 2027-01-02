@@ -352,6 +352,7 @@ const Playlists = (() => {
 
   /** The line that plays: every line of that track, as a queue does not say which playlist it came from. */
   function mark() {
+    Radio.mark();
     const id = playerState?.track?.id;
     document.querySelectorAll('.pl-line[data-track-id]').forEach(row => {
       const on = Number(row.dataset.trackId) === id, title = row.querySelector('[data-act="row"]');
@@ -752,7 +753,7 @@ const Playlists = (() => {
 
   if ($('playlist-body')) _listen();  // the lab has the buttons of a track, not the page
   return {
-    draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
+    draw, open, close, show, play, queue, rename, remove, removeGone, make, typed, named, yes, bringBack, purge, ask: _ask, addTrack, addAlbum, addEpisode, addTo, addToNew, save,
     nameOf: id => (page?.id === id ? page : lists && lists.playlists?.find(p => p.id === id))?.name || '',
     trackButtons, lineButtons, trackMenu, forAdding, mark, liked, placesChanged, episodeHere, linesAgain, again, setSort: setSortBy, sort: () => sort,
     get SORTS() { return [['changed', esc(say('playlists.sort_changed'))], ['name', esc(say('playlists.sort_name'))]]; },  // for HTML (browse.js)
