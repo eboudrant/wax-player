@@ -524,6 +524,7 @@ Texts.add('en', {
   'outside.invited': 'Invited {when}',
   'outside.waits': 'Waits for its first time outside, until {day}',
   'outside.device_no_profile': 'The profile is gone: it does not get in.',
+  // spoken, on a button that shows "Remove": known to be wrong, as the word that is seen should be in it. Translate each as it is, and do not copy the pair
   'outside.sign_out_name': 'Sign out {name}',
   // a button: an admin has seen this new device
   'outside.seen': 'Seen',
