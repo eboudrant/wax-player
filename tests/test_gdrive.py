@@ -439,6 +439,24 @@ class AnswersTest(unittest.TestCase):
         gdrive.set_client(other, "x")  # no file at all is a beginning
         self.assertEqual(gdrive._load()["client_id"], other)
 
+    def test_what_changed_while_google_answered_counts(self):
+        for broken in (False, True):
+            with self.subTest(broken=broken):
+                (self.data / "google-drive.json").unlink(missing_ok=True)
+                gdrive.set_client(CLIENT, "old")
+                self.code()
+
+                def answers(*_a, broken=broken, **_k):
+                    gdrive.set_client(CLIENT, "new")
+                    if broken:
+                        (self.data / "google-drive.json").write_text("{")
+                    return 200, {"refresh_token": "r", "access_token": "a"}
+
+                with mock.patch.object(gdrive, "_form", answers):
+                    self.assertTrue(gdrive.poll_once())
+                d = gdrive._load()
+                self.assertEqual((d["client_secret"], d["refresh_token"]), ("old" if broken else "new", "r"), "its one answer is kept either way")
+
     def test_away_from_home_a_client_that_is_half_set_is_not_configured(self):
         for kept, configured in (({}, False), ({"client_id": CLIENT}, False), ({"client_secret": "s"}, False)):
             gdrive._save(kept)

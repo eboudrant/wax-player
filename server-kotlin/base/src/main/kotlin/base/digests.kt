@@ -803,6 +803,12 @@ object zipfile {
     private const val ELSEWHERE = 0xffffffffL
     private const val MANY = 0xffffL
 
+    /** No file is that large: a sum with a number beyond it could turn over. */
+    private const val LARGEST = 1L shl 60
+
+    /** The list at the end of an archive is in memory as a whole: more bytes are no backup of ours. */
+    private const val MOST_LIST = 256L * 1024 * 1024
+
     /**
      * One that is read (`r`) or written anew (`w`), of any size. What [read] gives is in memory as a whole; all
      * others go from file to file in pieces.
@@ -853,7 +859,7 @@ object zipfile {
                     var from = at + 4
                     fun next(): Long {
                         if (from + 8 > at + 4 + n) throw BadZipFile("Corrupt zip64 extra field.")
-                        return number(more, from, 8).also { from += 8 }.also { if (it < 0) throw BadZipFile("Corrupt zip64 extra field.") }
+                        return number(more, from, 8).also { from += 8 }.also { if (it !in 0..LARGEST) throw BadZipFile("Corrupt zip64 extra field.") }
                     }
                     if (info.fileSize == ELSEWHERE) info.fileSize = next()
                     if (info.compressSize == ELSEWHERE) info.compressSize = next()
@@ -886,7 +892,7 @@ object zipfile {
             }
             start -= length
             val before = start - offset
-            if (length < 0 || offset < 0 || before < 0 || length > Int.MAX_VALUE) throw BadZipFile("Bad offset for central directory")
+            if (length < 0 || offset !in 0..LARGEST || before < 0 || length > MOST_LIST) throw BadZipFile("Bad offset for central directory")
             file.seek(start)
             val all = file.read(length.toInt())
             var at = 0

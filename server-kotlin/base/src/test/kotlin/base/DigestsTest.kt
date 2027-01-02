@@ -280,6 +280,16 @@ class DigestsTest {
             with_(zipfile.ZipFile(many)) { z -> assertEquals(66000 to "65999", z.namelist().size to z.namelist().last()) }
             with_(zipfile.ZipFile(many, "w")) { z -> for (n in 0 until 66000) z.writestr("$n", "") }
             assertEquals("66000 65999", python("import sys, zipfile; n = zipfile.ZipFile(sys.argv[1]).namelist(); print(len(n), n[-1])", many))
+            // each number of a file as large as a number can be: the size, the packed size, the place
+            val last = theirs.readBytes()
+            for ((name, which) in listOf("packed" to 0, "packed" to 1, "last" to 0)) {
+                val changed = last.copyOf()
+                val entry = listed(changed)[names.indexOf(name)]
+                val extra = entry + 46 + name.length + 4 + 8 * which
+                for (k in 0 until 8) changed[extra + k] = if (k == 7) 0x7f else 0xff.toByte()
+                moved.writeBytes(changed)
+                assertThrows("$name $which", zipfile.BadZipFile::class.java) { zipfile.ZipFile(moved) }
+            }
             // cut, or with numbers that cannot be
             val whole = theirs.readBytes()
             for (at in listOf(whole.size - 22 - 76 + 40, whole.size - 22 - 76 + 48)) {

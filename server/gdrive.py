@@ -222,7 +222,11 @@ def poll_once() -> bool:
     with _lock:
         wanted = _pending.get("device_code") == p["device_code"]  # not disconnected, no other client and no newer code while Google answered
         if wanted and status == 200 and r.get("refresh_token"):
-            d.update(  # as read above: another client or a disconnect would have taken the code back
+            try:
+                d = _load(to_change=True)  # the same client may have been given a new secret meanwhile
+            except DriveError:
+                pass  # as it was read above: Google gives this answer once
+            d.update(
                 refresh_token=r["refresh_token"],
                 access_token=r.get("access_token", ""),
                 expires=time.time() + int(r.get("expires_in", 3600)) - 60,

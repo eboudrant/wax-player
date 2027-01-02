@@ -520,6 +520,23 @@ class AnswersTest : TestCase() {
         assertEqual(gdrive._load()["client_id"], other)
     }
 
+    @Test fun test_what_changed_while_google_answered_counts() {
+        for (broken in listOf(false, true)) {
+            (data / "google-drive.json").unlink(missingOk = true)
+            gdrive.setClient(CLIENT, "old")
+            code()
+            patch(gdrive, "_form", { url: Any?, fields: Any?, wait: Any? ->
+                gdrive.setClient(CLIENT, "new")
+                if (broken) {
+                    (data / "google-drive.json").writeText("{")
+                }
+                Pair(200, dictOf("refresh_token" to "r", "access_token" to "a"))
+            }) { _ -> assertTrue(gdrive.pollOnce()) }
+            val d = gdrive._load()
+            assertEqual(Pair(d["client_secret"], d["refresh_token"]), Pair(if (broken) "old" else "new", "r"), "its one answer is kept either way")
+        }
+    }
+
     @Test fun test_a_credentials_file_that_says_nothing_is_none() {
         for (text in listOf("[1]", "{")) {
             (data / "google-drive.json").writeText(text)

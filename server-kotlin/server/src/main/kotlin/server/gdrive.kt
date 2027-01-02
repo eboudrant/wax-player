@@ -217,7 +217,7 @@ object gdrive {
 
     /** One token request of the device flow; True once connected (or given up: see state()['pending']['error']). */
     fun pollOnce(): Boolean {
-        val d = _load(toChange = true)  // before Google is asked: its one answer must find its place
+        var d = _load(toChange = true)  // before Google is asked: its one answer must find its place
         lateinit var p: Dict
         _lock.hold {
             p = _pending.toMutableMap()
@@ -232,7 +232,11 @@ object gdrive {
         _lock.hold {
             val wanted = eq(_pending["device_code"], p["device_code"])  // not disconnected, no other client and no newer code while Google answered
             if (wanted && status == 200 && truthy(r["refresh_token"])) {
-                // `d` as read above: another client or a disconnect would have taken the code back
+                try {
+                    d = _load(toChange = true)  // the same client may have been given a new secret meanwhile
+                } catch (e: DriveError) {
+                    // as it was read above: Google gives this answer once
+                }
                 d.putAll(dictOf("refresh_token" to r["refresh_token"], "access_token" to r.get("access_token", ""),
                     "expires" to time.time() + nearLong(r.get("expires_in", 3600)) - 60, "email" to _email(r.str("id_token", "")), "folder_id" to ""))
                 _save(d)
