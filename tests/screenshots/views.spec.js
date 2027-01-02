@@ -1318,6 +1318,31 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('.person-handle').first()).toBeFocused();
   });
 
+  test('profiles: moved without dragging, by the menu of the dots', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await expect(page.locator('.person-line')).toHaveCount(1);
+    await page.evaluate(async () => {
+      await apiPost('/api/profiles/main', { name: 'Anna' });
+      for (const name of ['Ben', 'Clara']) await apiPost('/api/profiles', { name });
+      await pollStatus();
+    });
+    const names = () => page.locator('.person-line .truncate').allTextContents(), item = name => page.getByRole('menuitem', { name });
+    await expect.poll(names).toEqual(['Anna', 'Ben', 'Clara']);
+    await page.getByRole('button', { name: 'Move Anna' }).click();
+    await item('Move down').click();
+    await expect(page).toHaveScreenshot('profiles-moved.png');
+    await item('Move down').press('Enter');
+    await expect(page.locator('#profile-say')).toHaveText('Anna, 3 of 3');
+    await item('Move down').press('Enter');  // the last place already
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
+    await expect.poll(known).toEqual(['Ben', 'Clara', 'Anna']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.person-handle').nth(2)).toBeFocused();
+    await expect(page.locator('#settings-profiles')).toBeVisible();  // Esc closed the menu, and nothing else
+  });
+
   test('profiles: a line is held while news come, moved while a failed order is read again, and a late answer', async ({ page }) => {
     await knows(page, 'main');
     await mockApi(page, { live: 'people' });
@@ -1895,6 +1920,88 @@ test.describe('Browse', () => {
     await body.locator('.label-rest').click();
     await expect(body.locator('h2')).toHaveText('Label not known');
     await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
+  });
+
+  test('two albums are compared: whole, side by side, what differs marked; and back to the selection', async ({ page }) => {
+    await openLibrary(page);
+    const song = (n, title, duration) => ({ id: 100 + n, title, artist: 'The Quiet Harbour', track_no: n, disc_no: 0, duration, codec: 'flac', sample_rate: 44100, bits: 16, liked: false, plays: 0 });
+    const names = ['Harbour Lights Out', 'The Long Way Round', 'Lantern Weather', 'Kettle Song', 'Northern Window', 'A Map of the Cellar', 'Ferry Timetable', 'Good Night, Boathouse'];
+    const one = { id: 1, title: 'Paper Lanterns', artist: 'The Quiet Harbour', year: 2019, genre: 'Alternative', format: 'FLAC 16/44.1', track_count: 8, duration: 1800, plays: 0, liked: false, tags: ['late night'],
+      labels: [{ id: 'x', name: 'Kettledrum & Moth' }], added_at: 1714737600, path: '/music/The Quiet Harbour/Paper Lanterns', art_hash: 'fake1', tracks: names.map((t, i) => song(i + 1, t, 190 + i * 9)), info: null };
+    const two = { ...one, id: 2, genre: 'Rock', track_count: 9, duration: 2110, plays: 1, added_at: 1798459200, path: '/music/The Quiet Harbour/Paper Lanterns [CD]', art_hash: 'fake2',
+      tracks: [...one.tracks.map((t, i) => (i === 3 ? { ...t, title: 'Kettle Song (with Mara Lindqvist)' } : { ...t, duration: t.duration + 0.6 })), song(9, 'Nets and Lamps (Remix)', 310)] };
+    let fails = true;
+    for (const a of [one, two]) await page.route(`**/api/albums/${a.id}`, r => (fails ? r.abort() : r.fulfill({ json: a })));
+    const compare = page.locator('#select-compare');
+    await page.evaluate(() => Selection.start());
+    await expect(compare).toBeHidden();
+    for (const id of [1, 2]) await page.locator(`#library-grid [data-album-id="${id}"] [data-act]`).click();
+    await expect(page.locator('#select-count').locator('..')).toHaveText('2 selected, you can compare them');
+    await expect(page).toHaveScreenshot('compare-select.png');
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await expect(compare).toBeHidden();  // three are too many
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await compare.click();
+    await expect(page).toHaveURL(/#compare\/1,2$/);
+    await expect(page.locator('#compare-body [role="alert"]')).toHaveText('The albums could not be loaded');
+    fails = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    const body = page.locator('#compare-body');
+    await expect(body.locator('.cmp-sum')).toHaveText('The same 8 tracks, one with another title. The right one has 1 more: Nets and Lamps (Remix). Also different: Tracks, Length, Genre, Plays, Folder, Added, Cover.');
+    await expect(body.locator('h2')).toBeFocused();
+    await expect(page).toHaveTitle(/Compare/);
+    await expect(body.locator('.cmp-chip.cmp-other').first()).toHaveText('8 tracks, the right one: 9 tracks');
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    await expect(body.locator('.cmp-tracks td.cmp-other')).toHaveText([/Kettle Song\s*Other title/, /Lindqvist\)\s*Other title/, /Remix\)\s*Only here/]);
+    await expect(body.locator('.cmp-not')).toHaveText('Not on this one');
+    const tracks = body.getByRole('table', { name: 'Tracks' });
+    await expect(tracks.getByRole('columnheader')).toHaveText(['Left: Paper Lanterns', 'Right: Paper Lanterns']);
+    await expect(tracks.getByRole('row')).toHaveCount(10);
+    await expect(tracks.getByRole('row', { name: 'Row 4' }).getByRole('cell')).toHaveCount(2);
+    await expect(body.getByRole('table', { name: 'Facts' }).getByRole('rowheader').first()).toHaveText('Record label');
+    await expect(body.getByRole('button', { name: 'Play, left: Paper Lanterns' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.mouse.move(0, 0);  // it lay on a title, which has another color then
+    // the whole page in one image: without the bars, which would stand in its middle
+    await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });
+    await expect(page).toHaveScreenshot('compare.png', { fullPage: true });
+    // the mark can be read, and its line seen, in every theme
+    for (const { id } of await page.evaluate(() => WaxDesign.themes)) {
+      await page.evaluate(t => WaxDesign.apply(t), id);
+      const [words, line, outline] = await page.evaluate(() => {
+        const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), over = ([r, g, b, a = 1], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+        const light = c => { const [r, g, b] = c.map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+        const css = el => getComputedStyle(el), ground = rgb(css(document.body).backgroundColor).slice(0, 3);
+        const cell = document.querySelector('.cmp-tracks td.cmp-other'), chip = document.querySelector('.cmp-chip.cmp-other'), tint = over(rgb(css(cell).backgroundColor), ground);
+        return [Math.min(contrast(rgb(css(cell.querySelector('.cmp-words')).color), tint), contrast(rgb(css(cell.querySelector('.cmp-time')).color), tint)),
+          contrast(rgb(css(cell).borderLeftColor), ground), contrast(rgb(css(chip).borderTopColor), ground)];
+      });
+      expect([id, words >= 4.5, line >= 3, outline >= 3]).toEqual([id, true, true, true]);
+      if (id === 'silver-hifi') await expect(page).toHaveScreenshot('compare-silver.png', { fullPage: true });
+    }
+    await page.evaluate(() => WaxDesign.apply('black-hifi'));
+
+    await body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' }).click();
+    await expect(page).toHaveURL(/#album\/2$/);
+    two.year = 2021;  // corrected meanwhile
+    await page.goBack();
+    await expect(body.locator('.cmp-chip').filter({ hasText: '2021' }).first()).toBeVisible();
+    await expect(body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#select-count')).toHaveText('2 selected');  // as it was
+    await expect(compare).toBeFocused();
+    await page.goto('about:blank');
+    await page.goto('/#compare/1,2');  // an address of its own
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    fails = true;  // another person is chosen, and no answer comes: nothing of the last one stays
+    await page.evaluate(() => Compare.otherPerson());
+    await expect(body.getByRole('alert')).toHaveText('The albums could not be loaded');
+    await expect(body.locator('table')).toHaveCount(0);
+    await body.getByRole('button', { name: 'Close' }).click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#browse-tabs .active')).toBeFocused();
   });
 
   const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'], TAGS = ['late night', 'rain', 'sea'];
@@ -7770,6 +7877,29 @@ test.describe('Sets: albums grouped into one', () => {
     await page.keyboard.press('ArrowUp');
     expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
 
+    // without dragging: a tap on the handle, and Enter on it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);  // a drag opens none
+    await grip(0).click();
+    await page.getByRole('menuitem', { name: 'Move down' }).click();
+    expect(await names(page)).toEqual(['Slow Weather', 'Paper Lanterns']);
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await expect(page.getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeVisible();
+    await expect(grip(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Move up' }).press('Enter');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+    await page.keyboard.press('Escape');
+    await grip(0).press('ArrowDown');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await grip(1).press('ArrowUp');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 1 of 2');
+    await page.waitForTimeout(320);
+    await grip(0).evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));  // a screen reader's, without a press
+    await expect(page.locator('.pop-menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+
     await dialog(page).locator('.set-name').nth(1).fill('Slow');
     await dialog(page).locator('#set-search').fill('harbour lights');  // another album added
     await dialog(page).locator('#set-found .set-add').first().click();
@@ -8853,6 +8983,7 @@ test.describe('new versions (updates.js)', () => {
     expect(asked).toEqual([{ opened: true }]);
     await expect(page.locator('#updates-latest')).toContainText('1.2.3');
     await page.goto('/#library');
+    await expect(page.locator('#library-grid')).toBeVisible();  // left for sure: two addresses at once are one change for the page
     await page.goto('/#settings/updates');  // another time: one is out
     await expect(page.locator('#updates-latest')).toContainText('1.3.0');
     await expect(page.locator('[data-settings-sum="updates"]')).toContainText('1.3.0 available');
@@ -10318,6 +10449,64 @@ test.describe('playlists', () => {
     await expect.poll(() => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title))).toEqual([before[1], before[0], ...before.slice(2)]);
     await page.reload();  // as the server has it
     await expect.poll(() => titles(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+  });
+
+  test('a line is moved without dragging: a tap on its handle opens Move up and Move down', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page), item = name => page.getByRole('menuitem', { name }), handle = n => page.locator('.pl-line').nth(n).locator('.pl-handle');
+    await expect(handle(1)).toHaveAccessibleName(`Move ${before[1]}`);
+    await handle(1).evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const size = await handle(1).evaluate(el => {  // what a finger hits, though less is seen
+      const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, mine = (x, y) => document.elementFromPoint(x, y)?.closest('.pl-handle') === el;
+      const far = (dx, dy) => { let n = 0; while (n < 60 && mine(x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
+      return [far(-1, 0) + far(1, 0) + 1, far(0, -1) + far(0, 1) + 1];
+    });
+    expect(Math.min(...size)).toBeGreaterThanOrEqual(43);  // 44, read in whole pixels
+    await handle(1).click();
+    await expect(page.locator('.pop-head-name')).toHaveText(before[1].split(/\s+\/\s+/).join('\n'));
+    await item('Move down').click();
+    await item('Move down').click();  // the menu stays, and goes along
+    await expect.poll(() => titles(page)).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[1]}: 4 of ${before.length}`);
+    await expect(handle(3)).toHaveAttribute('aria-expanded', 'true');
+    const known = () => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title));
+    await expect.poll(known).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(3)).toBeFocused();
+    await handle(0).press('Enter');
+    await expect(item('Move up')).toHaveAttribute('aria-disabled', 'true');
+    await item('Move up').press('Enter');  // at the end: it stays, and says where it is
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[0]}: 1 of ${before.length}`);
+    await expect(item('Move up')).toBeFocused();
+    await page.keyboard.press('Escape');
+    // a drag that ends where it began opens no menu
+    await page.evaluate(() => document.querySelectorAll('.pl-line')[2].scrollIntoView({ block: 'center' }));
+    const b = await handle(2).boundingBox();
+    await page.mouse.move(b.x + 8, b.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 8, b.y + 34, { steps: 3 });
+    await page.mouse.move(b.x + 8, b.y + 20, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // the playlist is read again while the menu is open, and says something else: the menu still moves its line
+    const now = await titles(page);
+    await handle(1).click();
+    await page.evaluate(() => { const real = apiGet; window.apiGet = apiGet = async path => { const got = await real(path); if (got.items) got.items[0].liked = !got.items[0].liked; return got; }; });
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[1], ...now.slice(3)]);
+    await page.waitForTimeout(300);
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[3], now[1], ...now.slice(4)]);
+    await handle(3).click();  // the button of the menu, drawn again meanwhile: a press closes it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // not saved: the lines go back, and the menu goes
+    await page.route('**/api/playlists/**', r => r.abort());
+    await handle(2).click();
+    await item('Move up').click();
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(2)).toBeFocused();
   });
 
   test('review: a double click takes one track out, not two', async ({ page }) => {

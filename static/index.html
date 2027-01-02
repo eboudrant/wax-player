@@ -110,8 +110,9 @@
       </div>
       <!-- selecting covers to group them (albumsets.js Selection), in place of the chips -->
       <div id="select-bar" class="hidden flex items-center gap-2 pt-2">
-        <span id="select-count" class="flex-1 min-w-0 truncate text-sm text-on-surface" aria-live="polite"></span>
+        <span class="flex-1 min-w-0 truncate text-sm text-on-surface" aria-live="polite" aria-atomic="true"><span id="select-count"></span><span id="select-can" class="sr-only"></span></span>
         <button class="btn-ghost-new" data-on-click="Selection.stop()" data-say="common.cancel">Cancel</button>
+        <button id="select-compare" class="btn-ghost-new hidden" data-on-click="Selection.compare()" data-say="compare.title">Compare</button>
         <button id="select-group" class="btn-primary-new" data-on-click="Selection.group()"><i class="bi bi-collection"></i> <span data-say="sets.group_short">Group</span></button>
       </div>
       <div id="library-chips" class="flex gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar"></div>
@@ -156,6 +157,11 @@
     <div id="playlist-body" class="@container"></div>
     <p id="playlist-say" class="sr-only" aria-live="polite"></p>
   </main>
+</div>
+
+<!-- ── VIEW: COMPARE, two albums (#compare/<id>,<id>, compare.js) ── -->
+<div id="view-compare" class="view hidden">
+  <main class="px-4 md:px-10 xl:px-14 pt-6 pb-32 w-full"><div id="compare-body"></div></main>
 </div>
 
 <!-- ── VIEW: PODCAST (#podcast/<id>, podcasts.js) ───────────── -->
@@ -1119,6 +1125,7 @@
 <script src="/static/js/linedrag.js"></script>
 <script src="/static/js/holddrag.js"></script>
 <script src="/static/js/order.js"></script>
+<script src="/static/js/compare.js"></script>
 <script src="/static/js/playlists.js"></script>
 <script src="/static/js/hello.js"></script>
 <script src="/static/js/podcasts.js"></script>

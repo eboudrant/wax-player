@@ -38,7 +38,7 @@ const OneDisc = (() => {
     const from = t.missing ? say('album.not_here') : album ? say('sets.disc_track', { disc: String(t.tag_disc || 1), track: String(t.tag_number || '?') }) : t.file;
     return `
       <li class="set-disc set-track ${album ? 'of-one' : ''} ${t.missing ? 'missing' : ''} ${dragging ? 'dragging' : ''}" data-key="${esc(t.ref)}">
-        <button class="set-grip" type="button" aria-label="${esc(say('sets.move', { title: t.title }))}" title="${esc(say('sets.move_about'))}"><i class="bi bi-grip-vertical"></i></button>
+        <button class="set-grip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(say('sets.move', { title: t.title }))}" title="${esc(say('common.move_how'))}"><i class="bi bi-grip-vertical"></i></button>
         <input class="track-number" type="text" inputmode="numeric" autocomplete="off" maxlength="4" value="${i + 1}" aria-label="${esc(say('sets.number_of', { title: t.title, n: i + 1, total: count }))}">
         ${album ? '' : t.art_hash ? `<img src="/art/${esc(t.art_hash)}-300.jpg" alt="" loading="lazy" class="set-track-cover w-10 h-10 rounded object-cover">`
           : '<span class="set-track-cover w-10 h-10 rounded bg-surface-high flex items-center justify-center"><i class="bi bi-vinyl text-outline-v"></i></span>'}
