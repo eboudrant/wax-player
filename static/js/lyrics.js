@@ -259,6 +259,8 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
       is?.querySelector('.ly-words')?.setAttribute('aria-current', 'true');
       const first = sungAt === -2;
       sungAt = i;
+      $('npf-ly-lines').querySelector('[data-first-stop]')?.removeAttribute('data-first-stop');
+      _wordsAt(Math.max(0, i))?.closest('.ly-line').setAttribute('data-first-stop', '');  // for Tab (keys.js): in a part without words the line beside it
       if (follows) _bring(!first);
       else _where();
     }

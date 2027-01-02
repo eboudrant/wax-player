@@ -131,6 +131,14 @@ test('the keyboard: one stop, the arrows go from line to line, Enter plays from 
   await expect(page.locator('#npf-ly-lines [aria-current]')).toContainText('And all the boats');
 });
 
+test('the keyboard comes in during a part without words: the line after it', async ({ page }) => {
+  await openNow(page, 'synced', { player: { playing: false, position: 104 } });
+  await expect(page.locator('#npf-ly-lines .sung')).toHaveClass(/ly-pause/);
+  await page.locator('#npf-lyrics-btn').focus();
+  for (let n = 0; n < 12 && !await page.evaluate(() => !!document.activeElement.closest('#npf-ly-lines')); n++) await page.keyboard.press('Shift+Tab');
+  await expect(lines(page).filter({ hasText: 'The tide has somewhere else to be' }).first()).toBeFocused();
+});
+
 test('two lines at the same time, and a part without words', async ({ page }) => {
   await openNow(page, 'synced', { player: { playing: false, position: 88 } });
   const sung = page.locator('#npf-ly-lines .sung');

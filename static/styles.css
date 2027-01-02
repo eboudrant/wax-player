@@ -1854,7 +1854,6 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .ly-pause:not(.sung) .ly-dot { opacity: 0.25; }
 .ly-pause[data-lit="1"].sung .ly-dot:nth-child(-n + 1), .ly-pause[data-lit="2"].sung .ly-dot:nth-child(-n + 2), .ly-pause[data-lit="3"].sung .ly-dot { opacity: 1; }
 .ly-text { font-size: 0.9em; font-weight: 400; line-height: 1.5; color: rgb(var(--wx-on-surface)); overflow-wrap: anywhere; }
-#npf-ly-say:empty { display: none; }
 .ly-say { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
 .ly-now {
   position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; white-space: nowrap;
