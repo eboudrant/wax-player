@@ -73,7 +73,9 @@ libs() {
     CC=$cc AR=ar-$SYSTEM RANLIB=true > configure.txt 2>&1 || { tail -30 configure.txt; exit 1; }
   { nice -n 10 make -s -j"$CORES" build_generated && nice -n 10 make -s -j"$CORES" libcrypto.a libssl.a; } > make.txt 2>&1 ||
     { grep -iE "error|cannot" make.txt | head -20 || true; tail -5 make.txt; exit 1; }
-  cp libcrypto.a libssl.a "$C/lib/"; cp -R "$src/$SSL/include/openssl" "$C/include/"; cp include/openssl/*.h "$C/include/openssl/"; rm -f "$C"/include/openssl/*.in
+  # one file of the two: the Kotlin compiler takes the files of a library as the disk lists them, and with two of them that order, and so the program, is
+  # another one from machine to machine
+  "$BIN/llvm-ar" qcsL "$C/lib/libopenssl.a" libcrypto.a libssl.a; cp -R "$src/$SSL/include/openssl" "$C/include/"; cp include/openssl/*.h "$C/include/openssl/"; rm -f "$C"/include/openssl/*.in
   # SQLite: the search (fts5), the maths in a question, many "?" in one. What is deleted is written over, as in Debian's
   cd "$w/sqlite"
   local flags; flags=$(cat "$HERE/sqlite.flags"); [ -n "$flags" ] || { echo "sqlite.flags is empty"; exit 1; }
