@@ -7809,6 +7809,14 @@ test.describe('Sets: albums grouped into one', () => {
     await page.getByRole('menuitem', { name: 'Move up' }).press('Enter');
     expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
     await page.keyboard.press('Escape');
+    await grip(0).press('ArrowDown');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await grip(1).press('ArrowUp');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 1 of 2');
+    await page.waitForTimeout(320);
+    await grip(0).evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));  // a screen reader's, without a press
+    await expect(page.locator('.pop-menu')).toBeVisible();
+    await page.keyboard.press('Escape');
 
     await dialog(page).locator('.set-name').nth(1).fill('Slow');
     await dialog(page).locator('#set-search').fill('harbour lights');  // another album added
@@ -10364,6 +10372,13 @@ test.describe('playlists', () => {
     await openOne(page);
     const before = await titles(page), item = name => page.getByRole('menuitem', { name }), handle = n => page.locator('.pl-line').nth(n).locator('.pl-handle');
     await expect(handle(1)).toHaveAccessibleName(`Move ${before[1]}`);
+    await handle(1).evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const size = await handle(1).evaluate(el => {  // what a finger hits, though less is seen
+      const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, mine = (x, y) => document.elementFromPoint(x, y)?.closest('.pl-handle') === el;
+      const far = (dx, dy) => { let n = 0; while (n < 60 && mine(x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
+      return [far(-1, 0) + far(1, 0) + 1, far(0, -1) + far(0, 1) + 1];
+    });
+    expect(Math.min(...size)).toBeGreaterThanOrEqual(43);  // 44, read in whole pixels
     await handle(1).click();
     await expect(page.locator('.pop-head-name')).toHaveText(before[1].split(/\s+\/\s+/).join('\n'));
     await item('Move down').click();
