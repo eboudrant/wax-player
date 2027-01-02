@@ -159,6 +159,7 @@ Texts.add('en', {
   'stats.col_heard': 'Time heard',
   'stats.col_tracks': 'Tracks',
   'stats.col_weekday': 'Weekday',
+  // "Times": the days, weeks, months or years of the table
   'stats.empty_left_out': 'Times without music are left out.',
   // spoken only: what the chart is
   'stats.heatmap_about': 'Time heard by weekday and hour',
