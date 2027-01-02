@@ -315,7 +315,8 @@ jobs:
       - id: needed
         uses: ./.github/actions/needed
         with:
-          paths: server-kotlin shared .github/workflows/ci.yml .github/actions
+          # tests/*.py: the Kotlin tests are twins of these, and what they read of the repository is the same (tests/test_kotlin_twins.py)
+          paths: server-kotlin shared tests/*.py launcher/runtime.json .github/workflows/ci.yml .github/actions
 
       - name: Set up Python (the tests start some programs of it)
         if: steps.needed.outputs.run == 'true'
