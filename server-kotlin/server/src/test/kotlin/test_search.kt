@@ -190,7 +190,7 @@ class SharedCasesTest : TestCase() {
         for (case in said["cases"]) {
             val ids = database.searchTracks(case["search"] as String).map { t -> int(t["id"]) }
             val want = (case["ids"] as List<*>).map { i -> int(i) }
-            val free = if (case["any_order"] == null) 0 else int(case["any_order"])
+            val free = (case as Dict).int("any_order", 0)
             assertEqual(ids.take(free).sorted() + ids.drop(free), want.take(free).sorted() + want.drop(free), case["name"])
         }
     }

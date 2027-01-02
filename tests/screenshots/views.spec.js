@@ -9517,8 +9517,8 @@ test.describe('podcasts', () => {
 
   test('from a track to its album: the menu of a line, the name in Now Playing', async ({ page }, info) => {
     await openLibrary(page, { live: true });
-    await page.locator('#filter-input').fill('paper');
-    const row = page.locator('#library-tracks .queue-row').first(), id = await row.getAttribute('data-track-id');
+    await page.locator('#filter-input').fill('paper lanterns');
+    const row = page.locator('#library-tracks .queue-row[data-album="1"]').first(), id = await row.getAttribute('data-track-id');  // of the album that plays
     if (info.project.name === 'mobile') {
       await row.locator('.track-menu').click();
       await expect(page.getByRole('menuitem')).toHaveText(['Play next', 'Add to queue', 'Add to a playlist', 'Go to the album']);
