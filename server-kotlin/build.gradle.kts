@@ -115,6 +115,7 @@ abstract class EachClass : DefaultTask() {
     @get:Internal abstract val forks: Property<Int>
     @get:Internal abstract val only: Property<String>
     @get:Internal abstract val word: Property<String>
+    @get:Internal abstract val share: Property<String>
     @get:Internal abstract val limit: Property<Long>
     @get:Internal abstract val coverage: Property<Boolean>
     @get:Internal lateinit var fenced: (File) -> List<String>
@@ -142,7 +143,10 @@ abstract class EachClass : DefaultTask() {
     @TaskAction
     fun run() {
         val words = only.get().split(Regex("[ ,]+")).filter { it.isNotEmpty() }
-        val all = classes().filter { n -> words.isEmpty() || words.any { it in n } }
+        // 2/4: of four machines this is the second. Each class is one's and no other's
+        val (mine, of) = share.get().split("/").map { it.toInt() }
+        require(mine in 1..of) { "part $mine of $of" }
+        val all = classes().filter { n -> words.isEmpty() || words.any { it in n } }.filterIndexed { i, _ -> i % of == mine - 1 }
         val out = temporaryDir.resolve("..").resolve("../test-results/eachClass").normalize()
         val data = temporaryDir.resolve("../../test-data").normalize()
         for (f in listOf(out, data)) { f.deleteRecursively(); f.mkdirs() }
@@ -212,6 +216,7 @@ for (part in listOf("base", "server")) project(":$part") {
             forks = asked("testForks").map { it.toInt() }.orElse((Runtime.getRuntime().availableProcessors() - 2).coerceAtLeast(1))
             only = asked("tests").orElse("")
             word = asked("word")
+            share = asked("part").orElse("1/1")
             limit = asked("testLimit").map { it.toLong() }.orElse(240L)
             val covered = part == "server" && asked("coverage").isPresent
             coverage = covered

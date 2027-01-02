@@ -11,7 +11,8 @@ aiohttp: `pip install -r requirements.txt` in the folder above), `ffmpeg`, `ffpr
 
 **test**: each test class in a Java of its own with a new `DATA_DIR`, its network kept to this machine (macOS: `sandbox-exec`; Linux: `unshare`,
 where the system allows it without rights; the first line says which), ended after 240 s. `-PtestForks=8`: how many at a time.
-`-Ptests="test_turns ReTest"`: only classes with these words in their names. `-Pword=x`: only their tests with this word. `-Pcoverage`: which
+`-Ptests="test_turns ReTest"`: only classes with these words in their names. `-Pword=x`: only their tests with this word. `-Ppart=2/4`: the
+second of four parts, as GitHub's checks do it. `-Pcoverage`: which
 lines and branches of each server file ran, as a table and in `build/reports/coverage.json`, with the fields of the Python server's
 `tools/covered.py` and under its file names. Results: `*/build/test-results/eachClass/`.
 
