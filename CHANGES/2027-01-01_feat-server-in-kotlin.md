@@ -24,7 +24,7 @@ Prompts summary: the source of the server in Kotlin belongs in this repository, 
 - `ruff format --check .`, `ruff check .`, and this repository's 4,042 Python tests, in a closed sandbox: 4,019 pass. The other 23 (`test_outward.ByOtherMeans`, one of `test_meters`)
   need what it forbids, and fail there on `main` too.
 - An update's list of files (`make_release.app_files`) has nothing of `server-kotlin/`.
-- The program for Linux (x64) was built from this folder with `tools/linux.sh`. The Gradle build and its tests run on GitHub before this is merged.
+- The program for Linux (x64) was built from this folder with `tools/linux.sh`. The Gradle build passed on GitHub before the merge: 4,198 tests, none failed, 27 skipped.
 
 ## Files modified
 `server-kotlin/` (new), `.dockerignore`, `docs/credits.md`, `renovate.json`, `pyproject.toml`, `CLAUDE.md`
