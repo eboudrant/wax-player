@@ -5,6 +5,7 @@ import io
 import json
 import re
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -47,6 +48,9 @@ class Guests(test_jam.Jams):
         self.addCleanup(out.__exit__, None, None, None)
 
     def raw(self, method, path, body=None, secret="", **more):
+        until = time.perf_counter() + 2
+        while path.startswith("/jam/search") and door._heavy._now and time.perf_counter() < until:
+            time.sleep(0.002)  # the search before has its answer a moment before its place is free, and there are two places
         c = http.client.HTTPConnection(*self.server.server_address, timeout=10)
         h = {**({"Cookie": f"{door.PASS}={secret}"} if secret else {}), **(JSON if body is not None else {}), **more}
         try:
