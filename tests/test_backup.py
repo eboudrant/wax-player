@@ -97,6 +97,74 @@ class BackupTest(unittest.TestCase):
         left = sorted(p.name for p in config.BACKUP_DIR.iterdir())
         self.assertEqual(left, ["my-notes.zip", "wax-player-backup-20260103-030000.zip", "wax-player-backup-20260104-030000.zip"])
 
+    def test_a_clock_that_ran_ahead_costs_no_backup(self):
+        """Its names are the newest for years: each true one went at the next run."""
+        day, start = 86400, 1798900000  # January 2027
+
+        def name(at):
+            return time.strftime(f"{backup.PREFIX}%Y%m%d-%H%M%S.zip", time.localtime(at))
+
+        ahead = [name(start + 1500 * day + n * day) for n in range(30)]
+        true = [name(start - n * day) for n in range(30, 0, -1)]
+
+        def check(there, run):
+            for n in range(1, 4):  # a new one each day
+                with mock.patch.object(time, "time", return_value=start + n * day):
+                    there.append(name(start + n * day))
+                    run(30)
+                    self.assertEqual(sorted(there), sorted(true[n:] + [name(start + d * day) for d in range(1, n + 1)] + ahead))
+            with mock.patch.object(time, "time", return_value=5 * day):  # never set: 1970
+                was = sorted(there)
+                there.append(name(5 * day))
+                run(30)
+                run(5)
+                self.assertEqual(sorted(there), sorted([*was, name(5 * day)]))
+            with mock.patch.object(time, "time", return_value=start + 2000 * day):  # their day has come
+                run(30)
+                self.assertEqual(sorted(there), ahead)
+
+        drive = true + ahead
+        files = mock.patch.object(backup.gdrive, "list_backups", lambda: [{"name": n, "id": n} for n in drive])
+        with files, mock.patch.object(backup.gdrive, "delete", drive.remove):
+            check(drive, backup.prune_drive)
+
+        folder = Path(self.tmp.name) / "many"
+        folder.mkdir()
+
+        class Folder(list):
+            """The names in the folder, as a list."""
+
+            def append(self, n):
+                (folder / n).write_bytes(b"x")
+
+            def __iter__(self):
+                return iter(p.name for p in folder.iterdir())
+
+        for n in true + ahead:
+            (folder / n).write_bytes(b"x")
+        check(Folder(), lambda keep: backup.prune(folder, keep))
+
+    def test_of_those_ahead_as_many_stay(self):
+        names = [f"{backup.PREFIX}209{n}0101-000000.zip" for n in range(5)]
+        self.assertEqual([names[i] for i in backup._old(names, 2)], names[2:])
+        self.assertEqual(backup._old(names, 0), [])
+
+    def test_a_backup_is_on_the_disk_before_it_has_its_name_and_before_one_is_removed(self):
+        steps = []
+        real, replace = backup._on_disk, Path.replace
+        with (
+            mock.patch.object(backup, "_on_disk", lambda p, files=False: (steps.append(f"kept {p.suffix}"), real(p, files))),
+            mock.patch.object(Path, "replace", lambda p, to: (steps.append(f"named {to.suffix}") if to.suffix == ".zip" else None, replace(p, to))[1]),
+            mock.patch.object(backup, "prune", lambda *a, **k: steps.append("prune")),
+        ):
+            backup.run()
+            self.assertEqual(steps, ["kept .part", "named .zip", "kept ", "prune"])
+            steps.clear()
+            with mock.patch.object(backup, "_on_disk", side_effect=OSError("the disk is full")), self.assertRaises(backup.BackupError):
+                backup.run()
+        self.assertEqual(steps, [], "one that could not be kept has no name, and no other one goes for it")
+        self.assertEqual(len(list(config.BACKUP_DIR.glob(".*.part"))), 0)
+
     def test_run_and_settings(self):
         backup.save_settings(keep=5, time="04:15")
         r = backup.run()

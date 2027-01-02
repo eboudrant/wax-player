@@ -311,7 +311,7 @@ class DriveTest : TestCase() {
         listed.add(dictOf("id" to "new", "name" to "wax-player-backup-20200101-030000.zip"))
         patch(gdrive, "listBackups", { wait: Any? -> listed }) { _ -> patch(gdrive, "delete") { gone ->
             assertEqual(backup.pruneDrive(5, spare = listOf("new")), 1)
-            gone.assertCalledOnceWith("i1")
+            gone.assertCalledOnceWith("i6")
         } }
         connect()
         patch(gdrive, "upload", returnValue = dictOf("id" to "new")) { _ -> patch(gdrive, "delete") { gone ->
@@ -319,7 +319,7 @@ class DriveTest : TestCase() {
                 backup.saveSettings("drive_on" to true, "local_on" to false, "drive_keep" to 5)
                 backup.run()
             }
-            gone.assertCalledOnceWith("i1")
+            gone.assertCalledOnceWith("i6")
         } }
     }
 
@@ -490,6 +490,34 @@ class AnswersTest : TestCase() {
 
     fun code(vararg more: Pair<String, Any?>) {
         gdrive._pending.putAll(dictOf("user_code" to "U", "verification_url" to "v", "device_code" to "d", "interval" to 0, "expires" to time.time() + 60, *more))
+    }
+
+    @Test fun test_a_file_that_cannot_be_read_is_never_written_over() {
+        val f = data / "google-drive.json"
+        val kept = json.dumps(dictOf("client_id" to CLIENT, "client_secret" to "s", "refresh_token" to "r", "access_token" to "a", "expires" to 1)).encode()
+        val other = "9-other.apps.googleusercontent.com"
+        val ways = listOf<() -> Any?>(
+            { gdrive.setClient(other, "x") }, { gdrive.startConnect() }, { gdrive.pollOnce() }, { gdrive.disconnect() }, { gdrive._token() }, { gdrive._folder() },
+        )
+        code()
+        for (content in listOf(kept.cut(0, 40), b("[1]"))) {
+            f.writeBytes(content)
+            for (way in ways) {
+                val e = assertRaises<gdrive.DriveError> { way() }
+                assertEqual(Pair(e.status, f.readBytes().decode()), Pair(503, content.decode()))
+                assertIn("try again", str(e))
+            }
+            assertFalse(gdrive.state()["connected"], "to show something it is as if there were none")
+        }
+        f.unlink()
+        f.mkdir()
+        for (way in ways) {
+            assertRaises<gdrive.DriveError> { way() }
+        }
+        assertTrue(f.isDir())
+        f.rmdir()
+        gdrive.setClient(other, "x")  // no file at all is a beginning
+        assertEqual(gdrive._load()["client_id"], other)
     }
 
     @Test fun test_a_credentials_file_that_says_nothing_is_none() {

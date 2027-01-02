@@ -98,6 +98,65 @@ open class BackupTest : TestCase() {
         assertEqual(left, listOf("my-notes.zip", "wax-player-backup-20260103-030000.zip", "wax-player-backup-20260104-030000.zip"))
     }
 
+    /** Its names are the newest for years: each true one went at the next run. */
+    @Test fun test_a_clock_that_ran_ahead_costs_no_backup() {
+        val day = 86400.0; val start = 1798900000.0  // January 2027
+
+        fun name(at: Double) = time.strftime("${backup.PREFIX}%Y%m%d-%H%M%S.zip", time.localtime(at))
+
+        val ahead = (0 until 30).map { n -> name(start + 1500 * day + n * day) }
+        val true_ = (30 downTo 1).map { n -> name(start - n * day) }
+
+        fun check(there: () -> List<String>, add: (String) -> Unit, run: (Int) -> Unit) {
+            for (n in 1 until 4) {  // a new one each day
+                patch(time, "time", returnValue = start + n * day) { _ ->
+                    add(name(start + n * day))
+                    run(30)
+                    assertEqual(there().sorted(), (true_.drop(n) + (1..n).map { d -> name(start + d * day) } + ahead).sorted())
+                }
+            }
+            patch(time, "time", returnValue = 5 * day) { _ ->  // never set: 1970
+                val was = there()
+                add(name(5 * day))
+                run(30)
+                run(5)
+                assertEqual(there().sorted(), (was + name(5 * day)).sorted())
+            }
+            patch(time, "time", returnValue = start + 2000 * day) { _ ->  // their day has come
+                run(30)
+                assertEqual(there().sorted(), ahead)
+            }
+        }
+
+        val drive = (true_ + ahead).toMutableList()
+        patch(gdrive, "listBackups", { wait: Any? -> drive.map { n -> dictOf("id" to n, "name" to n) } }) { _ -> patch(gdrive, "delete", { n: Any? -> drive.remove(n) }) { _ ->
+            check({ drive.toList() }, { n -> drive.add(n) }, { keep -> backup.pruneDrive(keep) })
+        } }
+        val folder = Path(tmp.name) / "many"
+        folder.mkdir()
+        for (n in true_ + ahead) {
+            (folder / n).writeBytes(b("x"))
+        }
+        check({ folder.iterdir().map { p -> p.name } }, { n -> (folder / n).writeBytes(b("x")) }, { keep -> backup.prune(folder, keep) })
+    }
+
+    @Test fun test_of_those_ahead_as_many_stay() {
+        val names = (0 until 5).map { n -> "${backup.PREFIX}209${n}0101-000000.zip" }
+        assertEqual(backup._old(names, 2).map { i -> names[i] }, names.drop(2))
+        assertEqual(backup._old(names, 0), listOf<Int>())
+    }
+
+    @Test fun test_one_that_cannot_be_kept_has_no_name_and_no_other_goes_for_it() {
+        backup.run()
+        backup.saveSettings("keep" to 5)
+        val was = config.BACKUP_DIR.iterdir().map { p -> p.name }.sorted()
+        patch(backup, "_onDisk", sideEffect = OSError("the disk is full")) { _ -> patch(backup, "prune") { prune ->
+            assertRaises<backup.BackupError> { backup.run() }
+            prune.assertNotCalled()
+        } }
+        assertEqual(config.BACKUP_DIR.iterdir().map { p -> p.name }.sorted(), was)
+    }
+
     @Test fun test_run_and_settings() {
         backup.saveSettings("keep" to 5, "time" to "04:15")
         val r = backup.run()

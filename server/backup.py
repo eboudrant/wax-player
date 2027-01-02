@@ -214,7 +214,9 @@ def make_zip(dest_dir: Path, prefix: str = PREFIX, include_library: bool | None 
     tmp = dest_dir / f".{final.name}.part"
     try:
         _write_zip(tmp, library_db if include_library else None, user_db)
+        _on_disk(tmp)
         tmp.replace(final)
+        _on_disk(dest_dir)
     except BaseException:
         tmp.unlink(missing_ok=True)  # half written (a full disk): not left there
         raise
@@ -256,11 +258,26 @@ def _write_zip(tmp: Path, library_db: Path | None, user_db: Path) -> None:
             z.writestr(about, json.dumps(manifest, indent=2), compress_type=zipfile.ZIP_DEFLATED)
 
 
+CLOCK_SET = 1767225600  # 1 January 2026: a clock that says an earlier day was never set
+
+
+def _old(names: list[str], keep: int) -> list[int]:
+    """Which of these backups are more than the newest `keep`, by their place in the list. A name from more than a day ahead was given while the clock ran
+    ahead: it pushes no other one out, and until its day has come `keep` of such names stay beside the others, the nearest. With a clock that was
+    never set nearly every name is ahead: then none of them is removed."""
+    if keep <= 0:
+        return []
+    tomorrow = time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() + 86400))
+    by_day = sorted(range(len(names)), key=lambda i: names[i])
+    ahead = [i for i in by_day if names[i][-19:-4] > tomorrow]
+    return [i for i in by_day if i not in ahead][:-keep] + (ahead[keep:] if time.time() > CLOCK_SET else [])
+
+
 def prune(dest_dir: Path, keep: int, prefix: str = PREFIX, spare: tuple[Path, ...] = ()) -> int:
-    """Keep the newest `keep` backups of that kind in dest_dir (only wax-player's own zips are ever removed), and those to `spare`: the one
+    """Keep the newest `keep` backups of that kind in dest_dir (`_old`; only wax-player's own zips are ever removed), and those to `spare`: the one
     just made, as with a clock that is behind its name is not the newest."""
-    found = sorted(p for p in dest_dir.glob(f"{prefix}*.zip") if NAME.match(p.name))
-    old = [p for p in (found[:-keep] if keep > 0 else []) if p not in spare]
+    found = [p for p in dest_dir.glob(f"{prefix}*.zip") if NAME.match(p.name)]
+    old = [found[i] for i in _old([p.name for p in found], keep) if found[i] not in spare]
     for p in old:
         p.unlink(missing_ok=True)
     return len(old)
@@ -330,9 +347,8 @@ _drive_cache: dict = {}
 
 def prune_drive(keep: int, spare: tuple = ()) -> int:
     """Keep the newest `keep` backups on the Drive (only wax-player's own backup names; safety copies stay local), and the ids to `spare`, as in `prune`."""
-    found = sorted((f for f in gdrive.list_backups() if NAME.match(f["name"]) and f["name"].startswith(PREFIX)), key=lambda f: f["name"])
-    old = found[:-keep] if keep > 0 else []
-    old = [f for f in old if f["id"] not in spare]
+    found = [f for f in gdrive.list_backups() if NAME.match(f["name"]) and f["name"].startswith(PREFIX)]
+    old = [found[i] for i in _old([f["name"] for f in found], keep) if found[i]["id"] not in spare]
     for f in old:
         gdrive.delete(f["id"])
     return len(old)

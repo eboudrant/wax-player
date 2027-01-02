@@ -224,6 +224,75 @@ class DigestsTest {
         }
     }
 
+    private fun python(program: String, vararg args: Any): String {
+        val p = ProcessBuilder(listOf("python3", "-I", "-c", program) + args.map { it.toString() }).redirectErrorStream(true).start()
+        val said = p.inputStream.readBytes().decodeToString().trim()
+        assertEquals(said, 0, p.waitFor())
+        return said
+    }
+
+    /** The form for files and archives of more than 2 GB, with a limit of 1,000 bytes in their place: each of the two reads what the other one wrote. */
+    @Test
+    fun zip_with_large_numbers() {
+        val limit = zipfile.ZIP64_LIMIT
+        with_(tempfile.TemporaryDirectory()) { tmp ->
+            val (ours, theirs) = Path(tmp) / "ours.zip" to Path(tmp) / "theirs.zip"
+            val noise = ByteArray(5000) { (it * 7919 % 251).toByte() }
+            (Path(tmp) / "noise").writeBytes(noise)
+            zipfile.ZIP64_LIMIT = 1000
+            try {
+                with_(zipfile.ZipFile(ours, "w", compression = zipfile.ZIP_DEFLATED)) { z ->
+                    z.writestr("first", "1")
+                    z.write(Path(tmp) / "noise", "packed")
+                    z.write(Path(tmp) / "noise", "as it is", compressType = zipfile.ZIP_STORED)
+                    z.writestr("nearly", ByteArray(980))
+                    z.writestr("last", "2")
+                    assertThrows(zipfile.LargeZipFile::class.java) {
+                        z.write(Path("/dev/zero"), "never ends")
+                    }
+                }
+            } finally {
+                zipfile.ZIP64_LIMIT = limit
+            }
+            val names = listOf("first", "packed", "as it is", "nearly", "last")
+            fun look(archive: Path) = with_(zipfile.ZipFile(archive)) { z ->
+                assertEquals(names, z.namelist().take(5))
+                assertEquals(listOf(1L, 5000L, 5000L, 980L, 1L), names.map { z.getinfo(it).fileSize })
+                for (n in listOf("packed", "as it is")) assertTrue(z.read(n).contentEquals(noise))
+                assertEquals("1" to "2", z.read("first").decode() to z.read("last").decode())
+                for (n in names) assertEquals(z.getinfo(n).fileSize, Path(z.extract(n, Path(tmp) / "to")).stat().stSize)
+            }
+            look(ours)
+            val reads = "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); n = z.namelist()[:5]; print(n == ['first', 'packed', 'as it is', 'nearly', 'last'], " +
+                "z.read('packed') == z.read('as it is') == open(sys.argv[2], 'rb').read(), [z.getinfo(x).file_size for x in n], len(z.read('last')))"
+            assertEquals("True True [1, 5000, 5000, 980, 1] 1", python(reads, ours, Path(tmp) / "noise"))
+            val writes = "import sys, zipfile; zipfile.ZIP64_LIMIT = 1000; z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED); z.writestr('first', '1'); z.write(sys.argv[2], 'packed'); " +
+                "z.write(sys.argv[2], 'as it is', zipfile.ZIP_STORED); z.writestr('nearly', bytes(980)); z.writestr('last', '2'); z.close()"
+            python(writes, theirs, Path(tmp) / "noise")
+            look(theirs)
+            // behind something else, as Python reads it too
+            val moved = Path(tmp) / "moved.zip"
+            moved.writeBytes(ByteArray(300) + theirs.readBytes())
+            look(moved)
+            // more files than two bytes can count
+            val many = Path(tmp) / "many.zip"
+            python("import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], 'w'); [z.writestr(str(n), b'') for n in range(66000)]; z.close()", many)
+            with_(zipfile.ZipFile(many)) { z -> assertEquals(66000 to "65999", z.namelist().size to z.namelist().last()) }
+            with_(zipfile.ZipFile(many, "w")) { z -> for (n in 0 until 66000) z.writestr("$n", "") }
+            assertEquals("66000 65999", python("import sys, zipfile; n = zipfile.ZipFile(sys.argv[1]).namelist(); print(len(n), n[-1])", many))
+            // cut, or with numbers that cannot be
+            val whole = theirs.readBytes()
+            for (at in listOf(whole.size - 22 - 76 + 40, whole.size - 22 - 76 + 48)) {
+                for (b in listOf(0x7f, 0xff)) {
+                    val changed = whole.copyOf()
+                    changed[at + 7] = b.toByte()
+                    moved.writeBytes(changed)
+                    assertThrows(zipfile.BadZipFile::class.java) { zipfile.ZipFile(moved) }
+                }
+            }
+        }
+    }
+
     /** Empty files and folders, and a file that is not there, which leaves the archive as it was. */
     @Test
     fun zip_of_nothing() {
