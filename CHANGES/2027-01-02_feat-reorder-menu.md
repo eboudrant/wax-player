@@ -12,6 +12,7 @@ Prompts summary: "Fix it next": "Move up" and "Move down" in a menu.
 
 ## Changes
 - `static/js/linedrag.js`: `tapped`, the menu (`MoveMenu`), which the three lists share. `playlists.js`, `profiles.js`, `albumsets.js`, `onedisc.js` use it.
+- When a move was not saved, the focus goes back to the line's dots, unless somebody has gone on meanwhile (`PopMenu.undone`).
 - A screen reader hears the new place of a disc as well. "Move up" and "Move down" in Up next come from the texts too.
 
 ## Verification
