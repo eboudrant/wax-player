@@ -244,6 +244,8 @@ failed or was left; Update and Go back, LAN only, confirmed, ask the launcher (S
 the player's poll pauses via `Player.calibrating`, the music comes back after).
 Backlog from the owner: settings page to configure the scan folder(s), several folders; persist the play queue across
 restarts; Screenshot Tests with fake data only (no real library content in the public repo).
+User guide: `manual/guide.md`, a booklet of the server and the web app (`python3 manual/make.py --pdf`). Who changes a word, a place or a function of the web app that it tells corrects it in the same pull request (`tests/test_manual.py`).
+
 Demo site (GitHub Pages): `demo/` (service worker `sw.js` + `fake-api.js` over `demo-data.js`: the sixty
 invented albums of `demo-albums.js`, their covers drawn there; no real name in it, owner decision; no sound, the pretend devices only move a clock; the README's pictures (`docs/pictures/`) by `tools/readme_pictures.js`; the
 screenshot tests keep the invented `fake-data.js`), and the Synology guide as a page (`/install/`: `demo/guide.py` makes it from
