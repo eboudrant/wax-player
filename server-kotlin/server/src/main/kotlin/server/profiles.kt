@@ -275,6 +275,8 @@ CREATE TABLE IF NOT EXISTS u.profiles (
         "theme" to "theme_profiles",
         "meter_look" to "meter_look_profiles",
         "cover_colors" to "cover_colors_profiles",
+        "tab_order" to "tab_order_profiles",  // not in Python (server/orders.kt)
+        "tag_order" to "tag_order_profiles",
     )
 
     /** What this profile chose, None when nothing. */
