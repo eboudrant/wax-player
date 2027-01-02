@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS u.album_labels (
     released   TEXT NOT NULL DEFAULT '',    -- the date of the release they are from, as MusicBrainz gives it
     checked_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS u.hidden_labels (  -- not in Python: left out of the list, for everybody
+    label      TEXT PRIMARY KEY,            -- what it is known by (`one`)
+    name       TEXT NOT NULL,
+    hidden_at  REAL NOT NULL
+);
 """
 
     val _ID = re.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -208,8 +213,39 @@ CREATE TABLE IF NOT EXISTS u.album_labels (
         return (_byAlbum(album)[album] ?: mapOf()).map { (i, name) -> dictOf("id" to i, "name" to name) }
     }
 
-    /** Every label with the numbers of its albums, those with the most first. Its name is the one that most of them have. */
+    /** Every label with the numbers of its albums, those with the most first, without those that are hidden. Its name is the one that most of them have. */
     fun listing(): List<Dict> {
+        val away = database.query("SELECT label FROM u.hidden_labels").map { r -> r.str("label") }.toSet()
+        return if (away.isEmpty()) _all() else _all().filter { l -> l.str("id") !in away }
+    }
+
+    /** Not in Python. Those that are left out of `listing`, by name, each with how many albums it has now. */
+    fun hidden(): List<Dict> {
+        val rows = database.query("SELECT label, name FROM u.hidden_labels ORDER BY name COLLATE NOCASE, label")
+        if (rows.isEmpty()) {
+            return listOf()
+        }
+        val count = _all().associate { l -> l.str("id") to l["count"] }
+        return rows.map { r -> dictOf("id" to r["label"], "name" to r["name"], "count" to (count[r.str("label")] ?: 0)) }
+    }
+
+    /** Hides a label of the list, or shows it again. False: there is none of this id. */
+    fun hide(label: String, away: Boolean): Boolean {
+        val name = if (away) (_all().firstOrNull { l -> l["id"] == label } ?: return false).str("name") else ""
+        val changed = database.lock().hold {
+            val c = database.conn()
+            val n = if (away) c.execute("INSERT OR IGNORE INTO u.hidden_labels (label, name, hidden_at) VALUES (?, ?, ?)", label, name, time.time()).rowcount
+                else c.execute("DELETE FROM u.hidden_labels WHERE label = ?", label).rowcount
+            c.commit()
+            n.toLong() > 0
+        }
+        if (changed) {
+            _changed()  // `labels_turn`: the others read the list again
+        }
+        return changed || away  // hidden already is no fault; shown again, it has to have been hidden
+    }
+
+    fun _all(): List<Dict> {
         val albums: MutableMap<String, MutableList<Long>> = linkedMapOf()
         val names: MutableMap<String, Counter<String>> = linkedMapOf()
         for ((album, mine) in _byAlbum().entries.sortedBy { it.key }) {

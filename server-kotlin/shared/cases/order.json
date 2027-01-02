@@ -1,0 +1,17 @@
+{
+  "about": "The order of the tabs and the tags that a profile chose, when something came or went since. usual: for everybody, own: as it was saved, shown: as it is to be shown. A client that is without the server does the same with what it knows. All invented.",
+  "tabs": [
+    {"name": "nothing chosen", "usual": ["albums", "artists", "tags"], "own": [], "shown": ["albums", "artists", "tags"]},
+    {"name": "another order", "usual": ["albums", "artists", "tags"], "own": ["tags", "albums", "artists"], "shown": ["tags", "albums", "artists"]},
+    {"name": "a new tab comes after the one before it", "usual": ["albums", "artists", "labels", "tags"], "own": ["tags", "artists", "albums"], "shown": ["tags", "artists", "labels", "albums"]},
+    {"name": "two new ones keep their order", "usual": ["albums", "artists", "labels", "tags", "tracks"], "own": ["artists", "albums"], "shown": ["artists", "labels", "tags", "tracks", "albums"]},
+    {"name": "the first one is new", "usual": ["albums", "artists"], "own": ["artists"], "shown": ["albums", "artists"]},
+    {"name": "one that there is no more leaves no hole", "usual": ["albums", "tags"], "own": ["tags", "labels", "albums"], "shown": ["tags", "albums"]}
+  ],
+  "tags": [
+    {"name": "nothing chosen", "usual": ["rain", "late night"], "own": [], "shown": ["rain", "late night"]},
+    {"name": "a new tag comes at the end", "usual": ["new", "rain", "late night"], "own": ["late night", "rain"], "shown": ["late night", "rain", "new"]},
+    {"name": "one that is used no more leaves no hole", "usual": ["rain", "sea"], "own": ["sea", "late night", "rain"], "shown": ["sea", "rain"]},
+    {"name": "capitals make another tag", "usual": ["Rain", "rain"], "own": ["rain"], "shown": ["rain", "Rain"]}
+  ]
+}
