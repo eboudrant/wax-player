@@ -2092,11 +2092,13 @@ test.describe('Browse', () => {
     await expect(item('Usual order')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(playlists).toBeFocused();
-    await expect(playlists).toHaveAccessibleDescription('Hold or right-click to change the order');
+    await expect(playlists).toHaveAccessibleDescription('Hold, right-click or press Shift+F10 to change the order');
     await page.keyboard.press('Shift+F10');
     await item('Usual order').press('Enter');
     await expect(tabsSeen(page).first()).toHaveText('Albums');
     await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(page.locator('#order-say')).toHaveText('Playlists, 2 of 8');
+    await expect(playlists).not.toHaveAttribute('aria-expanded');
 
     await page.mouse.move(...await middle(tagsSeen(page).last()));
     await page.mouse.down();
@@ -2105,6 +2107,9 @@ test.describe('Browse', () => {
     await expect(item('Move right')).toHaveAttribute('aria-disabled', 'true');
     await item('Move left').press('Enter');
     await expect(tagsSeen(page)).toHaveText([/late night/, /sea/, /rain/]);
+    await page.evaluate(() => { allTags = allTags.filter(t => t.tag !== 'sea'); renderChips(); });  // its last album lost it, on another device
+    await item('Move right').click();
+    await expect(tagsSeen(page)).toHaveText([/late night/, /rain/]);
     await page.mouse.click(5, 300);
     await expect(page.locator('.pop-menu')).toHaveCount(0);
     await page.locator('#library-chips > *', { hasText: 'Liked' }).click({ button: 'right' });

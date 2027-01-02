@@ -103,11 +103,12 @@ const Order = (() => {
   function menu(what, first) {
     const key = keyOf(first), again = () => [...box(what).querySelectorAll(ITEM[what])].find(el => keyOf(el) === key);  // the tags may be drawn again meanwhile
     PopMenu.toggle(first, `order:${key}`, () => {
-      const el = again(), seen = _seen(what), at = seen.indexOf(el);
+      const el = again(), seen = _seen(what), at = seen.indexOf(el);  // -1: the tag went while its menu was open
+      const go = to => { if (again()) move(what, again(), to); };
       return [
-        { name: say('order.left'), icon: 'bi-arrow-left', stays: true, off: at <= 0, run: () => move(what, el, at - 1) },
-        { name: say('order.right'), icon: 'bi-arrow-right', stays: true, off: at === seen.length - 1, run: () => move(what, el, at + 1) },
-        ...(now?.changed?.includes(what) ? [{ name: say('order.usual'), icon: 'bi-arrow-counterclockwise', run: () => _save(what, []) }] : []),
+        { name: say('order.left'), icon: 'bi-arrow-left', stays: true, off: at <= 0, run: () => go(at - 1) },
+        { name: say('order.right'), icon: 'bi-arrow-right', stays: true, off: at < 0 || at === seen.length - 1, run: () => go(at + 1) },
+        ...(now?.changed?.includes(what) ? [{ name: say('order.usual'), icon: 'bi-arrow-counterclockwise', run: () => { _save(what, []); if (again()) _say(what, again()); } }] : []),
       ];
     }, { again });
   }

@@ -13,6 +13,7 @@ Prompts summary: "Fix it next": "Move up" and "Move down" in a menu.
 ## Changes
 - `static/js/linedrag.js`: `tapped`, the menu (`MoveMenu`), which the three lists share. `playlists.js`, `profiles.js`, `albumsets.js`, `onedisc.js` use it.
 - A screen reader hears the new place of a disc as well. "Move up" and "Move down" in Up next come from the texts too.
+- The order of tabs and tags: a tag that goes while its menu is open, the keys in its description, "Usual order" says the place, and a link to a place does not wait for the order.
 
 ## Verification
 - Page tests on a phone's and a desktop's size for each of the three lists: taps, Enter, the ends, Esc, a drag that opens no menu, an order that was not saved.
