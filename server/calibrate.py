@@ -40,14 +40,20 @@ FORMAT = "1"
 CLICK_TIMES = [float(LEAD + i) for i in range(CLICKS)]
 
 _lock = threading.Lock()
+_making = threading.Lock()  # the click file: two that want it at once would write over each other
 _runs: dict[str, Run] = {}  # udn -> the calibration running on that device
 
 
 def click_file() -> Path:
     """The click track, written once."""
     dest = config.DATA_DIR / "calibration" / f"clicks-{FORMAT}.wav"
-    if dest.exists():
-        return dest
+    with _making:
+        if not dest.exists():
+            _make_clicks(dest)
+    return dest
+
+
+def _make_clicks(dest: Path) -> None:
     frames = bytearray()
     total = LENGTH * RATE
     click_len = int(0.03 * RATE)
@@ -71,7 +77,6 @@ def click_file() -> Path:
         w.setframerate(RATE)
         w.writeframes(bytes(frames))
     tmp.replace(dest)
-    return dest
 
 
 def delays(taps: list[float], start: float) -> list[float]:
