@@ -4,6 +4,7 @@ const { mockApi, ALBUMS } = require('./fixtures');
 
 test('each heart says what it likes, the same before and after', async ({ page }) => {
   await mockApi(page);
+  await page.route('**/api/like', r => r.fulfill({ json: { liked: r.request().postDataJSON().liked } }));
   await page.goto('/#album/1');
   const row = page.locator('#detail-body .track-row').first();
   const heart = row.locator('.heart-btn');
