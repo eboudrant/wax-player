@@ -39,8 +39,8 @@ object outward {
         "busy" to "Too much is being fetched just now",
     )
 
-    /** `why`: one of WHY. Nothing of the address or of the other side's words. */
-    class Refused(val why: String) : Exception(WHY.getValue(why))
+    /** `why`: one of WHY. Nothing of the address or of the other side's words. `status`: its number, when that was no good; not in Python. */
+    class Refused(val why: String, val status: Int = 0) : Exception(WHY.getValue(why))
 
     data class Kind(
         val most: Long,  // bytes, counted as they come and after unpacking
@@ -48,6 +48,7 @@ object outward {
         val whole: Boolean,  // which of the two
         val packed: Boolean,  // gzip is taken
         val room: threading.BoundedSemaphore,  // how many at once
+        val silence: Double? = null,  // not in Python: seconds without a byte, where SILENCE is too long
     )
 
     val _looks = threading.BoundedSemaphore(2)
@@ -58,6 +59,9 @@ object outward {
     val EPISODE = Kind(1_000_000_000, 30.0, false, false, threading.BoundedSemaphore(4))
 
     var SOUND = Kind(600_000_000, 1800.0, true, false, threading.BoundedSemaphore(1))  // all of an episode, for its outline (server/episodewave.py)
+    // not in Python: a radio station, which has no end (server/radiorelay.kt), and one that is tried before it is added. Places of their own: never a podcast's
+    val LIVE = Kind(Long.MAX_VALUE, 10.0, false, false, threading.BoundedSemaphore(2), 15.0)
+    val TRIED_STATION = Kind(1_000_000, 10.0, true, false, threading.BoundedSemaphore(1), 10.0)
     val TELL = Kind(1024, 10.0, true, false, threading.BoundedSemaphore(1))  // not in Python: a message for a relay (server/tell.kt). Of its answer only the status is read
 
     val _SAFE = "".join((0x21 until 0x7F).map { it.toChar().toString() })  // what stays as it is in an address
@@ -288,7 +292,7 @@ object outward {
 
         fun _raw(): ByteArray {
             if (!_kind.whole) {  // an episode may take hours, but each piece has to come in time: not only some byte beside it
-                _line.until = time.monotonic() + SILENCE
+                _line.until = time.monotonic() + minOf(SILENCE, _kind.silence ?: SILENCE)
             }
             val data: ByteArray
             try {
@@ -415,7 +419,7 @@ object outward {
                 throw Refused("gone")
             }
             if (response.status !in listOf(200, 206, 304, 416)) {
-                throw Refused("answer")
+                throw Refused("answer", response.status)
             }
             return Answer(kind, at, line, connection, response)
         } catch (e: Throwable) {

@@ -77,14 +77,19 @@ object radiosound {
         return text.chars_.joinToString("") { c -> if (unicodedata.category(c)[0] in "CZ") " " else c }.split().joinToString(" ").cut(0, TITLE).strip()
     }
 
+    /** Most stations write UTF-8, old ones Latin-1. */
+    fun letters(data: ByteArray): String {
+        return try {
+            data.decode("utf-8")
+        } catch (e: UnicodeError) {
+            data.decode("latin-1")
+        }
+    }
+
     /** `StreamTitle='...';` of what stands between the sound. Every other word in it is left alone. null: nothing is said about a title. */
     fun title(said: ByteArray): String? {
         val bytes = said.cut(0, said.indexOf(0.toByte()).let { n -> if (n < 0) said.size else n })
-        val text = try {
-            bytes.decode("utf-8")
-        } catch (e: UnicodeError) {
-            bytes.decode("latin-1")
-        }
+        val text = letters(bytes)
         val begin = text.indexOf("StreamTitle='")
         if (begin < 0) {
             return null
