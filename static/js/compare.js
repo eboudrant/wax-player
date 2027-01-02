@@ -57,7 +57,7 @@ const Compare = (() => {
   function facts(a, b) {
     const all = {
       year: x => String(x.year || ''), quality: x => x.format || '', tracks: x => say('count.tracks', { n: x.track_count }), length: x => fmtLength(x.duration),
-      genre: _genres, plays: x => say('compare.plays', { n: x.plays || 0 }),
+      genre: _genres, plays: x => say('count.plays', { n: x.plays || 0 }),
       label: x => (x.labels || []).map(l => l.name).join(', '), tags: x => (x.tags || []).join(', '), folder: x => (x.paths || [x.path || x.folder]).filter(Boolean).join('\n'), added: x => (x.added_at ? _day(x.added_at) : ''),
     };
     return Object.entries(all).map(([key, of]) => ({ key, left: of(a), right: of(b) })).filter(f => f.left || f.right).map(f => ({ ...f, same: f.left === f.right }));

@@ -855,7 +855,6 @@ Texts.add('en', {
   'compare.folder': 'Folder',
   'compare.added': 'Added',
   'compare.cover': 'Cover',
-  'compare.plays': { one: '{n} play', other: '{n} plays' },
   'compare.track_name': 'Tracks',
   // spoken only, the name of the table with the label, the tags, the folder
   'compare.facts_name': 'Facts',
