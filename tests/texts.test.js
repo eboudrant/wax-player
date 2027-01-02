@@ -65,6 +65,8 @@ test('index.html says in English what the English texts say', () => {
   for (const [tag] of html.matchAll(/<[^>]*\bdata-say-label="[^>]*>/g)) {
     const [, key] = /data-say-label="([^"]*)"/.exec(tag);
     assert.equal(plain(/aria-label="([^"]*)"/.exec(tag)?.[1] || ''), all.en[key], key);
+    const title = /\btitle="([^"]*)"/.exec(tag);
+    if (title) assert.equal(plain(title[1]), all.en[key], `${key}: the title says the same`);
   }
 });
 
@@ -104,6 +106,7 @@ test('values, numbers, plurals', () => {
   assert.deepEqual([0, 1, 2].map(n => say('b', { n })), ['0 tracks', '1 track', '2 tracks']);
   Texts.use('fr');
   assert.deepEqual([0, 1, 2].map(n => say('b', { n })), ['0 piste', '1 piste', '2 pistes']);
+  assert.equal(Texts.date(new Date(2026, 0, 5), 'day_long'), 'lundi 5 janvier 2026');
   assert.equal(say('c'), 'Only English');
   assert.equal(say('no.such'), 'no.such');
   Texts.add('en', { d: 'Most at {hour} <b>' });
@@ -114,10 +117,12 @@ test('the rules of a language are made once, not for each text', () => {
   const box = page();
   let made = 0;
   const counted = Kind => class extends Kind { constructor(...a) { super(...a); made++; } };
-  box.Intl = { PluralRules: counted(Intl.PluralRules), NumberFormat: counted(Intl.NumberFormat) };
+  box.Intl = { PluralRules: counted(Intl.PluralRules), NumberFormat: counted(Intl.NumberFormat), DateTimeFormat: counted(Intl.DateTimeFormat) };
+  const day = new Date(2026, 0, 5);
+  for (const kind of ['day', 'hour']) box.Texts.date(day, kind);
   box.say('sleep.in_minutes_long', { n: 1 });
   const first = made;
-  for (let n = 0; n < 1000; n++) [box.say('sleep.in_minutes_long', { n }), box.Texts.short(n / 7, n % 2), box.Texts.percent(n / 1000), box.Texts.number(n)];
+  for (let n = 0; n < 1000; n++) [box.say('sleep.in_minutes_long', { n }), box.Texts.short(n / 7, n % 2), box.Texts.percent(n / 1000), box.Texts.number(n), box.Texts.date(day, n % 2 ? 'day' : 'hour')];
   assert.ok(first > 0 && made === first, `${first}, then ${made}`);
 });
 

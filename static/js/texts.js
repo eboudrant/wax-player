@@ -5,12 +5,24 @@
 //  A whole sentence is one text, never glued from pieces: another language has another order. What comes back is plain text: in HTML
 //  it goes through esc(), its values too. A text that a language does not have yet is said in English.
 //    sayHtml(key, values, { hour: v => `<b>${v}</b>` })   the same as HTML: text and values are made safe here, then our own code puts an element round a value
-//  What index.html says itself has its key in data-say (an aria-label: data-say-label), and its English words, which a test compares.
-//  Numbers and dates: Texts.number, Texts.percent, and Texts.locale() for toLocaleDateString.
+//  What index.html says itself has its key in data-say (an aria-label, and a title with the same words: data-say-label), and its English words, which a test compares.
+//  Numbers and dates: Texts.number, Texts.percent, Texts.date (each way to write one is made once: a new one goes in DATES).
 //  `?texts=long` in the address shows a made-up language: what stays plain English there is not in the texts yet, what is cut off has too little room.
 // ─────────────────────────────────────────────────────────────────
 const Texts = (() => {
   const LONG = 'en-XA';  // the made-up one: the usual name for it
+  // How a date or a time of day is written, by name: for Texts.date
+  const DATES = {
+    day: { day: 'numeric', month: 'short' },
+    day_year: { day: 'numeric', month: 'short', year: 'numeric' },
+    day_long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+    weekday_day: { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
+    weekday: { weekday: 'short' },
+    month: { month: 'short' },
+    month_year: { month: 'short', year: 'numeric' },
+    month_long: { month: 'long', year: 'numeric' },
+    hour: { hour: 'numeric' },
+  };
   const words = {};  // language: { key: a text, or its forms }
   const rules = {};  // language: its plurals and its numbers, made once: a list says a text for each of its lines
   let language = 'en';
@@ -30,7 +42,7 @@ const Texts = (() => {
       const at = localeOf(lang);
       const short = least => new Intl.NumberFormat(at, { useGrouping: false, minimumFractionDigits: least, maximumFractionDigits: 1 });
       rules[lang] = {
-        at, plural: new Intl.PluralRules(lang), number: new Intl.NumberFormat(at), percent: new Intl.NumberFormat(at, { style: 'percent' }), short: [short(0), short(1)],
+        at, plural: new Intl.PluralRules(lang), number: new Intl.NumberFormat(at), percent: new Intl.NumberFormat(at, { style: 'percent' }), short: [short(0), short(1)], dates: {},
       };
     }
     return rules[lang];
@@ -68,7 +80,10 @@ const Texts = (() => {
   /** What index.html says itself, in the language: its own words are English. */
   function still(root = document) {
     for (const el of root.querySelectorAll('[data-say]')) el.textContent = say(el.dataset.say);
-    for (const el of root.querySelectorAll('[data-say-label]')) el.setAttribute('aria-label', say(el.dataset.sayLabel));
+    for (const el of root.querySelectorAll('[data-say-label]')) {
+      el.setAttribute('aria-label', say(el.dataset.sayLabel));
+      if (el.title) el.title = say(el.dataset.sayLabel);  // the same words, when the pointer rests on it
+    }
   }
 
   function use(name) {
@@ -83,7 +98,11 @@ const Texts = (() => {
     percent: share => rulesOf(spoken()).percent.format(share),
     /** For a number before a unit: 1.5 -> "1.5", 1000 -> "1000"; 2 -> "2", or "2.0" with `least` 1. */
     short: (n, least = 0) => rulesOf(spoken()).short[least].format(n),
-    locale: () => rulesOf(spoken()).at,
+    /** `kind`: one of DATES. 'day' -> "Jan 5" */
+    date(d, kind) {
+      const { at, dates } = rulesOf(spoken());
+      return (dates[kind] ||= new Intl.DateTimeFormat(at, DATES[kind])).format(d);
+    },
   };
 })();
 
