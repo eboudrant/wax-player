@@ -540,8 +540,8 @@ object scanner {
                 }
             }
 
-            if (words != null && lyrics.scanned(found.keys, words)) {  // not in Python: also when no track is new
-                untold = _grouped
+            if (words != null) {  // not in Python: also when no track is new
+                lyrics.scanned(found.keys, words) { untold = _grouped }
             }
             val files = len(found)
             found = mutableMapOf(); known.forget()  // not as Python: nothing looks at them any more, and the steps below read the library anew

@@ -167,6 +167,18 @@ class ScanTest : TestCase() {
         assertEqual(kinds(), mapOf<String, String>())
     }
 
+    @Test fun test_they_come_in_pieces_and_what_is_written_down_is_told() {
+        lyrics.turnOn(true)
+        scanner.scan()
+        val found = lyrics.Found()
+        for (n in listOf("Album/01 Boats.lrc", "Album/02 Tide.lrc")) found.see(n)
+        val tracks = listOf("Album/01 Boats.flac") + (0 until 600).map { n -> "No/$n.flac" } + listOf("Album/02 Tide.mp3")
+        var told = 0
+        lyrics.scanned(tracks, found) { told += 1 }
+        assertEqual(Pair(told, kinds().size), Pair(2, 2))
+        assertEqual(found.files.size, 0)
+    }
+
     @Test fun test_they_are_told_also_when_the_scan_breaks_off_after_it() {
         lyrics.turnOn(true)
         scanner.scan()

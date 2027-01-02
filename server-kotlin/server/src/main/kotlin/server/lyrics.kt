@@ -87,9 +87,9 @@ CREATE TABLE IF NOT EXISTS lyrics (
     }
 
     /** After a scan: of these files, which it found, who has lyrics now? Only tracks of the library count: there are files that are not played, or not read yet.
-     * True: something changed. A track that was not looked at keeps what it had. */
-    fun scanned(tracks: Collection<String>, found: Found): Boolean {
-        var changed = false
+     * `changed` is called as soon as something is written down, as the next piece may fail. A track that was not looked at keeps what it had. */
+    fun scanned(tracks: Collection<String>, found: Found, changed: () -> Unit) {
+        var any = false
         for (some in tracks.chunked(500)) {  // written down as they come: with a large library all of them would take a lot of memory
             val new = mutableListOf<List<Any?>>(); val gone = mutableListOf<List<Any?>>()
             val marks = ",".join(List(some.size) { "?" })
@@ -109,23 +109,23 @@ CREATE TABLE IF NOT EXISTS lyrics (
             }
             database.lock().hold {
                 if (!ready()) {  // turned off while it scanned
-                    return false
+                    return
                 }
                 val c = database.conn()
                 c.executemany("INSERT INTO lyrics (path, file, kind) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET file = excluded.file, kind = excluded.kind", new)
                 c.executemany("DELETE FROM lyrics WHERE path = ?", gone)
                 c.commit()
             }
-            changed = true
+            any = true
+            changed()
         }
         found.files.clear()  // nobody looks at them any more, and the scan goes on
-        if (changed) {
+        if (any) {
             database.lock().hold {
                 database.conn().execute("DELETE FROM lyrics WHERE path NOT IN (SELECT path FROM tracks)")
                 database.conn().commit()
             }
         }
-        return changed
     }
 
     // ── what an answer says of a track ────────────────────────
