@@ -9,10 +9,10 @@ NAME="wax-smoke-$$"
 VOL="$NAME-data"  # a named volume: on Docker Desktop a shared host folder gives new files to root
 trap 'docker logs "$NAME" 2>&1 | tail -40; docker rm -f "$NAME" >/dev/null 2>&1; docker volume rm "$VOL" "$VOL-backup" >/dev/null 2>&1; rm -rf "$WORK" 2>/dev/null || sudo rm -rf "$WORK"' EXIT
 
-# the server's user: the container's first process is the launcher, root (launcher/launcher.py)
+# the server's user: the container's first process is the launcher, root (launcher/launcher.py). The Kotlin server calls itself wax-player
 server_ids() {
   docker exec "$NAME" sh -c 'for p in /proc/[0-9]*; do
-    case "$(tr "\0" " " < "$p/cmdline" 2>/dev/null)" in /usr/local/bin/python3*/server.py*) stat -c %u:%g "$p"; exit ;; esac; done'
+    case "$(tr "\0" " " < "$p/cmdline" 2>/dev/null)" in /usr/local/bin/python3*/server.py*|wax-player*) stat -c %u:%g "$p"; exit ;; esac; done'
 }
 
 mkdir -p "$WORK/music/Artist - Album"
