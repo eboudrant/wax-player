@@ -5,7 +5,7 @@ The owner: "make sure all the readme and doc are up to date with kotlin". What i
 stays as it is until a release has the Kotlin server.
 
 ## Changes
-- `README.md`: a line for developers about `server-kotlin/`. And an old mistake: it said that AAC is not read.
+- `README.md`: a line for developers about `server-kotlin/`. And an old mistake: it said that AAC is not read, as `docs/using.md` did.
 - `docs/development.md`: which server is which, where a fix and a new feature go, and the check on GitHub. `docs/README.md`, `docs/PLAN.md`, `SECURITY.md`, `shared/README.md`: a line each.
 - `server-kotlin/README.md`, `BUILD.md`: GitHub's check. `CLAUDE.md` and `.claude/agents/server-web.md`: the same rules for agents; a rule about the JavaScript tests that no longer holds is gone.
 
