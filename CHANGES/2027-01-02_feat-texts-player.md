@@ -8,7 +8,9 @@ The owner wants Wax Player in French and Spanish. First the page's texts get out
 - "1 track queued", no longer "1 tracks queued". The number of albums in the top bar has its thousands apart, as elsewhere: "1,234 albums".
 
 ## Verification
-(to be filled in)
+- The bar and the screen drawn by the code before and after, for a track, an episode, another source, a queue that waits, nothing, with lyrics and when they fail, and the library's messages: the same words but for the two above.
+- In the made-up language (`?texts=long`) nothing is wider than a phone.
+- GitHub's checks: the page tests, Python, JavaScript.
 
 ## Files modified
 - `static/js/nowplaying.js`, `static/js/lyrics.js`, `static/js/init.js`, `static/texts/en.js`, `static/index.html`, `CLAUDE.md`
