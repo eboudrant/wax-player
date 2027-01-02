@@ -12,9 +12,10 @@ const SCRIPTS = fs.readdirSync(path.join(STATIC, 'js')).filter(f => f !== 'texts
 
 /** A page with the texts, in the language that is asked for; `seen`: each add() of a language's file. */
 function page(language = 'en') {
-  const box = { document: { documentElement: {} }, location: { search: '' }, URLSearchParams, Intl, seen: {} };
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const box = { esc, document: { documentElement: {} }, location: { search: '' }, URLSearchParams, Intl, seen: {} };
   vm.createContext(box);
-  vm.runInContext(`${read('js/texts.js')};Object.assign(globalThis, { Texts, say });`, box);
+  vm.runInContext(`${read('js/texts.js')};Object.assign(globalThis, { Texts, say, sayHtml });`, box);
   const { add } = box.Texts;
   box.Texts.add = (name, texts) => { box.seen[name] = texts; add(name, texts); };
   for (const name of LANGUAGES) vm.runInContext(read(`texts/${name}.js`), box);
@@ -35,18 +36,16 @@ for (const name of LANGUAGES) test(`${name}: every text, the same values, every 
     assert.deepEqual(valuesIn(text), valuesIn(all.en[key]), key);
     assert.equal(typeof text, typeof all.en[key], key);
     if (typeof text === 'object') assert.deepEqual(Object.keys(text).sort(), forms, key);
-    for (const t of Object.values(formsOf(text))) assert.ok(t.trim() && t === t.trim() && !/[<>]/.test(t), `${key}: no spaces around it, no HTML`);
+    for (const t of Object.values(formsOf(text))) assert.ok(t.trim() && t === t.trim() && !/[<>|]/.test(t), `${key}: no spaces around it, no HTML, no | (a chart's tooltip is cut there)`);
   }
 });
 
 test('each key that a script says is there, and each text is said', () => {
   const keys = Object.keys(all.en), used = new Set();
   for (const [file, code] of SCRIPTS) {
-    for (const [, given] of code.matchAll(/\bsay\(([^)]*)/g)) {
-      for (const [, key] of given.matchAll(/'([a-z_]+\.[a-z_]+)'/g)) {
-        assert.ok(key in all.en, `${file}: ${key}`);
-        used.add(key);
-      }
+    for (const [, key] of code.matchAll(/'([a-z_]+\.[a-z_0-9]+)'/g)) if (key in all.en) used.add(key);  // also one that waits in a list
+    for (const [, given] of code.matchAll(/\bsay(?:Html)?\(([^)]*)/g)) {
+      for (const [, key] of given.matchAll(/'([a-z_]+\.[a-z_0-9]+)'/g)) assert.ok(key in all.en, `${file}: ${key}`);
       for (const [, start] of given.matchAll(/`([a-z_]+\.[a-z_]*)\$\{/g)) {  // a key with a part that the page knows: each text that begins so
         const fits = keys.filter(k => k.startsWith(start));
         assert.ok(fits.length, `${file}: ${start}...`);
@@ -54,11 +53,51 @@ test('each key that a script says is there, and each text is said', () => {
       }
     }
   }
+  for (const [, key] of read('index.html').matchAll(/\bdata-say(?:-label)?="([^"]*)"/g)) used.add(key);
   assert.deepEqual(keys.filter(k => !used.has(k)), []);
 });
 
+test('index.html says in English what the English texts say', () => {
+  const html = read('index.html'), plain = s => s.replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const said = [...html.matchAll(/<(\w+)\b[^>]*\bdata-say="([^"]*)"[^>]*>([^<]*)<\/\1>/g)];
+  assert.equal(said.length, [...html.matchAll(/\bdata-say="/g)].length, 'only on an element with nothing but words in it');
+  for (const [, , key, words] of said) assert.equal(plain(words), all.en[key], key);
+  for (const [tag] of html.matchAll(/<[^>]*\bdata-say-label="[^>]*>/g)) {
+    const [, key] = /data-say-label="([^"]*)"/.exec(tag);
+    assert.equal(plain(/aria-label="([^"]*)"/.exec(tag)?.[1] || ''), all.en[key], key);
+  }
+});
+
+// A translation may come from somebody from outside, and its file runs in everybody's browser: so it can hold words, and nothing else
+function onlyWords(code, name) {
+  const TEXT = String.raw`'(?:[^'\\\n\r]|\\['\\])*'`, SPACE = String.raw`(?:\s|//[^\n\r\u2028\u2029]*[\n\r])*`;
+  const forms = `\\{\\s*(?:(?:zero|one|two|few|many|other): ${TEXT}(?:,\\s*|\\s*(?=\\})))+\\}`;
+  let at = 0;
+  const take = pattern => {
+    const found = new RegExp(pattern, 'y');
+    found.lastIndex = at;
+    const ok = found.test(code);
+    if (ok) at = found.lastIndex;
+    return ok;
+  };
+  take(SPACE);
+  if (!take(`Texts\\.add\\('${name}', \\{`)) return false;
+  for (take(SPACE); take(`'[a-z_]+\\.[a-z_0-9]+': (?:${TEXT}|${forms}),`); take(SPACE));
+  return take('\\}\\);\\s*') && at === code.length;
+}
+
+for (const name of LANGUAGES) test(`${name}: its file holds words and nothing else`, () => assert.ok(onlyWords(read(`texts/${name}.js`), name)));
+
+test('a language file with anything but words is refused', () => {
+  const file = inside => `// a note\nTexts.add('fr', {\n  ${inside}\n});\n`;
+  for (const fine of ["'a.b': 'Aujourd\\'hui, {n} // pas une note',", "'a.b': { one: '{n} piste', many: 'x', other: '{n} pistes' },  // note", '// alert(1)', "'a.b': '` ${x}',"]) assert.ok(onlyWords(file(fine), 'fr'), fine);
+  for (const bad of ["'a.b': alert(1),", "'a.b': `x`,", "'a.b': 'x' + alert(1),", "['a.b']: 'x',", "'a.b'() {},", "...x,", "'a.b': { other: alert(1) },", "'a.b': { get other() { return 1; } },",
+    "'a.b': '\\x3c',", "'a.b': 'x', }); alert(1); Texts.add('fr', {", "'a.b': 'x\n',", '/* */ x', '// note\u2028alert(1),']) assert.ok(!onlyWords(file(bad), 'fr'), bad);
+  assert.ok(!onlyWords(`${file("'a.b': 'x',")}alert(1);`, 'fr') && !onlyWords(`alert(1);${file("'a.b': 'x',")}`, 'fr') && !onlyWords(file("'a.b': 'x',"), 'es'));
+});
+
 test('values, numbers, plurals', () => {
-  const { Texts, say } = page();
+  const box = page(), { Texts, say } = box;
   Texts.add('en', { a: '{n} of {name}', b: { one: '{n} track', other: '{n} tracks' }, c: 'Only English' });
   Texts.add('fr', { b: { one: '{n} piste', many: '{n} de pistes', other: '{n} pistes' } });
   assert.equal(say('a', { n: 1234, name: '$& {n}' }), '1,234 of $& {n}');  // a name is never read as a text
@@ -67,6 +106,8 @@ test('values, numbers, plurals', () => {
   assert.deepEqual([0, 1, 2].map(n => say('b', { n })), ['0 piste', '1 piste', '2 pistes']);
   assert.equal(say('c'), 'Only English');
   assert.equal(say('no.such'), 'no.such');
+  Texts.add('en', { d: 'Most at {hour} <b>' });
+  assert.equal(box.sayHtml('d', { hour: '9 & "x"' }, { hour: v => `<i>${v}</i>` }), 'Most at <i>9 &amp; &quot;x&quot;</i> &lt;b&gt;');
 });
 
 test('the rules of a language are made once, not for each text', () => {
@@ -74,8 +115,10 @@ test('the rules of a language are made once, not for each text', () => {
   let made = 0;
   const counted = Kind => class extends Kind { constructor(...a) { super(...a); made++; } };
   box.Intl = { PluralRules: counted(Intl.PluralRules), NumberFormat: counted(Intl.NumberFormat) };
+  box.say('sleep.in_minutes_long', { n: 1 });
+  const first = made;
   for (let n = 0; n < 1000; n++) box.say('sleep.in_minutes_long', { n });
-  assert.equal(made, 2);
+  assert.ok(first > 0 && made === first, `${first}, then ${made}`);
 });
 
 test('the made-up language: longer, its values whole, and the page says which language it is', () => {
@@ -96,7 +139,6 @@ function sleep(state, language) {
   const box = page(language), drawn = { dataset: {}, classList: { toggle() {} } }, moon = { classList: { toggle() {} } };
   Object.assign(box, {
     playerState: state, BrowserPlayer: { udn: 'browser:x' }, isEpisode: t => !!t?.episode, Acts: { of() {} }, AppModal: { getInstance: () => true },
-    esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
   });
   Object.assign(box.document, { getElementById: () => drawn, querySelector: () => null, querySelectorAll: () => [moon] });
   vm.runInContext(`${read('js/sleep.js')};globalThis.Sleep = Sleep;`, box);

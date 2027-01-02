@@ -41,7 +41,7 @@
     <div class="flex items-center gap-4">
       <nav class="hidden md:flex items-center gap-6 font-body text-sm font-medium mr-4">
         <a href="#library" class="nav-link-top" data-view="library">Library</a>
-        <a href="#stats" class="nav-link-top" data-view="stats">Stats</a>
+        <a href="#stats" class="nav-link-top" data-view="stats" data-say="stats.stats">Stats</a>
         <a href="#settings" class="nav-link-top" data-view="settings" data-home>Settings</a>
       </nav>
       <button id="fullscreen-btn" data-fullscreen data-on-click="toggleFullscreen()" class="top-icon-btn hidden" title="Full screen" aria-label="Full screen" aria-pressed="false">
@@ -168,14 +168,14 @@
   <main class="px-6 md:px-10 xl:px-14 pt-8 pb-32 w-full">
     <div class="flex flex-wrap items-baseline gap-x-6 gap-y-4 mb-10">
       <div class="flex gap-6" role="tablist">
-        <button class="stats-tab font-headline font-bold text-3xl" data-tab="listening" role="tab" data-on-click="setStatsTab('listening')">Listening</button>
-        <button class="stats-tab font-headline font-bold text-3xl" data-tab="library" role="tab" data-on-click="setStatsTab('library')">Library</button>
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="listening" role="tab" data-on-click="setStatsTab('listening')" data-say="stats.listening">Listening</button>
+        <button class="stats-tab font-headline font-bold text-3xl" data-tab="library" role="tab" data-on-click="setStatsTab('library')" data-say="stats.library">Library</button>
       </div>
-      <div id="stats-periods" class="flex gap-2">
-        <button class="filter-chip stats-period" data-days="0" data-on-click="setStatsPeriod(0)">All time</button>
-        <button class="filter-chip stats-period" data-days="365" data-on-click="setStatsPeriod(365)">12 months</button>
-        <button class="filter-chip stats-period" data-days="30" data-on-click="setStatsPeriod(30)">30 days</button>
-        <button class="filter-chip stats-period" data-days="7" data-on-click="setStatsPeriod(7)">7 days</button>
+      <div id="stats-periods" class="flex flex-wrap gap-2">
+        <button class="filter-chip stats-period" data-days="0" data-on-click="setStatsPeriod(0)" data-say="stats.all_time">All time</button>
+        <button class="filter-chip stats-period" data-days="365" data-on-click="setStatsPeriod(365)" data-say="stats.last_year">12 months</button>
+        <button class="filter-chip stats-period" data-days="30" data-on-click="setStatsPeriod(30)" data-say="stats.last_month">30 days</button>
+        <button class="filter-chip stats-period" data-days="7" data-on-click="setStatsPeriod(7)" data-say="stats.last_week">7 days</button>
       </div>
     </div>
     <div id="stats-body"></div>
@@ -476,7 +476,7 @@
   </a>
   <a href="#stats" data-view="stats" class="bottom-nav-item">
     <i class="bi bi-bar-chart-fill text-xl"></i>
-    <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold">Stats</span>
+    <span class="font-label text-3xs uppercase tracking-[0.1em] font-bold" data-say="stats.stats">Stats</span>
   </a>
   <a href="#settings" data-view="settings" class="bottom-nav-item" data-home>
     <i class="bi bi-gear-fill text-xl"></i>
