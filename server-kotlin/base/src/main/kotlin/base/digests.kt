@@ -783,6 +783,9 @@ object zipfile {
         internal var end = 0L
         internal var flags = 0
 
+        /** Its header has room for a size of more than four bytes. */
+        internal var large = false
+
         init {
             if (dateTime[0] < 1980) throw ValueError("ZIP does not support timestamps before 1980")
         }
@@ -793,11 +796,21 @@ object zipfile {
     /** So many bytes of a file are in memory at a time. */
     private const val PIECE = 65536
 
-    /** Where a file and the archive must end: a piece more still fits the four bytes that say how long they are. */
-    private const val MOST = 0xfffffffeL - 2 * PIECE
+    /** A file or a place in the archive beyond this is written in the Zip64 form, as Python does it. */
+    var ZIP64_LIMIT = 0x7fffffffL
+
+    /** What stands in four bytes, or in two, when the number is in the Zip64 part. */
+    private const val ELSEWHERE = 0xffffffffL
+    private const val MANY = 0xffffL
+
+    /** No file is that large: a sum with a number beyond it could turn over. */
+    private const val LARGEST = 1L shl 60
+
+    /** The list at the end of an archive is in memory as a whole: more bytes are no backup of ours. */
+    private const val MOST_LIST = 256L * 1024 * 1024
 
     /**
-     * One that is read (`r`) or written anew (`w`). Without the Zip64 form: no file nor archive of 4 GB or more. What [read] gives is in memory as a whole; all
+     * One that is read (`r`) or written anew (`w`), of any size. What [read] gives is in memory as a whole; all
      * others go from file to file in pieces.
      */
     class ZipFile(file: Any, val mode: String = "r", val compression: Int = ZIP_STORED, val strictTimestamps: Boolean = true) : With<ZipFile> {
@@ -825,6 +838,38 @@ object zipfile {
 
         private fun number(b: ByteArray, at: Int, n: Int): Long = (0 until n).fold(0L) { a, k -> a or ((b[at + k].toLong() and 255) shl (8 * k)) }
 
+        /** (the length, the place) of the list as the Zip64 end says them, which stands before the end at `at`; null: there is none. */
+        private fun largeEnd(file: File, at: Long): Pair<Long, Long>? {
+            if (at < 76) return null
+            file.seek(at - 76)
+            val b = file.read(76)
+            if (b.size < 76 || number(b, 56, 4) != 0x07064b50L) return null
+            if (number(b, 60, 4) != 0L || number(b, 72, 4) > 1) throw BadZipFile("zipfiles that span multiple disks are not supported")
+            if (number(b, 0, 4) != 0x06064b50L) return null
+            return number(b, 40, 8) to number(b, 48, 8)
+        }
+
+        /** The numbers of a file that have no room in the list itself, from the Zip64 part behind its name. */
+        private fun largeSizes(info: ZipInfo, more: ByteArray) {
+            var at = 0
+            while (at + 4 <= more.size) {
+                val n = number(more, at + 2, 2).toInt()
+                if (at + 4 + n > more.size) throw BadZipFile("Corrupt extra field")
+                if (number(more, at, 2) == 1L) {
+                    var from = at + 4
+                    fun next(): Long {
+                        if (from + 8 > at + 4 + n) throw BadZipFile("Corrupt zip64 extra field.")
+                        return number(more, from, 8).also { from += 8 }.also { if (it !in 0..LARGEST) throw BadZipFile("Corrupt zip64 extra field.") }
+                    }
+                    if (info.fileSize == ELSEWHERE) info.fileSize = next()
+                    if (info.compressSize == ELSEWHERE) info.compressSize = next()
+                    if (info.offset == ELSEWHERE) info.offset = next()
+                    return
+                }
+                at += 4 + n
+            }
+        }
+
         /** The list at the end of the archive, which may stand behind something else. */
         private fun list(file: File) {
             fun bad(): Nothing = throw BadZipFile("File is not a zip file")
@@ -836,13 +881,18 @@ object zipfile {
             var end = tail.size - 22
             while (end >= 0 && number(tail, end, 4) != 0x06054b50L) end--
             if (end < 0) bad()
-            val count = number(tail, end + 10, 2)
-            val length = number(tail, end + 12, 4)
-            val offset = number(tail, end + 16, 4)
-            if (count == 0xffffL || offset == 0xffffffffL) throw BadZipFile("Zip64 archives are not read here")
-            val start = from + end - length
+            var length = number(tail, end + 12, 4)
+            var offset = number(tail, end + 16, 4)
+            var start = from + end
+            val large = largeEnd(file, start)
+            if (large != null) {
+                start -= 76
+                length = large.first
+                offset = large.second
+            }
+            start -= length
             val before = start - offset
-            if (before < 0) throw BadZipFile("Bad offset for central directory")
+            if (length < 0 || offset !in 0..LARGEST || before < 0 || length > MOST_LIST) throw BadZipFile("Bad offset for central directory")
             file.seek(start)
             val all = file.read(length.toInt())
             var at = 0
@@ -866,7 +916,9 @@ object zipfile {
                 info.compressSize = number(all, at + 20, 4)
                 info.fileSize = number(all, at + 24, 4)
                 info.externalAttr = number(all, at + 38, 4).toInt()
-                info.offset = number(all, at + 42, 4) + before
+                info.offset = number(all, at + 42, 4)
+                largeSizes(info, all.copyOfRange(at + 46 + name, at + 46 + name + number(all, at + 30, 2).toInt()))
+                info.offset += before
                 found.add(info)
                 at = next
             }
@@ -1000,7 +1052,7 @@ object zipfile {
             val info = ZipInfo(name, date)
             info.externalAttr = (st.stMode and 0xffff) shl 16
             info.compressType = if (folder) ZIP_STORED else compressType ?: compression
-            if (folder) add(info) { ByteArray(0) } else with_(open(from, "rb")) { f -> add(info) { f.read(PIECE) } }
+            if (folder) add(info, 0) { ByteArray(0) } else with_(open(from, "rb")) { f -> add(info, st.stSize) { f.read(PIECE) } }
         }
 
         fun writestr(zinfoOrArcname: Any, data: ByteArray, compressType: Int? = null) {
@@ -1013,22 +1065,22 @@ object zipfile {
                 }
             if (compressType != null) info.compressType = compressType
             var at = 0
-            add(info) { data.copyOfRange(at, minOf(at + PIECE, data.size)).also { at += it.size } }
+            add(info, data.size.toLong()) { data.copyOfRange(at, minOf(at + PIECE, data.size)).also { at += it.size } }
         }
 
         fun writestr(zinfoOrArcname: Any, data: String, compressType: Int? = null) = writestr(zinfoOrArcname, data.encode(), compressType)
 
         /** What both the header before a file and the list at the end say of it. */
-        private fun ByteSink.common(i: ZipInfo, name: ByteArray) {
+        private fun ByteSink.common(i: ZipInfo, name: ByteArray, elsewhere: Boolean, large: Boolean = elsewhere) {
             val d = i.dateTime
-            number(2, 20)
+            number(2, if (large) 45 else 20)
             number(2, if (name.any { it < 0 }) 0x800 else 0)
             number(2, i.compressType.toLong())
             number(2, ((d[3] shl 11) or (d[4] shl 5) or (d[5] / 2)).toLong())
             number(2, (((d[0] - 1980) shl 9) or (d[1] shl 5) or d[2]).toLong())
             number(4, i.CRC)
-            number(4, i.compressSize)
-            number(4, i.fileSize)
+            number(4, if (elsewhere) ELSEWHERE else i.compressSize)
+            number(4, if (elsewhere) ELSEWHERE else i.fileSize)
             number(2, name.size.toLong())
         }
 
@@ -1037,26 +1089,29 @@ object zipfile {
             val name = info.filename.encode()
             val head = ByteSink()
             head.number(4, 0x04034b50)
-            head.common(info, name)
-            head.number(2, 0)
+            head.common(info, name, info.large)
+            head.number(2, if (info.large) 20 else 0)
             head.write(name)
+            if (info.large) {
+                head.number(2, 1)
+                head.number(2, 16)
+                head.number(8, info.fileSize)
+                head.number(8, info.compressSize)
+            }
             return head.bytes()
         }
 
         /**
          * What `next` gives, until it gives nothing. How long it is and its sum are known at its end, and written into its header then. When `next` fails, what it
-         * gave before is a file of the archive, as in Python.
+         * gave before is a file of the archive, as in Python. `size`: as much is expected, and the header gets the room for it.
          */
-        private fun add(info: ZipInfo, next: () -> ByteArray) {
+        private fun add(info: ZipInfo, size: Long, next: () -> ByteArray) {
             val to = out?.takeIf { !closed } ?: throw ValueError("write() requires mode 'w'")
             info.fileSize = 0
             info.compressSize = 0
             info.CRC = 0
             info.offset = to.tell()
-            fun check() {
-                if (to.tell() > MOST || info.fileSize > MOST || written.size >= 65534) throw LargeZipFile("Zipfile size would require ZIP64 extensions")
-            }
-            check()
+            info.large = size > ZIP64_LIMIT / 105 * 100  // packed it may be a little more
             to.write(header(info))
             fun put(b: ByteArray) {
                 if (b.isNotEmpty()) to.write(b)
@@ -1070,7 +1125,8 @@ object zipfile {
                     info.fileSize += b.size
                     info.CRC = zlib.crc32(b, info.CRC)
                     put(z?.deflate(b, false) ?: b)
-                    check()
+                    // it grew while it was read
+                    if (!info.large && maxOf(info.fileSize, info.compressSize) > ZIP64_LIMIT) throw LargeZipFile("File size too large: it became larger while it was read")
                 }
             } finally {
                 try {
@@ -1095,21 +1151,51 @@ object zipfile {
             for (i in written) {
                 val name = i.filename.encode()
                 list.number(4, 0x02014b50)
-                list.number(2, 20 or (3 shl 8))
-                list.common(i, name)
-                for (none in 0 until 4) list.number(2, 0)
+                val sizes = maxOf(i.fileSize, i.compressSize) > ZIP64_LIMIT
+                val far = i.offset > ZIP64_LIMIT
+                val large = sizes || far || i.large
+                list.number(2, (if (large) 45L else 20L) or (3L shl 8))
+                list.common(i, name, sizes, large)
+                val more = (if (sizes) 16 else 0) + (if (far) 8 else 0)
+                list.number(2, if (more > 0) more + 4L else 0)
+                for (none in 0 until 3) list.number(2, 0)
                 list.number(4, i.externalAttr.toLong())
-                list.number(4, i.offset)
+                list.number(4, if (far) ELSEWHERE else i.offset)
                 list.write(name)
+                if (more > 0) {
+                    list.number(2, 1)
+                    list.number(2, more.toLong())
+                    if (sizes) {
+                        list.number(8, i.fileSize)
+                        list.number(8, i.compressSize)
+                    }
+                    if (far) list.number(8, i.offset)
+                }
             }
             val start = to.tell()
             val size = list.size.toLong()
+            val count = written.size.toLong()
+            if (count > MANY || start > ZIP64_LIMIT || size > ZIP64_LIMIT) {
+                list.number(4, 0x06064b50)
+                list.number(8, 44)
+                list.number(2, 45)
+                list.number(2, 45)
+                list.number(8, 0)  // the numbers of two disks
+                list.number(8, count)
+                list.number(8, count)
+                list.number(8, size)
+                list.number(8, start)
+                list.number(4, 0x07064b50)
+                list.number(4, 0)
+                list.number(8, start + size)
+                list.number(4, 1)
+            }
             list.number(4, 0x06054b50)
             list.number(4, 0)
-            list.number(2, written.size.toLong())
-            list.number(2, written.size.toLong())
-            list.number(4, size)
-            list.number(4, start)
+            list.number(2, minOf(count, MANY))
+            list.number(2, minOf(count, MANY))
+            list.number(4, minOf(size, ELSEWHERE))
+            list.number(4, minOf(start, ELSEWHERE))
             list.number(2, 0)
             try {
                 to.write(list.bytes())

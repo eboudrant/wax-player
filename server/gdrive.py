@@ -35,6 +35,11 @@ FOLDER_NAME = "wax-player backups"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
+UNREADABLE = (
+    "the connection to Google Drive cannot be read (google-drive.json in the data folder), and nothing was changed: try again. "
+    "If it stays so, remove that file and connect again"
+)
+
 _lock = threading.Lock()
 _pending: dict = {}  # the device flow in progress: user_code, verification_url, expires, error
 _poll_thread: threading.Thread | None = None
@@ -53,11 +58,19 @@ def _file() -> Path:
     return config.DATA_DIR / "google-drive.json"
 
 
-def _load() -> dict:
+def _load(to_change: bool = False) -> dict:
+    """{} when there is none, or to show something, when it cannot be read. `to_change`: what cannot be read is not taken for empty, or it would
+    be written over, and the connection with it."""
     try:
         d = json.loads(_file().read_text())
-        return d if isinstance(d, dict) else {}
+        if not isinstance(d, dict):
+            raise ValueError("no object")
+        return d
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError):
+        if to_change:
+            raise DriveError(UNREADABLE, 503) from None
         return {}
 
 
@@ -67,6 +80,8 @@ def _save(d: dict) -> None:
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as out:
         json.dump(d, out, indent=2)
+        out.flush()
+        os.fsync(out.fileno())
     os.replace(tmp, f)
 
 
@@ -75,7 +90,7 @@ def set_client(client_id: str, client_secret: str) -> None:
     if not client_id.endswith(".apps.googleusercontent.com") or not client_secret:
         raise ValueError("paste the client ID (it ends with .apps.googleusercontent.com) and its secret")
     with _lock:
-        d = _load()
+        d = _load(to_change=True)
         if d.get("client_id") != client_id:  # another client: its tokens are not ours
             d = {}
             _pending.clear()  # nor is the code that Google gave it
@@ -144,14 +159,14 @@ def _email(id_token: str) -> str:
 def start_connect() -> dict:
     """Ask Google for a code to show; a thread polls for the tokens until it is entered, refused or expired."""
     global _poll_thread
-    d = _load()
+    d = _load(to_change=True)
     if not d.get("client_id"):
         raise DriveError("add the Google API client first", 409)
     status, r = _form(f"{OAUTH}/device/code", {"client_id": d["client_id"], "scope": SCOPE})
     if status != 200 or "device_code" not in r:
         raise DriveError(f"Google refused: {r.get('error_description') or r.get('error') or status}", 502)
     with _lock:
-        if _load().get("client_id") != d["client_id"]:
+        if _load(to_change=True).get("client_id") != d["client_id"]:
             raise DriveError("the Google API client was changed meanwhile: connect again", 409)
         _pending.clear()
         _pending.update(
@@ -195,7 +210,7 @@ def _poll(code: str) -> None:
 def poll_once() -> bool:
     """One token request of the device flow; True once connected (or given up: see state()['pending']['error'])."""
     global changes
-    d = _load()
+    d = _load(to_change=True)  # before Google is asked: its one answer must find its place
     with _lock:
         p = dict(_pending)
     if not p.get("device_code"):
@@ -207,7 +222,10 @@ def poll_once() -> bool:
     with _lock:
         wanted = _pending.get("device_code") == p["device_code"]  # not disconnected, no other client and no newer code while Google answered
         if wanted and status == 200 and r.get("refresh_token"):
-            d = _load()
+            try:
+                d = _load(to_change=True)  # the same client may have been given a new secret meanwhile
+            except DriveError:
+                pass  # as it was read above: Google gives this answer once
             d.update(
                 refresh_token=r["refresh_token"],
                 access_token=r.get("access_token", ""),
@@ -243,7 +261,7 @@ def disconnect() -> None:
     """Forget the tokens (and tell Google to revoke them; the backups stay on the Drive)."""
     global changes
     with _lock:
-        d = _load()
+        d = _load(to_change=True)
         token = d.get("refresh_token")
         for k in ("refresh_token", "access_token", "expires", "email", "folder_id"):
             d.pop(k, None)
@@ -267,7 +285,7 @@ def _revoke(token: str | None) -> None:
 
 def _token(wait: float = 60) -> str:
     with _lock:
-        d = _load()
+        d = _load(to_change=True)
         if not d.get("refresh_token"):
             raise DriveError("Google Drive is not connected", 409)
         if d.get("access_token") and d.get("expires", 0) > time.time():
@@ -315,7 +333,7 @@ def _folder(check: bool = False, wait: float = 300) -> str:
         body = json.dumps({"name": FOLDER_NAME, "mimeType": FOLDER_MIME}).encode()
         fid = json.loads(_api("POST", f"{DRIVE}/files?fields=id", body, {"Content-Type": "application/json"}, wait=wait)[0])["id"]
     with _lock:
-        d = _load()
+        d = _load(to_change=True)
         d["folder_id"] = fid
         _save(d)
     return fid
@@ -354,11 +372,11 @@ def delete(file_id: str) -> None:
     _api("DELETE", f"{DRIVE}/files/{urllib.parse.quote(file_id)}", ok=(200, 204, 404))
 
 
-LARGEST = 4_000_000_000  # bytes of a backup: one with the library and its covers can be large
+LARGEST = 4_000_000_000  # bytes of a backup whose size Google does not say
 
 
 def download(file_id: str, dest: Path, size: int = LARGEST) -> Path:
     """`size`: as the list says it."""
     with dest.open("wb") as out:
-        _api("GET", f"{DRIVE}/files/{urllib.parse.quote(file_id)}?alt=media", most=min(size, LARGEST), to=out)
+        _api("GET", f"{DRIVE}/files/{urllib.parse.quote(file_id)}?alt=media", most=size, to=out)
     return dest

@@ -24,6 +24,9 @@ object gdrive {
     val FOLDER_MIME = "application/vnd.google-apps.folder"
     val DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
+    val UNREADABLE = "the connection to Google Drive cannot be read (google-drive.json in the data folder), and nothing was changed: try again. " +
+        "If it stays so, remove that file and connect again"
+
     val _lock = threading.Lock()
     var _pending: Dict = sharedMap<String, Any?>()  // the device flow in progress: user_code, verification_url, expires, error
     @Volatile var _pollThread: threading.Thread? = null
@@ -39,11 +42,17 @@ object gdrive {
         return config.DATA_DIR / "google-drive.json"
     }
 
-    fun _load(): Dict {
+    /** {} when there is none, or to show something, when it cannot be read. `toChange`: what cannot be read is not taken for empty, or it would
+     * be written over, and the connection with it. */
+    fun _load(toChange: Boolean = false): Dict {
         try {
-            val d = json.loads(_file().readText())
-            return d as? Dict ?: dictOf()
+            return json.loads(_file().readText()) as? Dict ?: throw ValueError("no object")
+        } catch (e: FileNotFoundError) {
+            return dictOf()
         } catch (e: Exception) { if (e !is OSError && e !is ValueError) throw e
+            if (toChange) {
+                throw DriveError(UNREADABLE, 503)
+            }
             return dictOf()
         }
     }
@@ -54,6 +63,8 @@ object gdrive {
         val fd = os.open(tmp, os.O_WRONLY or os.O_CREAT or os.O_TRUNC, "600".toInt(8))
         with_(os.fdopen(fd, "w")) { out ->
             json.dump(d, out, indent = 2)
+            out.flush()
+            os.fsync(out.fileno())
         }
         os.replace(tmp, f)
     }
@@ -66,7 +77,7 @@ object gdrive {
             throw ValueError("paste the client ID (it ends with .apps.googleusercontent.com) and its secret")
         }
         _lock.hold {
-            var d = _load()
+            var d = _load(toChange = true)
             if (d["client_id"] != clientId) {  // another client: its tokens are not ours
                 d = dictOf()
                 _pending.clear()  // nor is the code that Google gave it
@@ -141,7 +152,7 @@ object gdrive {
 
     /** Ask Google for a code to show; a thread polls for the tokens until it is entered, refused or expired. */
     fun startConnect(): Dict {
-        val d = _load()
+        val d = _load(toChange = true)
         if (!truthy(d["client_id"])) {
             throw DriveError("add the Google API client first", 409)
         }
@@ -150,7 +161,7 @@ object gdrive {
             throw DriveError("Google refused: ${s(r["error_description"] or { r["error"] or { status } })}", 502)
         }
         _lock.hold {
-            if (_load()["client_id"] != d["client_id"]) {
+            if (_load(toChange = true)["client_id"] != d["client_id"]) {
                 throw DriveError("the Google API client was changed meanwhile: connect again", 409)
             }
             _pending.clear()
@@ -206,7 +217,7 @@ object gdrive {
 
     /** One token request of the device flow; True once connected (or given up: see state()['pending']['error']). */
     fun pollOnce(): Boolean {
-        var d = _load()
+        var d = _load(toChange = true)  // before Google is asked: its one answer must find its place
         lateinit var p: Dict
         _lock.hold {
             p = _pending.toMutableMap()
@@ -221,7 +232,11 @@ object gdrive {
         _lock.hold {
             val wanted = eq(_pending["device_code"], p["device_code"])  // not disconnected, no other client and no newer code while Google answered
             if (wanted && status == 200 && truthy(r["refresh_token"])) {
-                d = _load()
+                try {
+                    d = _load(toChange = true)  // the same client may have been given a new secret meanwhile
+                } catch (e: DriveError) {
+                    // as it was read above: Google gives this answer once
+                }
                 d.putAll(dictOf("refresh_token" to r["refresh_token"], "access_token" to r.get("access_token", ""),
                     "expires" to time.time() + nearLong(r.get("expires_in", 3600)) - 60, "email" to _email(r.str("id_token", "")), "folder_id" to ""))
                 _save(d)
@@ -255,7 +270,7 @@ object gdrive {
     fun disconnect() {
         var token: Any? = null
         _lock.hold {
-            val d = _load()
+            val d = _load(toChange = true)
             token = d["refresh_token"]
             for (k in listOf("refresh_token", "access_token", "expires", "email", "folder_id")) {
                 d.remove(k)
@@ -282,7 +297,7 @@ object gdrive {
 
     fun _token(wait: Double = 60.0): String {
         _lock.hold {
-            val d = _load()
+            val d = _load(toChange = true)
             if (!truthy(d["refresh_token"])) {
                 throw DriveError("Google Drive is not connected", 409)
             }
@@ -347,7 +362,7 @@ object gdrive {
             fid = json.loads(_api("POST", "$DRIVE/files?fields=id", body, dictOf("Content-Type" to "application/json"), wait = wait).first).let { (it as Dict).getValue("id") }
         }
         _lock.hold {
-            val d = _load()
+            val d = _load(toChange = true)
             d["folder_id"] = fid
             _save(d)
         }
@@ -391,12 +406,12 @@ object gdrive {
         _api("DELETE", "$DRIVE/files/${urllib.parse.quote(fileId)}", ok = listOf(200, 204, 404))
     }
 
-    val LARGEST = 4_000_000_000L  // bytes of a backup: one with the library and its covers can be large
+    val LARGEST = 4_000_000_000L  // bytes of a backup whose size Google does not say
 
     /** `size`: as the list says it. */
     fun download(fileId: String, dest: Path, size: Long = LARGEST): Path {
         with_(dest.open("wb")) { out ->
-            _api("GET", "$DRIVE/files/${urllib.parse.quote(fileId)}?alt=media", most = minOf(size, LARGEST), to = out)
+            _api("GET", "$DRIVE/files/${urllib.parse.quote(fileId)}?alt=media", most = size, to = out)
         }
         return dest
     }
