@@ -455,6 +455,8 @@
         <p class="text-sm text-outline mb-5">New things to try. They may change, or go away again.</p>
         <div id="settings-podcasts" class="bg-surface-low rounded-lg px-4 py-3 mb-3"></div>
         <div id="settings-jam" class="bg-surface-low rounded-lg px-4 py-3 mb-3 hidden"></div>
+        <div id="settings-lyrics" class="bg-surface-low rounded-lg px-4 py-3 mb-3 hidden"></div>
+        <p id="settings-lyrics-says" class="sr-only" role="status"></p>
       </section>
 
       <section class="settings-page" data-settings-page="updates">
@@ -1015,6 +1017,11 @@
         <p class="npf-album"><span id="npf-album" class="wx-link-line truncate"></span></p>
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
+      <div id="npf-lyrics" class="npf-lyrics" role="group" aria-label="Lyrics" hidden>
+        <p id="npf-ly-say" class="ly-say" role="status"></p>
+        <div id="npf-ly-lines" class="ly-lines" data-wheel-scrolls></div>
+        <button id="npf-ly-now" class="ly-now" data-on-click="Lyrics.now()" hidden><i class="bi bi-arrow-down" aria-hidden="true"></i>Current line</button>
+      </div>
       <div class="npf-transport">
         <button id="npf-shuffle" class="npf-icon npf-mode for-music" data-shuffle data-on-click="toggleShuffle()" aria-pressed="false" title="Shuffle" aria-label="Shuffle"><i class="bi bi-shuffle"></i></button>
         <button id="npf-marks-open" class="npf-marks-open for-episode hidden-place" data-on-click="Bookmarks.toggle()" title="Bookmarks" aria-controls="queue-drawer" aria-expanded="false" disabled><i class="bi bi-bookmark-fill" aria-hidden="true"></i><span id="npf-marks-n"></span></button>
@@ -1029,6 +1036,7 @@
       </div>
       <div id="npf-actions" class="npf-actions">
         <span id="npf-heart" class="npf-heart"></span>
+        <button id="npf-lyrics-btn" class="npf-icon npf-lyrics-btn hidden" data-on-click="NowPlaying.toggleLyrics()" aria-pressed="false" title="Lyrics" aria-label="Lyrics"><i class="bi bi-chat-left-quote"></i></button>
         <div id="npf-volume" class="npf-volume hidden" title="Volume (drag, or scroll anywhere on this screen)">
           <i class="npf-volume-sign bi bi-volume-down-fill" aria-hidden="true"></i>
           <button class="npf-icon" data-on-click="volumeStep(-2)" title="Quieter" aria-label="Quieter"><i class="bi bi-volume-down-fill"></i></button>
@@ -1131,6 +1139,7 @@
 <script src="/static/js/sound-levels.js"></script>
 <script src="/static/js/meter-faces.js"></script>
 <script src="/static/js/cover-colors.js"></script>
+<script src="/static/js/lyrics.js"></script>
 <script src="/static/js/soundquality.js"></script>
 <script src="/static/js/nowplaying.js"></script>
 <script src="/static/js/search.js"></script>

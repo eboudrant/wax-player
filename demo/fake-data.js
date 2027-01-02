@@ -129,6 +129,21 @@ function queue() {
   return { index: 1, version: 3, items };
 }
 
+// lyrics: invented words, as all of it. A line every few seconds, two at the same time, and a part without words; or the same without times
+const WORDS = ['The harbour lamps are burning low', 'I left my coat beside the door', 'And all the boats come home by morning', 'With paper sails and empty nets', 'You count the windows on the hill\nDu zählst die Fenster auf dem Hügel',
+  'I count the steps back to your street', '', 'The tide has somewhere else to be', 'So leave the kettle and the key', 'There is a light in every window', 'And none of them was lit for me', 'We mend the nets, we name the stars',
+  'The lamps go down, the boats are in, and nobody is left to sing the last of it'];
+function lyrics(duration, kind = 'synced') {
+  if (kind === 'plain') return { kind, lines: WORDS.map(w => ({ text: w.split('\n')[0] })) };
+  const lines = [];
+  for (let at = 62.5, i = 0; at < duration - 10; i++) {
+    const text = WORDS[i % WORDS.length];
+    lines.push({ at, text });
+    at += text ? 6 : 12;
+  }
+  return { kind, lines };
+}
+
 const STATS = {
   days: null,
   totals: { plays: 39, seconds: 9180, tracks: 21, albums: 7, artists: 6, first: NOW - 30 * 86400 },
@@ -322,7 +337,7 @@ const LABEL_NAMES = ['Kettledrum & Moth', 'Ninth Umbrella Records', 'Lopsided La
   'Snail Post Recordings', 'Upstairs Turnip', 'Gooseberry Telegraph', 'Slow Escalator Editions', 'Seventh Teaspoon'];
 const LABELS = { 1: [LABEL_NAMES[0]], 2: [LABEL_NAMES[1], LABEL_NAMES[2]], 3: [LABEL_NAMES[0]], 5: [LABEL_NAMES[1]], 6: [LABEL_NAMES[0]], 8: [LABEL_NAMES[3]], 9: [LABEL_NAMES[4]], 12: [LABEL_NAMES[2]] };
 
-const api = { LABEL_NAMES, LABELS, PODCASTS, PODCAST_PLACES, PODCAST_FOUND, PLAYLISTS, historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
+const api = { lyrics, LABEL_NAMES, LABELS, PODCASTS, PODCAST_PLACES, PODCAST_FOUND, PLAYLISTS, historyItems, listenHistory, NOW, PALETTES, ALBUMS, TRACK_TITLES, tracksFor, INFO, albumDetail, RENDERERS, player, queue, STATS, LIBRARY_STATS, LIBRARIES, SETS, waveformJson, metersJson, coverSvg, coverCandidates };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.WaxFakeData = api;
 })(typeof self !== 'undefined' ? self : this);

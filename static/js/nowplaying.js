@@ -394,6 +394,7 @@ const NowPlaying = (() => {
       c.dataset.travel = needles[Number(c.dataset.ch)].x.toFixed(2);  // the screenshot tests read it
     });
     _showPosition(_barPosition());
+    Lyrics.tick(playing && Date.now() > _holdUntil ? pos : _barPosition());  // after a jump the place that was asked for, until the device is there
     if (playing || moving) raf = requestAnimationFrame(_frame);  // at rest: nothing to redraw until the next update
     else lastFrame = 0;
   }
@@ -513,6 +514,7 @@ const NowPlaying = (() => {
     const t = s?.track;
     const now = !t && s?.external ? s.now : null;
     const episode = isEpisode(t);
+    Lyrics.update(s);
     _showStage(t);
     if (episode && !t.meters) SoundLevels.forget();  // asked for once they are there
     else if (t) SoundLevels.want(t.id);
@@ -693,9 +695,9 @@ const NowPlaying = (() => {
 
   function _showSide() {
     const none = $('npf-cover').disabled;
-    const details = side === 'details' && !none;
+    const details = side === 'details' && !none && !lyricsHere;
     $('npf-art').classList.toggle('show-details', details);
-    $('npf-cover').inert = details;
+    $('npf-cover').inert = details || lyricsHere;
     $('npf-details').inert = !details;
     // the top bar's button: lit while the details show
     const shown = details && stage !== 'meters';
@@ -707,6 +709,43 @@ const NowPlaying = (() => {
     const icon = `bi ${shown ? 'bi-info-circle-fill' : 'bi-info-circle'}`;
     if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
     _showMore();
+  }
+
+  let lyricsHere = false;  // in the cover's place
+  const LEAST_LINES = 4;   // between the title and the buttons: where fewer have room, they take the cover's place
+
+  /** The lyrics where np-layout.js leaves room (`r`): beside the cover in the small meters' place, or in the cover's. */
+  function _placeLyrics(r) {
+    const full = $('np-full'), box = $('npf-lyrics');
+    const on = stage === 'cover' && Lyrics.isOn();
+    const pitch = 2 * parseFloat(getComputedStyle(box).fontSize);  // a line and the gap under it (styles.css .npf-lyrics)
+    const beside = on && !!r.under && r.room >= LEAST_LINES * pitch;
+    lyricsHere = on && !beside;
+    full.classList.toggle('lyrics-beside', beside);
+    full.classList.toggle('lyrics-here', lyricsHere);
+    full.querySelector('.npf-body').style.setProperty('--npf-lyrics', beside ? `${r.room}px` : '');
+    Lyrics.moveTo(el => (lyricsHere ? _put(el, $('npf-art')) : _put(el, full.querySelector('.npf-panel'), $('npf-meters-slot'))));
+    Lyrics.button(on);
+    Lyrics.place(on);
+    _showSide();
+  }
+
+  /** The button beside the heart. From the big meters: the cover and the lyrics. */
+  function toggleLyrics() {
+    if (stage === 'meters') {
+      stage = wanted = 'cover';
+      localStorage.setItem(STAGE_KEY, wanted);
+      if (!Lyrics.isOn()) Lyrics.turn(true);
+      _placeMeters();
+    } else Lyrics.turn(!Lyrics.isOn());
+    _fit();
+    if (lyricsHere) _cameHere();
+    _kick();
+  }
+
+  /** The cover and the lyrics change places. */
+  function _cameHere() {
+    if (motionOk()) $('npf-lyrics').animate([{ opacity: 0 }, { opacity: 1 }], 250);
   }
 
   const FLIP_MS = 420;  // half of it is in styles.css, .npf-art.flipping
@@ -735,6 +774,11 @@ const NowPlaying = (() => {
 
   /** `focus`: the keyboard follows (a tap on the cover or the details); not from the top bar's button, a toggle that keeps it. */
   function toggleDetails(focus = true) {
+    if (lyricsHere) {  // from the lyrics to the details: one place, one thing in it
+      Lyrics.turn(false);
+      side = 'cover';
+      _fit();
+    }
     side = side === 'details' ? 'cover' : 'details';
     localStorage.setItem(SIDE_KEY, side);
     _flip(side === 'details' ? 1 : -1);
@@ -754,6 +798,11 @@ const NowPlaying = (() => {
       side = 'details';
       localStorage.setItem(SIDE_KEY, side);
       _placeMeters();
+      _fit();
+      if (lyricsHere) {  // they have the same place: the details were asked for
+        Lyrics.turn(false);
+        _fit();
+      }
       _kick();
       return;
     }
@@ -799,7 +848,8 @@ const NowPlaying = (() => {
     if (!W || !H) return;
     if (document.fonts?.status === 'loading') document.fonts.ready.then(_fitSoon);  // the title's font: again once it is in
     // measured free of the last layout: its column height and meters would squeeze the blocks (the drawer just opened)
-    full.classList.remove('npf-aligned', 'npf-halves', 'npf-small-meters', 'npf-one-row');
+    full.classList.remove('npf-aligned', 'npf-halves', 'npf-small-meters', 'npf-one-row', 'lyrics-beside');
+    full.classList.toggle('has-lyrics', Lyrics.has());
     body.style.removeProperty('--npf-wave');
     const measure = (wide, across, under = false) => {
       full.classList.toggle('npf-wide', wide);
@@ -820,6 +870,7 @@ const NowPlaying = (() => {
         actions: !under && !full.classList.contains('npf-one') ? $('npf-actions').offsetHeight : volume ? 48 : 0,
         mg: parseFloat(meters.columnGap) || 0,
         none: episodeHas?.small === 'none',
+        heart: Lyrics.has() ? 104 : 56,
         note: note.classList.contains('hidden') ? 0 : note.offsetHeight + (parseFloat(meters.rowGap) || 0),
         infoAt: width => {
           info.style.width = `${Math.max(0, width)}px`;
@@ -851,6 +902,7 @@ const NowPlaying = (() => {
     set('--npf-wave', r.wave);
     set('--npf-block', r.block);
     set('--npf-row', r.row ? full.querySelector('.npf-transport').offsetHeight : undefined);
+    _placeLyrics(r);
     _cutTitle();
     if (r.under) Marquee.playing($('npf-title'), true);  // the screen opened, or became wide
     _showMore();
@@ -872,7 +924,9 @@ const NowPlaying = (() => {
     const held = document.activeElement;  // may have no width between two of these moves
     if (above) _put(actions, transport.parentElement, transport);
     else _put(actions, transport.parentElement);
-    _put($('npf-heart'), above ? full.querySelector('.npf-info') : actions, above ? null : actions.querySelector('#npf-volume'));
+    const info = full.querySelector('.npf-info');
+    _put($('npf-heart'), above ? info : actions, above ? (info.querySelector('#npf-lyrics-btn')) : actions.querySelector('#npf-lyrics-btn, #npf-volume'));
+    _put($('npf-lyrics-btn'), above ? info : actions, above ? null : actions.querySelector('#npf-volume'));
     _put($('npf-volume'), r.row ? $('npf-stage-btn').parentElement : actions, r.row ? $('npf-stage-btn') : null);
     if (held !== document.activeElement && full.contains(held) && held.offsetWidth) held.focus({ preventScroll: true });
   }
@@ -912,7 +966,7 @@ const NowPlaying = (() => {
 
   /** The text beside the cover (one line each, an empty one none) or the big meters (a title on two lines) changed: lay out again. */
   function _fitIfChanged() {
-    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden') + isEpisode(playerState?.track) + $('npf-volume').classList.contains('hidden');
+    const key = ['npf-title', 'npf-artist', 'npf-album'].map(id => $(id).textContent).join('\n') + $('npf-meters-note').classList.contains('hidden') + isEpisode(playerState?.track) + $('npf-volume').classList.contains('hidden') + Lyrics.has() + Lyrics.isOn();
     if (key !== fitKey) { fitKey = key; _fitSoon(); }
   }
 
@@ -1057,6 +1111,7 @@ const NowPlaying = (() => {
 
   function init() {
     _initSeek();
+    Lyrics.init();
     const up = () => { if (waits) setTimeout(() => update(playerState), 0); };  // what it does comes first
     document.addEventListener('pointerdown', e => {
       if (e.isPrimary) pressed.clear();  // the first one: what is still in there has let go unseen
@@ -1101,11 +1156,11 @@ const NowPlaying = (() => {
     attachTouchVolume($('npf-volume-range'), $('npf-volume'));  // a finger: a swipe anywhere on the volume row, any direction
   }
 
-  return { show, hide, update, fitSoon: _fitSoon, openScreen, close, toggleStage, toggleDetails, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), showVolume, openDrawer, toggleQueue, init, isStand, isOpen: () => open };
+  return { show, hide, update, fitSoon: _fitSoon, openScreen, close, toggleStage, toggleDetails, toggleLyrics, lyricsChanged: () => { if (open) { _fit(); _kick(); } }, showDetails, albumChanged, toggleFullscreen: () => FullScreen.toggle(), showVolume, openDrawer, toggleQueue, init, isStand, isOpen: () => open };
 })();
 
 function openNowPlaying() { NowPlaying.openScreen(); }
 function closeNowPlaying() { NowPlaying.close(); }
 
 Acts.add({ closeNowPlaying, openNowPlaying });
-Acts.of('NowPlaying', NowPlaying, 'openDrawer showDetails toggleDetails toggleQueue toggleStage');
+Acts.of('NowPlaying', NowPlaying, 'openDrawer showDetails toggleDetails toggleLyrics toggleQueue toggleStage');
