@@ -784,10 +784,10 @@ object player {
         }
 
         /** (lock held) A queue handed over by _hand_over, whose music is here already: nothing is sent to the device. */
-        fun _playsAlready(moved: Dict, duration: Double, position: Double, length: Any? = null) {
+        fun _playsAlready(moved: Dict, duration: Double, position: Double) {
             _takeOver(dictOf(*moved.pairs, "mode" to ""))
             transport = "PLAYING"; external = false; now = null; userStopped = false
-            this.duration = duration; _length = length; this.position = position; lastPlayingPosition = position
+            this.duration = duration; this.position = position; lastPlayingPosition = position
             _started += 1
         }
 
@@ -4575,7 +4575,8 @@ object player {
         }
         dst.lock.hold {
             dst.device = heir
-            dst._playsAlready(dictOf(*moved.pairs, "index" to pos), duration, position, length)
+            dst._playsAlready(dictOf(*moved.pairs, "index" to pos), duration, position)
+            dst._length = length
         }
         _movedTo.pop(heir.udn, null)
         _movedTo[src.zoneUdn()] = heir.udn
@@ -4638,7 +4639,8 @@ object player {
             chosen.lock.release()
         }
         pl.lock.hold {
-            pl._playsAlready(dictOf(*moved.pairs, "index" to pos), if (!track.isNullOrEmpty()) track.num("duration") else 0.0, position, track?.get("duration"))
+            pl._playsAlready(dictOf(*moved.pairs, "index" to pos), if (!track.isNullOrEmpty()) track.num("duration") else 0.0, position)
+            pl._length = track?.get("duration")
         }
         if (quiet != null && chosen._commands == commands) {
             suppress<UpnpError> {
