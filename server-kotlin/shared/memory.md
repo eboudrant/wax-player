@@ -8,7 +8,7 @@ Only in the Kotlin server, and only on Linux: elsewhere, and in the Python serve
 |---|---|
 | `from`, `now` | the range, in seconds since 1970 |
 | `every` | the seconds that one point stands for |
-| `points` | `[at, lowest, mean, highest]`, in bytes, the oldest first, 300 at most. In `day` the three are the same. Where nothing was noted there is no point: after more than two and a half times `every`, leave a gap |
+| `points` | `[at, lowest, mean, highest]`, in bytes, the oldest first, 300 at most. In `day` the three are the same, unless two numbers fall into one stretch, as after a start. Where nothing was noted there is no point: after more than two and a half times `every`, leave a gap |
 | `lowest`, `mean`, `highest` | of the whole range; `null` without a point. The mean counts every number, so take it from here and not from `points` |
 | `starts` | `{"at", "clean", "updated"}` for each start of the server in the range. `updated`: the version, as it is said, when another one ran before; else `null`. `clean`: `false` when the run before did not end by itself (it was killed, or the power went), `null` when nobody knows |
 | `bytes` | how much it is now |

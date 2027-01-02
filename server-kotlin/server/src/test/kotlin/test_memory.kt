@@ -64,6 +64,25 @@ class MemoryTest : TestCase() {
         assertEqual(lines().last(), "p ${T + 300} ${memory.HIGH}")
         at(T + 600) { memory.note(memory.HIGH + 1, T + 600) }
         assertEqual(lines().last(), "p ${T + 300} ${memory.HIGH}")
+        for ((n, mb) in listOf(190L, 201L).withIndex()) {  // around the limit: not each time
+            at(T + 900 + n * 300) { memory.note(mb * MB, T + 900 + n * 300) }
+        }
+        assertEqual(lines().last(), "p ${T + 300} ${memory.HIGH}")
+        at(T + 1500) { memory.note(170 * MB, T + 1500) }
+        at(T + 1800) { memory.note(201 * MB, T + 1800) }
+        assertEqual(lines().last(), "p ${T + 1800} ${201 * MB}")
+    }
+
+    /** A number that came while the end was noted does not stand behind it. */
+    @Test fun test_nothing_stands_behind_the_end() {
+        memory.startBackground()
+        memory._lock.hold {
+            time.sleep(0.3)  // the thread has its number and waits
+            at(T + 100) { memory.end() }
+        }
+        time.sleep(0.3)
+        assertEqual(lines().last().cut(0, 1), "e")
+        assertEqual(memory._waiting, mutableListOf<String>())
     }
 
     @Test fun test_an_hour_has_its_lowest_mean_and_highest() {

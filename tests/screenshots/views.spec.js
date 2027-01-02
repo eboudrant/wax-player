@@ -8228,6 +8228,10 @@ test.describe('new versions (updates.js)', () => {
     const box = page.locator('#updates-memory');
     await expect(box.locator('#memory-now')).toHaveText('61 MB');
     await expect(box.locator('#memory-chart')).toHaveCount(0);
+    await page.goto('/#settings');
+    await page.locator('#settings-find').fill('ram');
+    await page.locator('#settings-results').getByRole('option', { name: 'Server memory' }).click();
+    await expect(box.locator('#memory-now')).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(asked).toEqual([]);
     await bare(page);
@@ -8285,6 +8289,9 @@ test.describe('new versions (updates.js)', () => {
     await page.reload();
     await expect(page.locator('#updates-log a')).toBeVisible();
     await expect(box).toBeEmpty();  // a server that does not count it
+    await page.goto('/#settings');
+    await page.locator('#settings-find').fill('server memory');
+    await expect(page.locator('#settings-results')).not.toContainText('Server memory');
   });
 
   test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {

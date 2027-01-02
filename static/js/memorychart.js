@@ -26,6 +26,7 @@ const MemoryChart = (() => {
   function row(bytes) {
     const box = $('updates-memory');
     if (!box) return;
+    box.classList.toggle('hidden', !bytes);  // "Find a setting" leaves out what is hidden
     if (!bytes) { box.innerHTML = ''; data = null; return; }
     if (box.firstElementChild) { $('memory-now').textContent = mb(bytes); return; }  // open perhaps: it stays so
     box.innerHTML = `<details id="memory-details" class="settings-device bg-surface-low rounded-lg mt-3">
@@ -101,8 +102,8 @@ const MemoryChart = (() => {
 
   function _stepText(s) {
     const a = new Date(s.from * 1000);
-    const when = range === 'day' ? say('updates.memory_hour', { from: Texts.date(a, 'time'), to: Texts.date(new Date(s.to * 1000), 'time') })
-      : range === 'quarter' ? say('updates.memory_week_of', { day: Texts.date(a, 'day') }) : Texts.date(a, 'weekday_month');
+    const when = data.range === 'day' ? say('updates.memory_hour', { from: Texts.date(a, 'time'), to: Texts.date(new Date(s.to * 1000), 'time') })
+      : data.range === 'quarter' ? say('updates.memory_week_of', { day: Texts.date(a, 'day') }) : Texts.date(a, 'weekday_month');
     return [s.top ? say('updates.memory_step', { when, high: mb(s.top[3]) }) : say('updates.memory_step_none', { when }), ...s.starts.map(_started)].join(' · ');
   }
 
@@ -117,7 +118,7 @@ const MemoryChart = (() => {
   /** The lines where the server started, and the words of an update, but for one that would touch the next one's. */
   function _starts(d) {
     let free = 101;
-    return d.starts.toReversed().map(s => {
+    return [...d.starts].reverse().map(s => {
       const left = _left(d, s.at), words = s.updated && free - left > 24;
       if (words) free = left;
       const side = left > 76 ? 'right:4px' : 'left:4px';

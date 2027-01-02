@@ -17,7 +17,7 @@ object memory {
     val EVERY = 300.0; val HOUR = 3600L
     val WEEK = 7 * 86400L; val QUARTER = 92 * 86400L
     val MB = 1048576L
-    val HIGH = 200 * MB
+    val HIGH = 200 * MB; val CALM = 180 * MB  // and only below this one the next high one is written at once again
     val MOST_STARTS = 200
     val MOST_LINES = 9000  // then the file is made anew, from what is kept
     // the whole time, and the seconds that one point stands for: 300 points at most. A day shows each number
@@ -121,11 +121,10 @@ object memory {
             _week.add(Point(at, bytes, bytes, bytes))
             _waiting.add("p $at $bytes")
             _thin(at)
-            val high = bytes >= HIGH
-            if (kotlin.math.abs(at - _written) >= HOUR || high && !_high) {
+            if (kotlin.math.abs(at - _written) >= HOUR || bytes >= HIGH && !_high) {
                 write()
             }
-            _high = high
+            _high = bytes >= HIGH || _high && bytes >= CALM
         }
     }
 
@@ -176,7 +175,13 @@ object memory {
         threading.Thread(target = {
             while (_running) {
                 try {
-                    now()?.let { bytes -> note(bytes) }
+                    now()?.let { bytes ->
+                        _lock.hold {
+                            if (_running) {  // the end may have been noted while this one waited: nothing stands behind it
+                                note(bytes)
+                            }
+                        }
+                    }
                 } catch (e: Throwable) { if (e is BaseException) throw e
                     print("  memory: ${s(e)}", flush = true)
                 }

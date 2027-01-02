@@ -106,9 +106,9 @@ object start {
     }
 
     fun end() {
+        memory.end()  // first: a second stop cuts the rest short
         lastAnswers(1.0)
         player.keepPlaces()
         episodeahead.stop()
-        memory.end()
     }
 }
