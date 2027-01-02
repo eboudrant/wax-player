@@ -6,7 +6,8 @@
 
 const AlbumEdit = (() => {
   const $ = id => document.getElementById(id);
-  const FIELDS = [['title', 'Title', 'Title'], ['artist', 'Artist', 'Artist'], ['year', 'Year', 'No year'], ['genre', 'Genres', 'No genre: Folk, Chamber pop…']];
+  // each with the keys of its label and of what stands in the empty field
+  const FIELDS = [['title', 'album.title', 'album.title'], ['artist', 'album.artist', 'album.artist'], ['year', 'album.year', 'edit.no_year'], ['genre', 'album.genres', 'edit.no_genre']];
   let album = null;    // the album the form is about
   let fields = null;   // {title: {value, files, online, edited}, ...} (GET /api/albums/<id>/details)
   let seq = 0;
@@ -19,11 +20,11 @@ const AlbumEdit = (() => {
   /** The choices under a field: [label, value], the files first. None when there is nothing to choose between. */
   function sources(name, f, now) {
     const files = text(name, f.files), online = text(name, f.online);
-    const out = [['Files', files]];
+    const out = [[say('edit.files'), files]];
     if (online && online !== files) out.push(['MusicBrainz', online]);
     if (name === 'artist') {
       const other = otherSpelling(now);
-      if (other && !out.some(([, v]) => v === other.name)) out.push([`In your library, ${other.count} album${other.count === 1 ? '' : 's'}`, other.name]);
+      if (other && !out.some(([, v]) => v === other.name)) out.push([say('edit.in_library', { n: other.count }), other.name]);
     }
     return out.length > 1 || now !== files ? out : [];
   }
@@ -31,7 +32,7 @@ const AlbumEdit = (() => {
   function sourcesHtml(name, f, now) {
     return sources(name, f, now).map(([label, v]) => `
       <button type="button" class="edit-source" data-field="${name}" data-value="${esc(v)}" aria-pressed="${v === now}">
-        <span class="edit-source-from">${esc(label)}</span><span class="edit-source-value">${v ? esc(v) : 'nothing'}</span></button>`).join('');
+        <span class="edit-source-from">${esc(label)}</span><span class="edit-source-value">${esc(v || say('edit.nothing'))}</span></button>`).join('');
   }
 
   function fieldHtml([name, label, placeholder], f) {
@@ -40,10 +41,10 @@ const AlbumEdit = (() => {
     return `
       <div class="edit-field" data-field="${name}">
         <div class="edit-field-top">
-          <label for="edit-${name}">${label}</label>
-          <button type="button" class="edit-undo ${now === text(name, f.files) ? 'hidden' : ''}" data-field="${name}" title="Back to what your files say" aria-label="${label} is edited. Undo">Edited · Undo</button>
+          <label for="edit-${name}">${esc(say(label))}</label>
+          <button type="button" class="edit-undo ${now === text(name, f.files) ? 'hidden' : ''}" data-field="${name}" title="${esc(say('edit.undo_about'))}" aria-label="${esc(say('edit.undo_field', { field: say(label) }))}">${esc(say('edit.undo'))}</button>
         </div>
-        <input id="edit-${name}" class="set-field" type="text" autocomplete="off" spellcheck="false" ${attrs} placeholder="${esc(placeholder)}" value="${esc(now)}">
+        <input id="edit-${name}" class="set-field" type="text" autocomplete="off" spellcheck="false" ${attrs} placeholder="${esc(say(placeholder))}" value="${esc(now)}">
         <div class="edit-sources">${sourcesHtml(name, f, now)}</div>
       </div>`;
   }
@@ -76,7 +77,7 @@ const AlbumEdit = (() => {
     try {
       d = await apiGet(`/api/albums/${a.id}/details`);
     } catch (e) {
-      toast(failureText(e, 'This album is no longer in the library'), 'error');
+      toast(failureText(e, say('album.gone')), 'error');
       return;
     }
     if (mine !== seq || _currentAlbum?.id !== a.id) return;
@@ -105,7 +106,7 @@ const AlbumEdit = (() => {
   function showCover(a) {
     const src = artUrl(a, 300);
     $('edit-cover').innerHTML = src ? `<img src="${esc(src)}" alt="" class="w-full h-full object-cover">` : '<i class="bi bi-vinyl text-3xl text-outline-v"></i>';
-    $('edit-cover-change').textContent = src ? 'Change cover' : 'Find a cover';
+    $('edit-cover-change').textContent = say(src ? 'edit.cover_change' : 'edit.cover_find');
   }
 
   /** A field changed: its mark and its choices. The input itself is left alone, with its cursor. */
@@ -131,8 +132,8 @@ const AlbumEdit = (() => {
     box.classList.toggle('hidden', !twin);
     if (!twin) return;
     const canGroup = !twin.set && !twin.arriving && !album.arriving;
-    box.innerHTML = `<p>You have another album by this name, in <span class="font-mono text-xs break-all">${esc(twin.folder)}</span>. They stay two albums.</p>
-      ${canGroup ? `<button type="button" class="edit-link" data-on-click="AlbumEdit.group(${twin.id})">Two discs of one album? Group them</button>` : ''}`;
+    box.innerHTML = `<p>${sayHtml('edit.twin', { folder: twin.folder }, { folder: v => `<span class="font-mono text-xs break-all">${v}</span>` })}</p>
+      ${canGroup ? `<button type="button" class="edit-link" data-on-click="AlbumEdit.group(${twin.id})">${esc(say('edit.group'))}</button>` : ''}`;
   }
 
   /** What to send: the fields that say something else than before, null for the files' own value. */
@@ -161,17 +162,17 @@ const AlbumEdit = (() => {
     try {
       const r = await fetch(`/api/albums/${id}/details`, { method: 'POST', headers: waxHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
       saved = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(saved.error || `error ${r.status}`);
+      if (!r.ok) throw new Error(saved.error || say('common.error_status', { status: String(r.status) }));
     } catch (e) {
       const why = e instanceof TypeError ? failureText(e) : e.message;
-      if (mine !== seq || !AppModal.getInstance('details-modal')) return toast(`The album details were not saved: ${why}`, 'error');
+      if (mine !== seq || !AppModal.getInstance('details-modal')) return toast(say('edit.not_saved', { why }), 'error');
       $('edit-error').textContent = why;
       btn.disabled = false;
       return;
     }
     if (mine === seq) await AppModal.close('details-modal');
     show(saved);
-    toast('Album details saved', 'success');
+    toast(say('edit.saved'), 'success');
     await AlbumSets.reload();
     if (saved.looking_up) followLookup(id, looked);
   }
