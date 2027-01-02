@@ -355,8 +355,9 @@ class JamTest : Jams() {
         }
 
         patch(jam, "LOOK", 0.005) { patch(jam, "look", ::look) { patch(jam, "_watch", { j: Any? -> WATCH(j) }) { patch(builtins, "print") {
+            val before = threading.enumerate()  // one of an earlier test may have begun only now, and sleeps for LOOK's five seconds
             jam.start(pl)
-            val first = threading.enumerate().first { t -> t.name == "jam" }
+            val first = threading.enumerate().first { t -> t.name == "jam" && t !in before }
             comes({ len(looks) >= 5 })
             jam.end()
             pl.beginTurns("a queue that came late")
@@ -369,7 +370,7 @@ class JamTest : Jams() {
             now += 0.001
             time.sleep(0.05)
             now += jam.LOST
-            for (t in threading.enumerate().filter { t -> t.name == "jam" }) {
+            for (t in threading.enumerate().filter { t -> t.name == "jam" && t !in before }) {
                 t.join(2)
                 assertFalse(t.isAlive())
             }
