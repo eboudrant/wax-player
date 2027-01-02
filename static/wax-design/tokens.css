@@ -38,6 +38,10 @@
   --wx-mint-400: 62 207 142;    /* #3ecf8e */
   --wx-azure-400: 88 166 255;   /* #58a6ff */
   --wx-orchid-300: 246 135 207; /* #f687cf */
+  --wx-plum-700: 74 63 120;     /* #4a3f78: four dark ones that white can be read on */
+  --wx-rust-700: 122 68 39;     /* #7a4427 */
+  --wx-denim-700: 47 79 125;    /* #2f4f7d */
+  --wx-pine-700: 28 84 80;      /* #1c5450 */
   /* night and sky: the Blue glow theme */
   --wx-night-950: 5 5 6;        /* #050506 */
   --wx-night-900: 8 9 12;       /* #08090c */

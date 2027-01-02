@@ -289,6 +289,30 @@ test('the tabs and the tags in an order of one\'s own', () => {
   assert.deepEqual(post('/api/order', { tabs: [], tags: [] }).body, { tabs, tags, changed: [] });
 });
 
+test('radio: off at first, a station added, played beside the queue that waits, and removed', () => {
+  const { get, post } = visit();
+  assert.ok(!get('/api/status').radio);
+  assert.equal(post('/api/player/play', { station: 1 }).status, 404);
+  post('/api/settings/radio', { on: true });
+  const { stations } = get('/api/radio');
+  assert.deepEqual(stations.map(x => x.name), [...stations.map(x => x.name)].sort());
+  assert.match(post('/api/radio/look', { link: 'https://radio.example/news' }).body.error, /web page/);
+  const found = post('/api/radio/look', { link: 'http://radio.example/live.aac' }).body;
+  const added = post('/api/radio/add', { found: found.found, name: 'My station' }).body;
+  assert.equal(added.stations.find(x => x.id === added.id).address, 'https://radio.example/live.aac');
+  post('/api/player/play', { album_id: get('/api/albums')[0].id });
+  const before = get('/api/player');
+  const on = post('/api/player/play', { station: added.id }).body;
+  assert.deepEqual([on.playing, on.external, on.track, on.station.name, on.now.source, on.queue_length], [true, true, null, 'My station', 'Radio', before.queue_length]);
+  const off = post('/api/player/pause').body;
+  assert.deepEqual([off.playing, off.external, off.track.id, 'station' in off], [false, false, before.track.id, false]);
+  post('/api/player/play', { station: added.id });
+  assert.equal(post(`/api/radio/${added.id}/remove`).body.stations.some(x => x.id === added.id), false);
+  assert.equal(get('/api/player').station, undefined);
+  post('/api/settings/radio', { on: false });
+  assert.ok(!get('/api/status').radio);
+});
+
 test('the history says on which device it was', () => {
   const { get, post, advance } = visit();
   const other = get('/api/renderers').renderers.find(r => !r.selected);

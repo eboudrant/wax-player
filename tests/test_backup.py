@@ -231,6 +231,26 @@ class BackupTest(unittest.TestCase):
         self.c = database.connect(self.data / "library.db", self.data / "user.db")
         self.assertEqual(len(self.c.execute("SELECT * FROM u.likes").fetchall()), 1)
 
+    def test_a_table_of_a_newer_server_is_kept_and_comes_back(self):
+        """What only the server in Kotlin writes (u.radio_stations): this one starts with it, and has it in its backups."""
+        said = "SELECT id, address, name FROM u.radio_stations"
+        self.c.execute("CREATE TABLE u.radio_stations (id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT NOT NULL UNIQUE, name TEXT NOT NULL)")
+        self.c.execute("INSERT INTO u.radio_stations (address, name) VALUES ('https://radio.example/live.aac', 'Radio Example')")
+        self.c.commit()
+        self.c.close()
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        before = [tuple(r) for r in self.c.execute(said)]
+        self.assertEqual(before, [(1, "https://radio.example/live.aac", "Radio Example")])
+        saved = backup.make_zip(config.BACKUP_DIR)
+        self.c.execute("DELETE FROM u.radio_stations")
+        self.c.commit()
+        backup.restore(saved, exit_after=None)
+        self.c.close()
+        database._conn = None
+        self.assertTrue(backup.apply_pending())
+        self.c = database.connect(self.data / "library.db", self.data / "user.db")
+        self.assertEqual([tuple(r) for r in self.c.execute(said)], before)
+
     def test_a_backup_from_before_the_jam_leaves_its_switch_off(self):
         saved = backup.make_zip(config.BACKUP_DIR)
         with zipfile.ZipFile(saved) as z:

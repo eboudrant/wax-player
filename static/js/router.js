@@ -27,6 +27,7 @@ function navigateTo(view) {
   if (leaving !== view && !['album', 'playlist', 'podcast', 'compare'].includes(view)) window.scrollTo(0, _viewScroll[_scrollKey(view)] || 0);
   if (leaving !== 'library' && view === 'library' && browseMode === 'playlists') Playlists.draw();
   if (leaving !== 'library' && view === 'library' && browseMode === 'podcasts') Podcasts.draw();
+  if (leaving !== 'library' && view === 'library' && browseMode === 'radio') Radio.draw();
   PageTitle.look();
   CoverFlight.home(cover);
   if (leaving === 'album' && view === 'library' && _currentAlbum) Keys.home(_currentAlbum.id);
@@ -60,7 +61,7 @@ function routeFromHash(hash = location.hash) {
     return;
   }
   const [view, mode, ...rest] = (OUTSIDE && hash.startsWith('#settings') ? '#library' : hash).replace('#', '').split('/');
-  if (view === 'library' && mode === 'podcasts' && Podcasts.off()) history.replaceState(null, '', '#library');
+  if (view === 'library' && ((mode === 'podcasts' && Podcasts.off()) || (mode === 'radio' && Radio.off()))) history.replaceState(null, '', '#library');
   if (view === 'library') setBrowse(mode || 'albums', rest.length ? decodeURIComponent(rest.join('/')) : '');
   navigateTo(['playlist', 'podcast', 'compare'].includes(view) ? 'library' : view || 'library');  // one without a number
   if (view === 'settings') {

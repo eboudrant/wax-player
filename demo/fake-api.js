@@ -943,6 +943,7 @@
 
     /** `pos`: null for the start of a track, or an episode's place. */
     function startAt(index, pos = null) {
+      s.station = null;
       if (s.listen) closeListen('skipped');
       s.index = index;
       pos ??= beginsAt(s.queue[index]?.track, chosen(s.queue[index]?.by));
@@ -1052,7 +1053,56 @@
     /** The pretend devices tell their volume in dB like the Evo (StreamMagic volume_db): a gain from the level. */
     const volumeDb = v => (v > 0 ? Math.round(20 * Math.log10(v / 100) * 10) / 10 : -120);
 
+    // ── radio (server-kotlin/shared/radio.md): invented stations, and no sound ──
+    const stationsOf = () => (s.stations ||= [[1, 'Kettle Wave', 'aac', 192, ''], [2, 'Morning Ferry', 'mp3', 320, '?listener=demo'], [3, 'Night Tower', 'mp3', 128, ''], [4, 'Radio Example', 'aac', 192, '']]
+      .map(([id, name, codec, kbps, rest]) => ({ id, name, codec, kbps, art_hash: '', address: `https://radio.example/${name.toLowerCase().replace(' ', '-')}.${codec}${rest}` })));
+    const stationJson = x => ({ id: x.id, name: x.name, codec: x.codec, kbps: x.kbps, art_hash: x.art_hash, away: !x.address.includes('?'), ...(admin().may ? { address: x.address } : {}) });
+    const stations = () => [...stationsOf()].sort((a, b) => a.name.localeCompare(b.name)).map(stationJson);
+
+    function radioPost(path, body) {
+      const bad = (status, error) => ({ status, body: { error } }), done = (more = {}) => ({ status: 200, body: { stations: stations(), ...more } });
+      const m = path.match(/^\/api\/radio\/(?:(look|add)|(\d+)\/(edit|image|remove))$/);
+      if (!m || !s.radioOn) return bad(404, 'not found');
+      const all = stationsOf(), name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (m[1] === 'look') {
+        const link = String(body.link || '').trim().replace(/^http:/, 'https:');
+        if (!/^https:\/\/[^/:]+\//.test(link)) return bad(400, 'Only addresses that begin with https and have no number after the name can be played.');
+        if (!/\.(aac|mp3|m3u|pls)\b/.test(link)) return bad(502, 'This is a web page, not a stream. Look for the address of the stream on it.');
+        s.radioFound = { found: `demo-${now()}`, address: link, codec: /\.mp3/.test(link) ? 'mp3' : 'aac', kbps: 192 };
+        return { status: 200, body: { found: s.radioFound.found, name: 'Radio Example', codec: s.radioFound.codec, kbps: 192, away: !link.includes('?'), known: all.some(x => x.address === link) } };
+      }
+      const found = body.found === undefined ? null : s.radioFound?.found === body.found ? s.radioFound : undefined;
+      if (found === undefined || (m[1] === 'add' && !found)) return bad(410, 'That was a while ago: check the address again');
+      const one = all.find(x => x.id === Number(m[2]));
+      if (m[1] !== 'add' && !one) return m[3] === 'remove' ? done() : bad(404, 'not found');
+      if (m[3] === 'remove') {
+        if (s.station === one.id) s.station = null;
+        s.stations = all.filter(x => x !== one);
+        return done();
+      }
+      if (m[3] === 'image') return done();  // the demo keeps no pictures
+      if (!name) return bad(400, 'A station needs a name');
+      if (found && all.some(x => x.address === found.address && x !== one)) return bad(409, 'You have this station already');
+      if (m[3] === 'edit') {
+        Object.assign(one, { name }, found ? { address: found.address, codec: found.codec, kbps: found.kbps } : {}, body.image === false ? { art_hash: '' } : {});
+        return done();
+      }
+      const id = Math.max(0, ...all.map(x => x.id)) + 1;
+      all.push({ id, name, codec: found.codec, kbps: found.kbps, art_hash: '', address: found.address });
+      return done({ id });
+    }
+
+    /** What plays: our queue, or a station, which is another source for it. */
     function playerState() {
+      const now_ = queueState(), on = s.station && stationsOf().find(x => x.id === s.station);
+      if (!on) return now_;
+      const quality = `${on.codec.toUpperCase()} ${on.kbps} kbit/s`;
+      return { ...now_, transport: 'PLAYING', playing: true, external: true, track: null, by: '', position: 0, has_next: false, has_previous: false,
+        now: { title: on.name, artist: '', album: '', source: 'Radio', duration: 0, encoding: quality, state: 'play', art: '' },
+        station: { id: on.id, name: on.name, codec: on.codec, kbps: on.kbps, art_hash: on.art_hash, song: '' } };
+    }
+
+    function queueState() {
       tick();
       jamNow();
       const dev = renderers().renderers.find(r => r.selected) || null;
@@ -1148,6 +1198,16 @@
       if (['play', 'resume', 'next', 'previous', 'queue/jump'].includes(cmd) && s.asleep?.[s.selected]) s.asleep = { ...s.asleep, [s.selected]: false };  // it wakes up
       switch (cmd) {
         case 'play': {
+          if (body.station !== undefined) {
+            const on = s.radioOn && stationsOf().find(x => x.id === Number(body.station));
+            if (!on) throw new Gone('not found');
+            keepPlace();
+            s.posBase = position();
+            s.playing = false;  // the queue waits
+            s.station = on.id;
+            changed();
+            return playerState();
+          }
           if (body.episode !== undefined) {
             const e = episodeOf.get(Number(body.episode));
             if (!s.podcastsOn || !e || !podcastsOf().follows.includes(e.podcast)) throw new Error('not found');
@@ -1179,6 +1239,7 @@
           return { ...playerState(), ...missing };
         }
         case 'pause':
+          if (s.station) { s.station = null; changed(); return playerState(); }  // a live stream has no pause
           keepPlace();
           s.posBase = position();
           s.playing = false;
@@ -1219,6 +1280,7 @@
           changed();
           return playerState();
         case 'stop':
+          if (s.station) { s.station = null; changed(); return playerState(); }
           closeListen('stopped');
           s.playing = false;
           s.stopped = true;
@@ -1527,7 +1589,7 @@
       const names = (st ? setDiscs(st).map(d => d.album.id) : [id]).flatMap(n => (D.LABELS || {})[n] || []);
       return [...new Set(names)].map(name => ({ id: labelId(name), name }));
     }
-    const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'];
+    const TABS = ['albums', 'playlists', 'podcasts', 'radio', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'];
     /** The tabs and the tags as this profile has them: what came since is in its place. */
     function order() {
       const own = { tabs: [], tags: [], ...mine().order }, tabs = own.tabs.filter(t => TABS.includes(t)), all = tags().map(t => t.tag);
@@ -1817,7 +1879,7 @@
       return {
         albums: listed().length, tracks: TRACKS.length, music_dir: '/music', scan: scanState(), regrouped: s.regrouped,
         album_info: { running: false }, covers: { running: false }, labels: { running: false, done: 0, total: 0 }, box_sets: { running: false }, version: 'demo', library: 'demo',
-        profiles: profiles(), profile: who, admin: admin(), podcasts: !!s.podcastsOn, jam: jamNow() ? 'runs' : s.jamOn ? 'can' : '', ...look(),
+        profiles: profiles(), profile: who, admin: admin(), podcasts: !!s.podcastsOn, ...(s.radioOn ? { radio: true } : {}), jam: jamNow() ? 'runs' : s.jamOn ? 'can' : '', ...look(),
       };
     }
 
@@ -1938,6 +2000,8 @@
         if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: ['hidden_labels', 'order'], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
         if (path === '/api/settings/podcasts') return ok({ on: !!s.podcastsOn, off: '' });
+        if (path === '/api/settings/radio') return ok({ on: !!s.radioOn, off: '' });
+        if (path === '/api/radio') return s.radioOn ? ok({ stations: stations() }) : err(404, 'not found');
         if (path === '/api/settings/jam') return ok({ on: !!s.jamOn, off: '', built: true });
         if (path === '/api/jam') return s.jamOn ? ok(jamState()) : err(404, 'A jam is not turned on here.', { why: 'off' });
         if (path === '/api/settings/small_stream') return ok({ on: !!s.smallStream, off: '' });
@@ -2103,6 +2167,13 @@
         changed();
         return ok(playerState());
       }
+      if (path === '/api/settings/radio') {
+        if (typeof body.on !== 'boolean') return err(400, 'on: true or false');
+        s.radioOn = body.on;
+        if (!body.on) s.station = null;
+        return ok({ on: s.radioOn, off: '' });
+      }
+      if (path.startsWith('/api/radio/')) return radioPost(path, body);
       if (path === '/api/settings/podcasts') {
         if (typeof body.on !== 'boolean') return err(400, 'on: true or false');
         s.podcastsOn = body.on;

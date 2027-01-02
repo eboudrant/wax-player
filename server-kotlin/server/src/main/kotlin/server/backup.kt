@@ -187,11 +187,14 @@ object backup {
      * takes: it makes that one only. */
     fun _chosenCoverFiles(userDb: Path): List<Path> {
         val c = sqlite3.connect(str(userDb))
-        val rows: List<sqlite3.Row>
+        val rows: MutableList<sqlite3.Row> = mutableListOf()
         try {
-            rows = c.execute("SELECT DISTINCT digest FROM album_covers WHERE digest != ''").fetchall()
-        } catch (e: sqlite3.Error) {
-            return listOf()  // a user.db from before covers could be chosen
+            // the second one is not in Python: the images of radio stations
+            for (sql in listOf("SELECT DISTINCT digest FROM album_covers WHERE digest != ''", "SELECT DISTINCT art_hash FROM radio_stations WHERE art_hash != ''")) {
+                suppress<sqlite3.Error> {  // a user.db from before there were any
+                    rows += c.execute(sql).fetchall()
+                }
+            }
         } finally {
             c.close()
         }

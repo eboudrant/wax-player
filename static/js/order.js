@@ -140,10 +140,10 @@ const Order = (() => {
     }, { again });
   }
 
-  /** Where the web app opens without a place in its address: '' for the albums. Podcasts count also while their tab is hidden: only the first status says
+  /** Where the web app opens without a place in its address: '' for the albums. Podcasts and radio count also while their tab is hidden: only the first status says
    *  whether there are any, and with `but` they are passed over (init.js). */
   function start(but = '') {
-    const there = m => m !== but && (m === 'podcasts' || !document.querySelector(`#browse-tabs [data-mode="${m}"]`).classList.contains('hidden'));
+    const there = m => !but.split(' ').includes(m) && (['podcasts', 'radio'].includes(m) || !document.querySelector(`#browse-tabs [data-mode="${m}"]`).classList.contains('hidden'));
     const first = now ? tabsLike(now.tabs, usual).find(there) : 'albums';
     return first === 'albums' ? '' : browseHash(first, '');
   }

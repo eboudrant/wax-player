@@ -197,8 +197,9 @@ async function toggleIncognito() {
 const PLAYS = new Set(['play', 'resume', 'next', 'previous', 'queue/jump']);  // what starts music
 
 /** What a "play" is about, as the page knows it; '' when it is several albums, or not known. */
-function _musicName({ album_id, track_id, index, playlist, track_ids, episode }) {
+function _musicName({ album_id, track_id, index, playlist, track_ids, episode, station }) {
   if (episode !== undefined) return Podcasts.nameOf(episode);
+  if (station !== undefined) return Radio.nameOf(station);
   if (playlist !== undefined) return Playlists.nameOf(playlist);
   const seen = [...(_currentAlbum?.tracks || []), ..._searchResults];
   if (track_id !== undefined) return seen.find(t => t.id === track_id)?.title || '';

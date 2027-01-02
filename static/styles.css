@@ -374,7 +374,7 @@ body { overscroll-behavior: none; }
 :where(button, a[href], summary, [role="button"], [role="tab"], [tabindex="0"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
 :is(.browse-tab, .pl-pick, .set-cover):focus-visible { outline-offset: -2px; }  /* in lists that cut what is around them */
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
-:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .label-line, .mark-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+:is([data-album-id], .rad-card, .queue-row, .track-row, .tl-track, .pl-line, .label-line, .mark-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
 #library-grid > :not(.wall-card):has([data-act="row"]:focus-visible) { outline-offset: 6px; }
 .wall-card:has(:focus-visible) .wall-card-inner { transform: rotateY(180deg); }
 body.selecting .wall-card:has(:focus-visible) .wall-card-inner { transform: none; }
@@ -1040,6 +1040,28 @@ body.has-now-playing.np-tall-seek .queue-drawer [role="tabpanel"] { padding-bott
   .track-wide { display: none; }
   .track-menu { display: inline-flex; }
 }
+
+/* ── radio (radio.js) ───────────────────────────────────── */
+.rad-card { min-width: 0; cursor: pointer; }
+.rad-tile { position: relative; container-type: inline-size; aspect-ratio: 1; overflow: hidden; border-radius: var(--wx-radius-lg); }
+.rad-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rad-letter {  /* its first letter on a color, with still rings around it */
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%;
+  font-size: 36cqi; line-height: 1;
+  color: rgb(var(--wx-white));
+  background: repeating-radial-gradient(circle, transparent 0 12.2cqi, rgb(var(--wx-white) / 0.28) 12.2cqi 12.7cqi) rgb(var(--station));
+}
+.rad-letter b { font-weight: 400; }
+.rad-1 { --station: var(--wx-plum-700); }
+.rad-2 { --station: var(--wx-rust-700); }
+.rad-3 { --station: var(--wx-denim-700); }
+.rad-4 { --station: var(--wx-pine-700); }
+.rad-card:hover .rad-name, .rad-card.current .rad-name { color: rgb(var(--wx-primary)); }
+.rad-card.current .rad-says { font-weight: 600; color: rgb(var(--wx-on-surface)); }
+.rad-dot { display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: 0.4rem; border-radius: var(--wx-radius-full); background: rgb(var(--wx-danger)); }  /* it stands still, and the word says it too */
+.rad-more { flex: none; width: 2.75rem; height: 2.75rem; margin: -0.75rem -0.75rem -0.75rem 0; font-size: 1.1rem; color: rgb(var(--wx-on-surface-v)); }
+.rad-more:hover { color: rgb(var(--wx-on-surface)); }
 
 /* ── playlists (playlists.js) ───────────────────────────── */
 .pl-new {

@@ -73,6 +73,7 @@
         <a class="browse-tab" data-mode="albums" href="#library">Albums</a>
         <a class="browse-tab" data-mode="playlists" href="#library/playlists">Playlists</a>
         <a class="browse-tab hidden" data-mode="podcasts" href="#library/podcasts">Podcasts</a>
+        <a class="browse-tab hidden" data-mode="radio" href="#library/radio" data-say="radio.radio">Radio</a>
         <a class="browse-tab" data-mode="artists" href="#library/artists">Artists</a>
         <a class="browse-tab" data-mode="genres" href="#library/genres">Genres</a>
         <a class="browse-tab" data-mode="labels" href="#library/labels">Labels</a>
@@ -94,6 +95,7 @@
           </button>
         </div>
         <button id="podcast-add-wide" data-home class="btn-primary-new shrink-0 hidden" data-on-click="Podcasts.add()"><i class="bi bi-plus-lg"></i> Add a podcast</button>
+        <button id="radio-add-wide" data-home class="btn-primary-new shrink-0 hidden" data-on-click="Radio.add()"><i class="bi bi-plus-lg"></i> <span data-say="radio.add">Add a station</span></button>
         <div id="sort-box" class="flex items-center gap-1.5 shrink-0">
           <i class="bi bi-sort-down text-primary text-sm"></i>
           <select id="sort-select" class="bg-transparent border-none focus:ring-0 font-label text-xs font-bold uppercase tracking-wider text-on-surface-v cursor-pointer pr-7" data-on-change="onSortChange(this.value)" aria-label="Sort">
@@ -473,6 +475,7 @@
         <h2 class="settings-title">Experimental</h2>
         <p class="text-sm text-outline mb-5">New things to try. They may change, or go away again.</p>
         <div id="settings-podcasts" class="bg-surface-low rounded-lg px-4 py-3 mb-3"></div>
+        <div id="settings-radio" class="bg-surface-low rounded-lg px-4 py-3 mb-3 hidden"></div>
         <div id="settings-jam" class="bg-surface-low rounded-lg px-4 py-3 mb-3 hidden"></div>
         <div id="settings-lyrics" class="bg-surface-low rounded-lg px-4 py-3 mb-3 hidden"></div>
         <p id="settings-lyrics-says" class="sr-only" role="status"></p>
@@ -619,6 +622,38 @@
       <div id="podcast-found" class="pod-found" aria-live="polite"></div>
       <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4">Add</button>
       <p class="text-xs text-on-surface-v mt-4">Your server fetches the episodes, so the publisher sees your home's address on the internet. If the link holds a key of yours, your backups hold it too.</p>
+    </form>
+  </div>
+</div>
+<!-- radio (radio.js): a station added, or edited -->
+<div class="app-modal app-modal-small" id="radio-form">
+  <div class="app-modal-dialog app-modal-scrollable">
+    <form class="app-modal-content bg-surface rounded-xl overflow-hidden p-6" data-on-submit="event.preventDefault(); Radio.yes()">
+      <div class="flex items-start justify-between gap-3">
+        <h3 id="radio-title" class="font-headline font-bold text-2xl text-on-surface"></h3>
+        <button type="button" data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close" data-say-label="common.close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <label class="block text-sm text-on-surface-v mt-5 mb-1.5" for="radio-address" data-say="radio.address">Address of the stream</label>
+      <input id="radio-address" type="text" inputmode="url" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="radio-found" data-on-input="Radio.typed()"
+             class="w-full bg-transparent border border-outline rounded-lg px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
+      <p id="radio-found" class="text-sm mt-2" style="min-height: 1.4em" aria-live="polite"></p>
+      <div id="radio-more" class="hidden">
+        <label class="block text-sm text-on-surface-v mt-3 mb-1.5" for="radio-name" data-say="radio.name">Name</label>
+        <input id="radio-name" type="text" maxlength="100" autocomplete="off" data-on-input="Radio.typed()"
+               class="w-full bg-transparent border border-outline rounded-lg px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
+        <p class="text-sm text-on-surface-v mt-5 mb-1.5" data-say="radio.image">Image</p>
+        <div class="flex items-center gap-4">
+          <div id="radio-picture" class="rad-tile" style="width: 6rem; flex: none"></div>
+          <div class="min-w-0">
+            <button id="radio-choose" type="button" class="btn-ghost-new" data-on-click="Radio.pick()" data-say="radio.choose_image">Choose an image</button>
+            <input id="radio-file" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" data-on-change="Radio.chooseImage()">
+            <p id="radio-letter" class="text-sm text-on-surface-v mt-2" data-say="radio.or_letter">Or keep the letter</p>
+            <button id="radio-no-image" type="button" class="text-sm text-primary mt-2 hidden" data-on-click="Radio.noImage()" data-say="radio.no_image">Use the letter</button>
+          </div>
+        </div>
+      </div>
+      <p class="text-xs text-on-surface-v mt-6" data-say="radio.sees">The station sees the internet address of your home or phone.</p>
+      <button id="radio-yes" type="submit" class="btn-primary-new w-full justify-center mt-4"></button>
     </form>
   </div>
 </div>
@@ -1129,6 +1164,7 @@
 <script src="/static/js/playlists.js"></script>
 <script src="/static/js/hello.js"></script>
 <script src="/static/js/podcasts.js"></script>
+<script src="/static/js/radio.js"></script>
 <script src="/static/js/jumps.js"></script>
 <script src="/static/js/mark-dots.js"></script>
 <script src="/static/js/bookmarks.js"></script>

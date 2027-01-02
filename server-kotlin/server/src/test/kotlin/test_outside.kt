@@ -490,6 +490,18 @@ open class OutsideTest : test_door.Doors() {
         assertEqual(Triple(there("kim@example.com"), there("sam@example.com"), there("")), Triple(listOf(4, 5), (0 until 6).toList(), (0 until 6).toList()))
     }
 
+    /** Not in Python. */
+    @Test fun test_radio_is_for_home_only() {
+        for (on in listOf(false, true)) {
+            renderers.saveSettings("radio" to on)
+            val (status, answer) = out("kim", "POST", "/api/player/play", dictOf("station" to 1), client = C1)
+            assertEqual(listOf(status, answer["error"]), listOf(403, "radio plays at home only"))
+            for ((method, path) in listOf("GET" to "/api/radio", "GET" to "/api/settings/radio", "POST" to "/api/radio/look", "POST" to "/api/settings/radio")) {
+                assertIn(out("kim", method, path, if (method == "POST") dictOf("on" to true) else null)[0], listOf(403, 404), path)
+            }
+        }
+    }
+
     @Test fun test_a_playlist_plays_for_its_own_person_only() {
         val ours = playlists.create(dictOf("name" to "Kim's", "track_ids" to mutableListOf(2, 1))).str("id")
         val theirs = profiles.use(sam) {
