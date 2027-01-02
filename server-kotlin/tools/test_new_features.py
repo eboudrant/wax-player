@@ -71,7 +71,7 @@ ok("the words of both", n.wrong(["a"], ["a", "bookmarks_all"]) == [] and n.wrong
 ok("red: Python says it too, and a word that nobody named", len(n.wrong(["a", "bookmarks_all"], ["a", "bookmarks_all"])) == 1 and len(n.wrong(["a"], ["a", "z"])) == 1)
 ok("what has to come in a whole run", {"bookmarks_all: bookmarks_all in hello", "bookmarks_all: GET /api/podcasts/bookmarks", "device_reasons: reason"} <= n.expected())
 # what is to come: track_format
-F, X = n.read("""feature track_format | track_format | - | - | How the track is stored
+F, X, _ = n.read("""feature track_format | track_format | - | - | How the track is stored
 field track_format | both | GET /api/player, POST /api/player/[a-z_]+, GET /api/events | track.codec, track.sample_rate, track.bits, as_it_is
 field track_format | both | GET /api/list | items[].codec, items[].in.rows[].x""")
 n.FIELDS[:] = X
@@ -170,5 +170,44 @@ for x in (
         ok("refused: " + x[:60], False)
     except ValueError:
         pass
+
+# a file that only Kotlin keeps
+M = "feature memory | - | GET /api/log/memory | - | x\n"
+ok("a file of a feature is read", n.read(M + "file memory | memory.txt")[2] == {"memory.txt": "memory"})
+for what, line in (
+    ("of no feature", "file other | memory.txt"),
+    ("a pattern", "file memory | *.txt"),
+    ("a folder", "file memory | log/memory.txt"),
+    ("there twice", "file memory | memory.txt\nfile memory | memory.txt"),
+    ("without a name", "file memory"),
+):
+    try:
+        n.read(M + line)
+        ok(f"refused: a file, {what}", False)
+    except ValueError:
+        ok(f"refused: a file, {what}", True)
+
+
+# a browser that was just chosen: asked once more when one of the two has not looked at it yet, and red when it stays so
+CHOSEN = b"POST /api/browser/select HTTP/1.1\r\n\r\n"
+state = lambda there, error="": ans('{"connected": %s, "error": "%s"}' % (str(there).lower(), error))
+
+
+def chosen(*answers):
+    """What `differs` says when both are asked and give these pairs, one after the other."""
+    left, was, sleep = list(answers), raw.both, raw.time.sleep
+    raw.both, raw.time.sleep = (lambda *_, **__: left.pop(0)), (lambda *_: None)
+    try:
+        return raw.differs(S, True, CHOSEN), len(left)
+    finally:
+        raw.both, raw.time.sleep = was, sleep
+
+
+GONE = "A browser is not answering: is it open?"
+ok("one has looked and the other has not: asked once more, and good", chosen((state(True), state(False)), (state(True), state(True))) == (None, 0))
+ok("the same, with the words", chosen((state(False, GONE), state(True)), (state(True), state(True))) == (None, 0))
+ok("red: it stays so", chosen((state(True), state(False)), (state(True), state(False)))[0] is not None)
+ok("red: something else differs, and it is not asked again", (lambda x: x[0] is not None and x[1] == 1)(chosen((ans('{"connected": true, "a": 1}'), ans('{"connected": true, "a": 2}')), (b"", b""))))
+
 print("all good" if not bad else f"{bad} WRONG")
 sys.exit(1 if bad else 0)
