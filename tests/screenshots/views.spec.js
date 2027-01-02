@@ -1016,6 +1016,12 @@ test.describe('Library', () => {
     await expect(more).toBeHidden();
     await expect(cards.nth(before).locator('[data-act]')).toBeFocused();  // the button is gone: on with the first that is new
     await expect(cards.last()).toContainText('Aaron Example');
+    await page.evaluate(() => { _albumsShowAll = false; toggleViewMode(); });  // the small covers
+    await expect(more).toBeVisible();
+    const small = await cards.count();
+    await more.click();
+    await expect(cards.nth(small).locator('[data-act]')).toBeFocused();
+    await page.evaluate(() => toggleViewMode());
     await page.locator('#filter-input').fill('the quiet');  // another search: the first rows again
     await expect(more).toBeVisible();
     await page.evaluate(() => { location.hash = '#library/artists'; });  // a list of names has no albums under it
