@@ -35,14 +35,21 @@ object calibrate {
     val CLICK_TIMES = (0 until CLICKS).map { i -> float(LEAD + i) }
 
     val _lock = threading.Lock()
+    val _making = threading.Lock()  // the click file: two that want it at once would write over each other
     var _runs = sharedMap<String, Run>()  // udn -> the calibration running on that device
 
     /** The click track, written once. */
     fun clickFile(): Path {
         val dest = config.DATA_DIR / "calibration" / "clicks-$FORMAT.wav"
-        if (dest.exists()) {
-            return dest
+        _making.hold {
+            if (!dest.exists()) {
+                _makeClicks(dest)
+            }
         }
+        return dest
+    }
+
+    fun _makeClicks(dest: Path) {
         val total = LENGTH * RATE
         val clickLen = int(0.03 * RATE)
         val frames = ByteArray(total * 4)
@@ -70,7 +77,6 @@ object calibrate {
             w.writeframes(frames)
         }
         tmp.replace(dest)
-        return dest
     }
 
     /** Seconds between each tap and the click it goes with, for a track that started at `start` (device count 0). */
