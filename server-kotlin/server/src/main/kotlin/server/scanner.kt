@@ -65,6 +65,7 @@ object scanner {
         other: Counter<String>? = null,
         cues: MutableMap<String, String>? = null,
         found: MutableMap<String, Pair<Double, Long>> = mutableMapOf(), named: (String) -> String = { it },  // not as Python: into one map, by the names it is to have
+        words: lyrics.Found? = null,  // not in Python
     ): MutableMap<String, Pair<Double, Long>> {
         fun failed(e: OSError) {
             if (unread != null && !_isGone(e) && !e.filename.isNullOrEmpty()) {
@@ -103,6 +104,9 @@ object scanner {
                 }
                 if (cues != null && tags.isCue(name)) {
                     _noteCue(cues, Path(dirpath).relativeTo(root).asPosix(), name, Path(dirpath) / name)
+                }
+                if (words != null && kind in lyrics.KINDS && !libraries.hidden(name) && libraries.readable(name)) {
+                    words.see(named((Path(dirpath) / name).relativeTo(root).asPosix()))
                 }
                 if (libraries.hidden(name) || kind !in config.AUDIO_EXTENSIONS) {
                     continue
@@ -334,13 +338,14 @@ object scanner {
             var other: Counter<String> = Counter()
             val cues: MutableMap<String, String> = mutableMapOf()
             val cueCache: MutableMap<Path, Pair<CueSheets, Boolean>> = mutableMapOf()
+            val words = if (lyrics.ready()) lyrics.Found() else null  // not in Python
             val missing = libs.filter { r -> !r.path.isDir() }.toMutableList()
             if (len(missing) == len(libs)) {
                 throw FileNotFoundError(null, "music folder not found: ${missing.map { r -> str(r.path) }.joinToString(", ")}")
             }
             val which: String
             if (quiet) {
-                found = _listFolders(libs, missing, folders!!, unread, cues)
+                found = _listFolders(libs, missing, folders!!, unread, cues, words)
                 val marks = ",".join(List(len(folders!!)) { "?" })
                 // SQL is safe: placeholders only
                 which = "folder IN ($marks)"
@@ -351,7 +356,7 @@ object scanner {
                         val relDirs: MutableMap<String, Double> = mutableMapOf()
                         val relUnread: MutableSet<String> = mutableSetOf()
                         val relCues: MutableMap<String, String> = mutableMapOf()
-                        walk(r.path, relDirs, relUnread, odd, other, relCues, found) { rel -> r.virtual(rel) }
+                        walk(r.path, relDirs, relUnread, odd, other, relCues, found, { rel -> r.virtual(rel) }, words)
                         cues.putAll(relCues.entries.associate { (d, c) -> _virtualDir(r, d) to c })
                         unread.addAll(relUnread.map { u -> _virtualDir(r, u) })
                         dirs.putAll(relDirs.entries.associate { (d, m) -> _virtualDir(r, d) to m })
@@ -534,6 +539,7 @@ object scanner {
                 }
             }
 
+            val lyricsChanged = words != null && lyrics.scanned(found.keys, words)  // not in Python: also when no track is new
             val files = len(found)
             found = mutableMapOf(); known.forget()  // not as Python: nothing looks at them any more, and the steps below read the library anew
             try {
@@ -568,7 +574,7 @@ object scanner {
                     }
                     throw e
                 }
-                if (changed.isNotEmpty() || removed.isNotEmpty() || ready || arts != 0) {
+                if (changed.isNotEmpty() || removed.isNotEmpty() || ready || arts != 0 || lyricsChanged) {
                     albumsChanged()  // once the covers are made: a page that reloads now shows a new album with its cover
                 }
                 // read, and nothing more coming into their folders: a copy over before this look (the files kept their dates)
@@ -602,7 +608,7 @@ object scanner {
                     }
                 }
             } finally {
-                if (grouped) {
+                if (grouped || lyricsChanged) {
                     albumsChanged()  // now, as `follow` gives tracks their ids back: a page that reads before would keep others
                 }
             }
@@ -1633,6 +1639,7 @@ object scanner {
      * one that cannot be read, though nothing says it is gone, goes to `unread`. */
     fun _listFolders(
         libs: List<libraries.Root>, missing: List<libraries.Root>, folders: Set<String>, unread: MutableSet<String>, cues: MutableMap<String, String>? = null,
+        words: lyrics.Found? = null,  // not in Python
     ): MutableMap<String, Pair<Double, Long>> {
         val found: MutableMap<String, Pair<Double, Long>> = mutableMapOf()
         for (vf in folders) {
@@ -1646,6 +1653,9 @@ object scanner {
                     for (e in it) {
                         if (tags.isCue(e.name)) {
                             _noteCue(cues, vf, e.name, Path(e.path))
+                        }
+                        if (words != null && Path(e.name).suffix.lower() in lyrics.KINDS && !libraries.hidden(e.name) && libraries.readable(e.name) && e.isFile()) {
+                            words.see(_join(vf, e.name))
                         }
                         if (libraries.hidden(e.name) || Path(e.name).suffix.lower() !in config.AUDIO_EXTENSIONS || !e.isFile()) {
                             continue

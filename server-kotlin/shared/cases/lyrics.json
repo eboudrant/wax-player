@@ -1,0 +1,340 @@
+{
+ "about": "Lyrics that lie beside a track. read: what a file says (text, or bytes in hexadecimal) and what /api/tracks/<id>/lyrics answers, null: 404. line: which line is sung at a second, its place in the list, -1: none yet; it is the last one whose time has come. All invented.",
+ "read": [
+  {
+   "name": "a time for each line",
+   "kind": "synced",
+   "text": "[ar:The Quiet Harbour]\n[ti:Paper Boats]\n[00:12.00]We fold the boats of paper\n[00:15.50]and give them to the tide\n",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 12.0,
+      "text": "We fold the boats of paper"
+     },
+     {
+      "at": 15.5,
+      "text": "and give them to the tide"
+     }
+    ]
+   }
+  },
+  {
+   "name": "several times on one line, and not in their order",
+   "kind": "synced",
+   "text": "[00:20.00][00:05.00]Row, little one\n[00:10.00]row on",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 5.0,
+      "text": "Row, little one"
+     },
+     {
+      "at": 10.0,
+      "text": "row on"
+     },
+     {
+      "at": 20.0,
+      "text": "Row, little one"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an empty line is a pause, and stays",
+   "kind": "synced",
+   "text": "[00:01.00]One\n[00:04.00]\n[00:09.00]Two",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 1.0,
+      "text": "One"
+     },
+     {
+      "at": 4.0,
+      "text": ""
+     },
+     {
+      "at": 9.0,
+      "text": "Two"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the same time twice is one line",
+   "kind": "synced",
+   "text": "[00:03.00]Der Mond\n[00:03.00]The moon",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 3.0,
+      "text": "Der Mond\nThe moon"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an offset: so many milliseconds sooner, and never before the beginning",
+   "kind": "synced",
+   "text": "[offset:+500]\n[00:00.20]Now\n[00:10.00]later",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 0.0,
+      "text": "Now"
+     },
+     {
+      "at": 9.5,
+      "text": "later"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an offset the other way",
+   "kind": "synced",
+   "text": "[offset:-250]\n[00:10.00]later",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 10.25,
+      "text": "later"
+     }
+    ]
+   }
+  },
+  {
+   "name": "without a fraction, with three digits, with a colon, over an hour",
+   "kind": "synced",
+   "text": "[0:01]a\n[00:02.125]b\n[00:03:50]c\n[75:00.00]d",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 1.0,
+      "text": "a"
+     },
+     {
+      "at": 2.125,
+      "text": "b"
+     },
+     {
+      "at": 3.5,
+      "text": "c"
+     },
+     {
+      "at": 4500.0,
+      "text": "d"
+     }
+    ]
+   }
+  },
+  {
+   "name": "broken times: such a line is left out, the others stay",
+   "kind": "synced",
+   "text": "[00:75.00]no\n[xx:10.00]no\n00:12.00 no\n[00:12.00][00:99.00]yes",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 12.0,
+      "text": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a time for each word: the line's own counts",
+   "kind": "synced",
+   "text": "[00:12.00]<00:12.00> Slow <00:12.80> boats",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 12.0,
+      "text": "Slow boats"
+     }
+    ]
+   }
+  },
+  {
+   "name": "it calls itself synced and has no time: plain",
+   "kind": "synced",
+   "text": "[ti:Paper Boats]\nWe fold the boats\n\nof paper\n",
+   "answer": {
+    "kind": "plain",
+    "lines": [
+     {
+      "text": "We fold the boats"
+     },
+     {
+      "text": ""
+     },
+     {
+      "text": "of paper"
+     }
+    ]
+   }
+  },
+  {
+   "name": "plain, with brackets that are words",
+   "kind": "plain",
+   "text": "\n[Chorus: all]\nWe fold the boats\n\n\n",
+   "answer": {
+    "kind": "plain",
+    "lines": [
+     {
+      "text": "[Chorus: all]"
+     },
+     {
+      "text": "We fold the boats"
+     }
+    ]
+   }
+  },
+  {
+   "name": "text only: what looks like a page is text, and signs that nobody sees go",
+   "kind": "plain",
+   "text": "<b>bold</b> &amp;\u0007 ‮turned‬",
+   "answer": {
+    "kind": "plain",
+    "lines": [
+     {
+      "text": "<b>bold</b> &amp; turned"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing in it",
+   "kind": "plain",
+   "text": " \n\n",
+   "answer": null
+  },
+  {
+   "name": "UTF-8 with its mark, and line ends of two kinds",
+   "kind": "plain",
+   "bytes": "efbbbf46c3bc7220646963680d0a6e75720d6475",
+   "answer": {
+    "kind": "plain",
+    "lines": [
+     {
+      "text": "Für dich"
+     },
+     {
+      "text": "nur"
+     },
+     {
+      "text": "du"
+     }
+    ]
+   }
+  },
+  {
+   "name": "UTF-16",
+   "kind": "synced",
+   "bytes": "fffe5b00300030003a00300031002e00300030005d004600fc00720020006400690063006800",
+   "answer": {
+    "kind": "synced",
+    "lines": [
+     {
+      "at": 1.0,
+      "text": "Für dich"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Latin-1",
+   "kind": "plain",
+   "bytes": "46fc722064696368",
+   "answer": {
+    "kind": "plain",
+    "lines": [
+     {
+      "text": "Für dich"
+     }
+    ]
+   }
+  },
+  {
+   "name": "no text at all",
+   "kind": "plain",
+   "bytes": "664c614300000022",
+   "answer": null
+  }
+ ],
+ "line": [
+  {
+   "name": "before the first",
+   "at": [
+    5.0,
+    9.5,
+    20.0
+   ],
+   "position": 4.99,
+   "line": -1
+  },
+  {
+   "name": "in the very moment",
+   "at": [
+    5.0,
+    9.5,
+    20.0
+   ],
+   "position": 5.0,
+   "line": 0
+  },
+  {
+   "name": "between two",
+   "at": [
+    5.0,
+    9.5,
+    20.0
+   ],
+   "position": 9.49,
+   "line": 0
+  },
+  {
+   "name": "the next one",
+   "at": [
+    5.0,
+    9.5,
+    20.0
+   ],
+   "position": 9.5,
+   "line": 1
+  },
+  {
+   "name": "after the last it stays",
+   "at": [
+    5.0,
+    9.5,
+    20.0
+   ],
+   "position": 400.0,
+   "line": 2
+  },
+  {
+   "name": "one at the very beginning",
+   "at": [
+    0.0,
+    3.0
+   ],
+   "position": 0.0,
+   "line": 0
+  },
+  {
+   "name": "no lines",
+   "at": [],
+   "position": 3.0,
+   "line": -1
+  }
+ ]
+}

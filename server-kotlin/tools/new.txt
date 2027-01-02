@@ -12,6 +12,7 @@ feature bookmarks_all | bookmarks_all | GET /api/podcasts/bookmarks | - | All bo
 feature device_reasons | - | - | - | A device whose profile is gone is told the way out (shared/device_reasons.md)
 # proof.sh brings "invite_again" only: "profile_gone" needs somebody who signed in with Google, and has its tests in test_letin.kt
 field device_reasons | door | any | reason=invite_again|profile_gone
+feature lyrics | - | GET /api/settings/lyrics, POST /api/settings/lyrics, GET /api/tracks/[0-9]{1,12}/lyrics | - | The words beside the music, off until an admin turns them on (shared/lyrics.md)
 feature track_format | track_format | - | - | What kind of file plays, and whether the device gets it as it is (shared/track_format.md)
 # an episode's track has codec, sample_rate and bits in Python too
 field track_format | both | GET /api/player, GET /api/events, POST /api/player/[a-z_]+(?:/[a-z_]+)?, POST /api/history/[0-9]+/play, POST /api/renderers/[a-z_]+, POST /api/browser/select, POST /api/calibration/[a-z_]+ | track.codec, track.sample_rate, track.bits, as_it_is

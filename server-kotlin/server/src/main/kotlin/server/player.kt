@@ -3953,6 +3953,10 @@ object player {
                             *listOf("codec", "sample_rate", "bits").map { k -> k to (if (elsewhere != null) elsewhere.track[k] else t[k]) }.toTypedArray(),
                             "liked" to database.query("SELECT 1 FROM u.likes WHERE profile = wax_profile() AND kind = 'track' AND key = ?", t["path"]).isNotEmpty(),
                         )
+                        val words = (t["path"] as? String)?.let { p -> lyrics.kind(p) } ?: ""  // not in Python
+                        if (words.isNotEmpty()) {
+                            track!!["lyrics"] = words
+                        }
                     }
                 }
                 val dev = device
