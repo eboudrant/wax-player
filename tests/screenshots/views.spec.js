@@ -2422,7 +2422,7 @@ test.describe('Album', () => {
     const id = await page.evaluate(() => localStorage.getItem('wp.browserId'));
     expect(asked[0]).toBe(`browser:${id}`);
     expect(met, 'the server meets it first').toBe(1);
-    await page.evaluate(() => localStorage.removeItem('wp.zone'));
+    await page.evaluate(() => { localStorage.removeItem('wp.zone'); localStorage.removeItem('wp.zoneBegan'); });  // as one was before that never chose
     asked.length = 0;
     await page.reload();
     await expect.poll(() => asked.length).toBeGreaterThan(0);

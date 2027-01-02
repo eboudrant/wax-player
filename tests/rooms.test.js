@@ -94,26 +94,46 @@ test('with another setting the page waits for nothing else', { timeout: 2000 }, 
 const { first } = JSON.parse(fs.readFileSync(path.join(__dirname, '../shared/cases/play-here.json'), 'utf8'));
 for (const c of first) {
   test(`which device it shows: ${c.name}`, async () => {
-    const store = { ...(c.new ? {} : { 'wp.browserId': 'client-0123456789' }), ...(c.chosen ? { 'wp.zone': c.chosen } : {}) };
-    const me = () => `browser:${store[c.outside ? 'wp.browserId.sam' : 'wp.browserId']}`;
+    const me = `browser:client-0123456789`, on = c.on === 'itself' ? me : c.on;
+    const store = { ...(c.new ? {} : { 'wp.browserId': 'client-0123456789' }), ...(on ? { 'wp.zone': on } : {}), ...(c.began ? { 'wp.zoneBegan': '1' } : {}) };
+    const own = () => `browser:${store[c.outside ? 'wp.browserId.sam' : 'wp.browserId']}`;
     const box = tab(store, {
       document: { documentElement: { dataset: c.outside ? { outside: 'sam' } : {} } },
-      BrowserPlayer: { started: Promise.resolve(), meet: async () => {}, playing: () => false, can: c.can_play, get udn() { return me(); } },
+      BrowserPlayer: { started: Promise.resolve(), meet: async () => {}, playing: () => false, can: c.can_play, get udn() { return own(); } },
       NowPlaying: { isStand: () => c.stand },
-    }, { devices: c.plays ? [{ udn: c.plays, name: c.plays, playing: true, ours: true }] : [] });
+    }, { queue_auto: c.queue === 'auto', queue_mode: c.queue === 'shared' ? 'shared' : 'device', devices: c.plays ? [{ udn: c.plays, name: c.plays, playing: true, ours: true }] : [] });
     await box.rooms.asOpened();
-    assert.equal(box.zone.get() || c.saved, c.shows === 'itself' ? me() : c.shows);  // '': the server takes its saved one
+    assert.equal(box.zone.get() || c.saved, c.shows === 'itself' ? own() : c.shows);  // '': the server takes its saved one
   });
 }
 
-test('only the first time: what it showed then stays, also for the next one that opens', async () => {
+const quiet = { devices: [] };
+
+test('a room that was only shown: back to itself at the next opening, and no open tab moves', async () => {
   const store = {};
-  const quiet = { devices: [] };
+  const shown = tab(store);
+  await shown.rooms.asOpened();
+  assert.equal(shown.zone.get(), KITCHEN);
+  const next = tab(store, {}, quiet);
+  await next.rooms.asOpened();
+  assert.match(next.zone.get(), /^browser:/);
+  assert.equal(next.met, next.zone.get(), 'the server has met it under that name, before the page asks what plays there');
+  assert.equal(shown.zone.get(), KITCHEN, 'somebody looks at it');
+  shown.zone.used();  // Pause, in the tab that shows the kitchen
+  const after = tab(store, {}, quiet);
+  await after.rooms.asOpened();
+  assert.equal(after.zone.get(), KITCHEN, 'pressed there: chosen');
+  assert.match(next.zone.get(), /^browser:/, 'and the other tab stays');
+});
+
+test('what is pressed on itself is no choice of a room, and a device chosen by hand is one', async () => {
+  const store = {};
   const first = tab(store, {}, quiet);
   await first.rooms.asOpened();
-  assert.match(store['wp.zone'], /^browser:/);
-  assert.equal(first.met, store['wp.zone'], 'the server has met it under that name, before the page asks what plays there');
-  store['wp.zone'] = LIVING;  // chosen by hand
+  first.zone.used();
+  assert.ok(first.zone.began());
+  first.zone.set(LIVING);
+  assert.ok(!first.zone.began());
   const again = tab(store, {}, quiet);
   await again.rooms.asOpened();
   assert.equal(again.zone.get(), LIVING);

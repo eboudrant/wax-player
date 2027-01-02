@@ -36,11 +36,25 @@ const WaxZone = (() => {
       if (OUTSIDE) return;
       if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone');
       localStorage.removeItem('wp.zoneBy');
+      localStorage.removeItem('wp.zoneBegan');
     },
     show(udn) {
       if (OUTSIDE) return;
       localStorage.setItem('wp.zoneBy', tab);
       localStorage.setItem('wp.zone', udn);
+    },
+    /** A new browser begins with itself. Until a device is chosen, a room that it is shown is no choice (rooms.js). */
+    begin() {
+      this.set(`browser:${WAX_CLIENT}`);
+      localStorage.setItem('wp.zoneBegan', '1');
+    },
+    began: () => !!localStorage.getItem('wp.zoneBegan'),
+    /** Something was pressed here. In a room that was only shown, that is a choice: it stays. */
+    used() {
+      const at = this.get();
+      if (!this.began() || at === `browser:${WAX_CLIENT}`) return;
+      this.show(at);
+      localStorage.removeItem('wp.zoneBegan');
     },
   };
 })();
