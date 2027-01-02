@@ -5,6 +5,7 @@
 //  set now; { name, on, run, mark } in such a list is one choice of several, and the menu stays, to try another (`mark`: a small picture before its name); { name, icon, run, stays: true, off } does something and the menu stays too; `off`: dimmed, it is at an end, but the focus stays and `run` can say so;
 //  { head, says }: what the menu is about, no choice ("A / B" on two lines);
 //  with `last` the choice closes the menu, and has no tick: its `mark` stands there; `number`: typed, it goes to that item; { line: true } between two.
+//  `{ again: () => el }` when what it is about is drawn again meanwhile (a line that was moved): the button as it is now, and the menu goes along with it.
 //  `{ list: true }` for a long list: under the button's left edge, as high as there is room, and it begins at the choice made.
 // ─────────────────────────────────────────────────────────────────
 const PopMenu = (() => {
@@ -16,10 +17,12 @@ const PopMenu = (() => {
   let key = '';
   let top = 0;  // where the button was when the menu opened
   let long = false;
+  let anew = null;
   let typed = '', typedAt = 0;
 
   function close(focus = false) {
     if (!menu) return;
+    _follow();
     menu.remove();
     menu = null;
     button.setAttribute('aria-expanded', 'false');
@@ -48,8 +51,17 @@ const PopMenu = (() => {
       ${it.last ? '' : `<i aria-hidden="true" class="bi ${choice ? (it.on ? 'bi-check-lg' : 'pop-no-icon') : it.icon}"></i>`}${it.mark || ''}<span class="pop-name">${esc(it.name)}</span>${it.says ? `<span class="pop-says">${esc(it.says)}</span>` : ''}${it.list ? '<i aria-hidden="true" class="bi bi-chevron-right pop-more"></i>' : ''}</button>`;
   }
 
+  /** The button was drawn again: the new one is what the menu belongs to. */
+  function _follow() {
+    const now = anew && !button.isConnected ? anew() : null;
+    if (!now) return;
+    button = now;
+    button.setAttribute('aria-expanded', 'true');
+  }
+
   /** The items of `make`, a function: asked again after a choice, for what is set now. `back`: the list this one was opened from. */
   function _show(make, back = null, at = 0) {
+    _follow();
     const items = [...(back ? [{ name: back.name, icon: 'bi-chevron-left', back }] : []), ...make()];
     menu.innerHTML = items.map(_itemHtml).join('');
     const about = items.find(it => it.head);
@@ -72,13 +84,14 @@ const PopMenu = (() => {
   }
 
   /** `id`: what the menu is for; asked for again, it closes. */
-  function toggle(el, id, make, { list = false } = {}) {
+  function toggle(el, id, make, { list = false, again = null } = {}) {
     const same = button && key === id;
     close();
     if (same) return;
     button = el;
     key = id;
     long = list;
+    anew = again;
     typed = '';
     button.setAttribute('aria-expanded', 'true');
     menu = document.createElement('div');

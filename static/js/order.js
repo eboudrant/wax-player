@@ -101,15 +101,16 @@ const Order = (() => {
     return saved;
   }
 
-  function menu(what, el) {
-    PopMenu.toggle(el, `order:${keyOf(el)}`, () => {
-      const seen = _seen(what), at = seen.indexOf(el);
+  function menu(what, first) {
+    const key = keyOf(first), again = () => [...box(what).querySelectorAll(ITEM[what])].find(el => keyOf(el) === key);  // the tags may be drawn again meanwhile
+    PopMenu.toggle(first, `order:${key}`, () => {
+      const el = again(), seen = _seen(what), at = seen.indexOf(el);
       return [
         { name: say('order.left'), icon: 'bi-arrow-left', stays: true, off: at <= 0, run: () => move(what, el, at - 1) },
         { name: say('order.right'), icon: 'bi-arrow-right', stays: true, off: at === seen.length - 1, run: () => move(what, el, at + 1) },
         ...(now?.changed?.includes(what) ? [{ name: say('order.usual'), icon: 'bi-arrow-counterclockwise', run: () => _save(what, []) }] : []),
       ];
-    });
+    }, { again });
   }
 
   /** Where the web app opens without a place in its address: '' for the albums. */
