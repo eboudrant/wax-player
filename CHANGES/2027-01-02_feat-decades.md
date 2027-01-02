@@ -20,7 +20,7 @@ The owner: "auto create playlist option, ex by decade", kept "up to date", then 
 
 ## Verification
 - `test_decades.kt`, compiled and run by GitHub only. `tests/decades.test.js`, `tests/demo.test.js`, a page test on a phone's and a desktop's size.
-- Not tested: a real phone, a screen reader, the time a very large decade takes.
+- Not tested: a real phone, a screen reader.
 
 ## Files modified
 - `server-kotlin/`, `static/js/`, `static/styles.css`, `static/texts/en.js`, `static/index.html`, `demo/fake-api.js`, tests
