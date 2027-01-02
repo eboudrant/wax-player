@@ -336,6 +336,8 @@ object player {
         @Volatile var _switchedAt = 0.0; @Volatile var _startedAt = 0.0  // when we last told it to pause or play what came by UPnP, and started a track
         @Volatile var _over = false  // another source is on over a paused file
         @Volatile var _fileOn = false  // a wax-player's file is what is heard, or was when it was paused
+        /** Not in Python. The radio station that we put on here (radio.station). For the queue it is another source: that waits as it is, and nothing of it is counted. */
+        @Volatile var station: Dict? = null
         @Volatile var other: otherserver.Music? = null  // it is the music of another wax-player of the house: still external, but shown in full
         @Volatile var userStopped = true
         @Volatile var _haltedAt = 0.0  // when the music was last stopped by us (_halt)
@@ -1019,6 +1021,65 @@ object player {
             return playTracks(listOf(episode), at = if (fromStart) 0.0 else at, number = _chooses(number))
         }
 
+        /** Not in Python. A radio station, live (server/radio.kt). The queue stays where it is, and Play goes on with it once the radio was stopped. */
+        fun playStation(id: Long): Dict {
+            val on = radio.station(id)  // or NotHere
+            val number = _chooses(_newCommand())
+            _wakeFor(number)
+            lock.hold {
+                val held = _holds(number)
+                if (held || number < _chosen) {
+                    return state()  // held by a Pause, or other music was chosen, while the device woke up
+                }
+                val dev = _dev(); val before = station
+                val url = "${_baseUrl()}/media/${radio.NUMBERS + id}.${radiosound.codecOf(on.str("kind"))}"
+                station = on  // from now on its stream is answered: the device asks for it before it has answered us
+                try {
+                    dev.call(AVT, "SetAVTransportURI", "InstanceID" to 0, "CurrentURI" to url, "CurrentURIMetaData" to didl(url, on.str("kind"), on.str("name"), "", "", if (on.str("art_hash").isNotEmpty()) "${_baseUrl()}/art/${on.str("art_hash")}-800.jpg" else "", byTime = false))
+                    dev.call(AVT, "Play", "InstanceID" to 0, "Speed" to "1")
+                } catch (e: UpnpError) {
+                    station = before
+                    throw e
+                }
+                lev.cancel(); lev.nothingToLevel()
+                _closeListen("stopped"); listenEntry = null
+                val entry = _current()
+                if (entry != null && _slept == null) {
+                    _slept = Pair(entry.entry, if (external) 0.0 else goesOnFrom())  // as after a sleep: the device has it no more, and it goes on from there
+                }
+                _seekHold = null; _asking = null; _untold = null; _unheard = null; nextQueued = null
+                _started += 1  // a look still under way is about what was before
+                _startedAt = time.time()
+                wasPlaying = false; ended = false; error = ""
+                transport = "TRANSITIONING"; position = 0.0; duration = 0.0
+                external = true; now = _onAir(on)
+                clock.reset()
+                _wake.set()
+                return state()
+            }
+        }
+
+        /** What a page is told of a station that plays, in the place of another source's words. */
+        fun _onAir(on: Dict): Dict {
+            val song = radiorelay.title(on.long("id"))
+            return dictOf(
+                "title" to on["name"], "artist" to song, "album" to "", "source" to "Radio", "duration" to 0, "position" to 0.0, "art_url" to "", "state" to "play",
+                "encoding" to "${radiosound.codecOf(on.str("kind")).upper()} ${s(on["kbps"])} kbit/s",
+            )
+        }
+
+        /** (lock held) The radio is off here: our queue stands where it was. */
+        fun _offAir() {
+            if (station != null) {
+                station = null; external = false; now = null; position = _slept?.second ?: 0.0
+            }
+        }
+
+        fun _isStation(uri: String): Boolean {
+            val on = station ?: return false
+            return uri.endsWith("/media/${radio.NUMBERS + on.long("id")}.${radiosound.codecOf(on.str("kind"))}") && _isOurHost(uri)
+        }
+
         /** `shuffle`: switched on with it; as it was, otherwise. `start` None: from any of them when shuffled, else from the first.
          * `at`, `number`: from play_episode. */
         fun playTracks(trackIds: List<Long>, start: Int? = 0, shuffle: Boolean = false, at: Double? = null, number: Int = 0): Dict {
@@ -1141,6 +1202,7 @@ object player {
             _untold = null; _silentStart = null; _anew = null
             wasPlaying = false  // what played before it says nothing about this one
             userStopped = false; external = false; error = ""; ended = false
+            station = null
             _leadsTo = 0.0
             _spotSince = time.time(); _spotKept = _spotSince
             _led = 0
@@ -1178,6 +1240,7 @@ object player {
             var at = at
             lev.cancel()
             _seekHold = null; _asking = null
+            _offAir()
             _closeListen("stopped")
             version += 1
             at = if (at == null) _beginsAt(pos) else at
@@ -2033,6 +2096,9 @@ object player {
 
         /** Another source plays (radio, Spotify...): drive the device itself when it allows it. */
         fun _deviceControl(action: String, number: Int = 0): Dict? {
+            if (station != null) {
+                return state()  // a station of ours knows no next and no back, and it plays already
+            }
             if (!(external && streammagic.supported(device))) {
                 return null
             }
@@ -2293,6 +2359,9 @@ object player {
         }
 
         fun pause(): Dict {
+            if (station != null) {
+                return stop()  // a live stream has no pause: it would go on where it is no more
+            }
             val number = _hold()
             if (_asking != null) {
                 lock.hold {
@@ -2530,6 +2599,7 @@ object player {
                 _halt()
                 _tell(_dev(), "Stop")
                 _halt()  // from now on: the device may have taken long
+                _offAir()
             }
             return _refresh()
         }
@@ -3091,7 +3161,8 @@ object player {
             val idle = info.get("CurrentTransportState", "") !in listOf("PLAYING", "TRANSITIONING")
             val otherAsked = time.time()
             _stillSince = if (idle) _stillSince or { otherAsked } else null
-            val other = if (!oursLoaded || idle) streammagic.nowPlaying(dev) else null
+            val onAir = _isStation(uri) && !idle  // not in Python: a radio station of ours. The device's own words about it say no more than ours
+            val other = if ((!oursLoaded || idle) && !onAir) streammagic.nowPlaying(dev) else null
             val loaded = info.get("CurrentTransportState", "") in listOf("PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK")
             var elsewhere = if (loaded && !_isOurHost(uri)) otherserver.follow(dev.udn, uri, this.other) else null
             if (elsewhere != null && idle && other != null && other["state"] == "play" && !_names(other, elsewhere.track)) {
@@ -3195,7 +3266,13 @@ object player {
                     external = false  // its music is over
                 }
                 this.other = elsewhere
-                if (elsewhere != null) {
+                if (!onAir && (standby || began - _startedAt >= SETTLES)) {
+                    _offAir()  // stopped on the device, asleep, or something else is on: never begun again by itself
+                }
+                val on = station
+                if (on != null) {
+                    external = true; now = _onAir(on); position = 0.0
+                } else if (elsewhere != null) {
                     external = true; now = other
                 } else if (other != null && (!ours || takenOver)) {
                     external = other["state"] in ACTIVE_STATES
@@ -3319,7 +3396,7 @@ object player {
                 atWork = _started
                 levPosition = position; levEntry = if (!levAlbum.isNullOrEmpty()) queue[index].entry else null
                 _wentQuiet = _wentQuiet || transport !in listOf("PLAYING", "TRANSITIONING")
-                byHand = transport == "PLAYING" && qpos == null && _isOurHost(uri)
+                byHand = transport == "PLAYING" && qpos == null && !onAir && _isOurHost(uri)
             }
             if (volumeDb != null && atWork == _started) {  // not for an album that began in this moment
                 lev.observe(if (zone["volume_percent"] != null) zone.int("volume_percent") else vol, volumeDb, levAlbum, levPosition, levEntry)
@@ -3854,7 +3931,7 @@ object player {
             lev.cancel()
             clock.reset()
             transport = "STOPPED"; wasPlaying = false; userStopped = true
-            external = false; now = null; other = null; _asking = null
+            external = false; now = null; other = null; station = null; _asking = null
             _vanished = true
         }
 
@@ -3988,6 +4065,7 @@ object player {
                     "likes" to userdata.likesSaid(profiles.chosen(profiles.current())),
                     "by" to (if (entry != null && !external) profiles.chosen(entry.by) else ""),  // who it counts for
                     "now" to now,  // the device's own playback (another source), when it tells
+                    *(station?.let { on -> arrayOf("station" to dictOf("id" to on["id"], "name" to on["name"], "codec" to radiosound.codecOf(on.str("kind")), "kbps" to on["kbps"], "art_hash" to on["art_hash"], "song" to radiorelay.title(on.long("id")))) } ?: arrayOf()),  // not in Python
                     "track" to track,
                     // Not in Python. The device gets the bytes of the file: always, but for a browser away from home, which may ask for smaller music
                     "as_it_is" to (track != null && !(outside && browser.isBrowser(dev))),
@@ -3995,11 +4073,11 @@ object player {
                     "index" to index,
                     "queue_length" to len(queue),
                     "queue_version" to version,
-                    "has_next" to (!now.isNullOrEmpty() || !external && (_firstThere(index + 1) != null || _overAgain() != null)),
+                    "has_next" to (!now.isNullOrEmpty() && station == null || !external && (_firstThere(index + 1) != null || _overAgain() != null)),
                     "repeat" to repeat,  // off, all, one
                     "shuffle" to shuffle,
                     // Back also goes past the start of the queue, into the history
-                    "has_previous" to (!now.isNullOrEmpty() || !external && (index > 0 || _hasHistory())),
+                    "has_previous" to (!now.isNullOrEmpty() && station == null || !external && (index > 0 || _hasHistory())),
                     "volume" to volume,
                     // no volume control while the device does not answer or sleeps: a change would not be heard
                     // nor when its own settings keep it off, or it refused one (server/capabilities.py)
@@ -4267,13 +4345,37 @@ object player {
         return podcasts.public()
     }
 
+    /** Not in Python. Settings > Experimental. Off: at once, for everybody. */
+    fun switchRadio(on: Boolean): Dict {
+        radio.turnOn(on)  // first: a room that does not answer must not hold this up, nor may one begin meanwhile
+        if (!on) {
+            stopStation(null)
+        }
+        return radio.public()
+    }
+
+    /** Not in Python. This station, or any, stops wherever it plays: it was taken away, or radio was turned off. */
+    fun stopStation(id: Long?) {
+        for (pl in _everyPlayer()) {
+            val on = pl.station
+            if (on != null && (id == null || on.long("id") == id)) {
+                suppress<UpnpError> { pl.stop() }
+            }
+        }
+    }
+
+    /** Not in Python. Whether a player was told to play this station: only then its stream is answered. */
+    fun playsStation(id: Long): Boolean = _everyPlayer().any { pl -> pl.station?.long("id") == id }
+
+    fun _everyPlayer(): Set<Player> = _zonesLock.hold { (_zones.values + (if (player != null) listOf(player!!) else listOf())).toSet() }
+
     /** A device or a browser plays our music (another source goes on without us), or the meters are being calibrated. */
     fun anythingPlays(): Boolean {
         val players: Set<Player>
         _zonesLock.hold {
             players = (_zones.values + (if (player != null) listOf(player!!) else listOf())).toSet()
         }
-        return players.any { pl -> pl.calibrating || pl._playingOurs() }
+        return players.any { pl -> pl.calibrating || pl._playingOurs() || pl.station != null }
     }
 
     /** The tracks in every queue. No player's lock is taken: a scan asks. */

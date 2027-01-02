@@ -61,6 +61,7 @@ object hello {
     // bookmarks_all: with podcasts, all marks of a profile, /api/podcasts/bookmarks (server/podcastmarks.kt). Not in Python
     // episode_news: with podcasts, a client can be told of a new episode while it is not open: /api/podcasts/tell (server/tell.kt). Not in Python, and asleep so far: never said
     // lyrics: only while turned on (Settings > Experimental): /api/tracks/<id>/lyrics, and "lyrics" of a track that has some (server/lyrics.kt). Not in Python
+    // radio: only while turned on (Settings > Experimental): /api/radio, stations that were added by their address (server/radio.kt). Not in Python
     // small_stream: only while it is turned on (Settings > Wax Everywhere): /api/files/<id>.mp3?stream=1, music made smaller while it plays (server/streamed.py)
     // profiles: who listens, chosen with the header X-Wax-Profile (/api/profiles, server/profiles.py)
 
@@ -77,6 +78,7 @@ object hello {
                 *(if (streamed.ready()) arrayOf("small_stream") else arrayOf()),
                 *(if (tell.ready()) arrayOf("episode_news") else arrayOf()),
                 *(if (lyrics.ready()) arrayOf("lyrics") else arrayOf()),
+                *(if (radio.ready()) arrayOf("radio") else arrayOf()),
             ),
             "library" to database.libraryId(),
             "server" to database.serverId(),

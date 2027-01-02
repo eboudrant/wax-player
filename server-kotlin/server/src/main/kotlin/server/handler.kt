@@ -634,6 +634,10 @@ object handler {
             if (m != null && headers.get("Content-Type", "").lower().startsWith("image/")) {  // no "simple" cross-site post either
                 return _safely { _coverUpload(long(m.group(1))) }
             }
+            val station = re.fullmatch("/api/radio/([0-9]{1,9})/image", pathOnly())  // not in Python
+            if (station != null && headers.get("Content-Type", "").lower().startsWith("image/")) {
+                return _safely { _stationImage(long(station.group(1))) }
+            }
             // Only JSON posts: a page on another site can send a "simple" cross-site POST (text/plain, forms) to this
             // LAN server, but not one with an application/json body without a CORS preflight, which is never allowed here.
             if (!headers.get("Content-Type", "").lower().startsWith("application/json")) {
@@ -987,6 +991,12 @@ object handler {
             if (p == "/api/settings/lyrics") {  // not in Python
                 return sendJson(lyrics.public())
             }
+            if (p == "/api/settings/radio") {  // not in Python
+                return sendJson(radio.public())
+            }
+            if (p == "/api/radio") {  // not in Python
+                return if (radio.ready()) sendJson(radio.listing(all = !_outside() && admins.may(headers))) else _404()
+            }
             if (p == "/api/settings/jam") {
                 return if (_outside()) _onlyAtHome("a jam") else sendJson(jam.public())
             }
@@ -1250,6 +1260,15 @@ object handler {
                 }
                 return sendJson(lyrics.turnOn(body.flag("on")))
             }
+            if (p == "/api/settings/radio") {  // not in Python
+                if (body["on"] !is Boolean) {
+                    return sendJson(dictOf("error" to "on: true or false"), 400)
+                }
+                return sendJson(player.switchRadio(body.flag("on")))
+            }
+            if (p.startsWith("/api/radio/")) {  // not in Python
+                return _radio(p, body)
+            }
             if (p.startsWith("/api/jam/")) {
                 return _jam(p, body)
             }
@@ -1385,6 +1404,9 @@ object handler {
                 if (m != null) {
                     return sendJson(_zone().playHistory(long(m.group(1)), truthy(body["resume"])))
                 }
+                if (p == "/api/player/play" && "station" in body && _outside()) {  // not in Python
+                    return sendJson(dictOf("error" to "radio plays at home only"), 403)
+                }
                 if (p.startsWith("/api/player/")) {
                     val pl = _zone(); val command = p.cut(len("/api/player/"))
                     var told: Dict? = null
@@ -1396,6 +1418,8 @@ object handler {
                         } catch (e: playlists.NotHere) {
                             return _404()
                         } catch (e: podcasts.NotHere) {
+                            return _404()
+                        } catch (e: radio.NotHere) {
                             return _404()
                         } catch (e: playlists.PlaylistError) {
                             throw UpnpError(str(e))
@@ -1724,6 +1748,30 @@ object handler {
                 return sendJson(dictOf("error" to str(e)), e.status)
             } catch (e: OSError) {
                 return sendJson(dictOf("error" to "this server cannot tell right now: try again"), 503)
+            }
+        }
+
+        /** Not in Python. Stations are added and changed at home, by an admin where there is a PIN (server/radio.kt). */
+        open fun _radio(p: String, body: Dict): Any? {
+            val m = re.fullmatch("/api/radio/(?:(look|add)|([0-9]{1,9})/(edit|remove))", p)
+            if (m == null || !radio.ready()) {
+                return _404()
+            }
+            if (_outside()) {
+                return _onlyAtHome("a radio station")
+            }
+            val (what, n, change) = m.groups()
+            try {
+                return sendJson(
+                    if (what == "look") radio.look(body["link"])
+                    else if (what == "add") radio.add(body["found"], body["name"])
+                    else if (change == "edit") radio.edit(long(n), body["name"], body["found"], body["image"])
+                    else radio.remove(long(n)).also { player.stopStation(long(n)) },
+                )
+            } catch (e: radio.NotHere) {
+                return _404()
+            } catch (e: radio.RadioError) {
+                return sendJson(dictOf("error" to str(e)), e.status)
             }
         }
 
@@ -2173,6 +2221,9 @@ object handler {
                 }
                 return pl.playEpisode(body["episode"], body["from_start"] == true, if (at == null) null else float(at))
             }
+            if (cmd == "play" && "station" in body) {  // not in Python
+                return pl.playStation(nearLong(body["station"]))
+            }
             if (cmd == "play") {
                 val index = nearInt(body.get("index", 0))
                 if ("playlist" in body) {
@@ -2306,6 +2357,30 @@ object handler {
             return sendJson(database.getAlbum(albumId))
         }
 
+        /** Not in Python. A picture for a radio station, the body of the request: as all changes of stations, at home and an admin's. */
+        open fun _stationImage(id: Long): Any? {
+            if (!radio.ready()) {
+                return _404()
+            }
+            if (_outside()) {
+                return _onlyAtHome("a radio station")
+            }
+            if (!admins.may(headers)) {
+                return sendJson(dictOf("error" to "Only an admin can change this.", "admin" to true), 403)
+            }
+            val n = headers.get("Content-Length", "0").toLongOrNull() ?: 0
+            if (n > covers.MAX_IMAGE_BYTES) {
+                return sendJson(dictOf("error" to "the picture is too big: 15 MB at most"), 413)
+            }
+            try {
+                return sendJson(radio.image(id, headers.get("Content-Type", ""), if (n > 0) rfile.read(int(n)) else b("")))
+            } catch (e: radio.NotHere) {
+                return _404()
+            } catch (e: covers.CoverError) {
+                return sendJson(dictOf("error" to str(e)), 400)
+            }
+        }
+
         /** A candidate cover thumbnail, fetched by the server from a known image host (the browser only talks to us). */
         open fun _coverImage(): Any? {
             val url = urllib.parse.parseQs(urllib.parse.urlparse(path).query).get("u", listOf(""))[0]
@@ -2359,12 +2434,67 @@ object handler {
             if (m != null && podcasts.isOne(long(m.group(1)))) {
                 return _episode(long(m.group(1)), mine = atDoor)
             }
+            if (m != null && radio.isOne(long(m.group(1)))) {  // not in Python
+                return _station(long(m.group(1)) - radio.NUMBERS)
+            }
             val track = if (m != null) database.getTrack(long(m.group(1))) else null
             val f = if (!track.isNullOrEmpty()) libraries.resolve(track.str("path")) else null
             if (f == null) {
                 return _404()
             }
             return _sendAudio(f, float(track!!["duration"] or { 0 }), trackId = long(track["id"]))
+        }
+
+        /** Not in Python. A radio station, passed on as long as it plays: at home, and only while a player was told to play it. No length, as it has no end. */
+        open fun _station(id: Long): Any? {
+            if (_outside() || !player.playsStation(id)) {
+                return _404()
+            }
+            val listener: radiorelay.Listener
+            val kind: String
+            try {
+                val on = radio.station(id)
+                kind = on.str("kind")
+                if (command == "HEAD") {
+                    _stationHead(kind)
+                    return null
+                }
+                listener = radiorelay.listen(id, on.str("address"), kind, on.int("kbps"))
+            } catch (e: radio.NotHere) {
+                return _404()
+            } catch (e: radiorelay.Failed) {
+                return _empty(503)
+            }
+            with_(listener) {
+                var began = false
+                while (player.playsStation(id)) {  // looked at anew also while the station is silent
+                    val piece = listener.soon() ?: continue
+                    if (piece.isEmpty()) {
+                        break
+                    }
+                    if (!began) {
+                        began = true
+                        _stationHead(kind)
+                    }
+                    wfile.write(piece)
+                }
+                if (!began) {
+                    return _empty(502)  // it never came: nothing was said yet
+                }
+            }
+            return null
+        }
+
+        open fun _stationHead(kind: String) {
+            closeConnection = true  // its end is the end of the line
+            sendResponse(200)
+            sendHeader("Content-Type", kind)
+            sendHeader("Cache-Control", "no-store")
+            sendHeader("Connection", "close")
+            sendHeader("Accept-Ranges", "none")
+            sendHeader("Content-Security-Policy", "default-src 'none'; sandbox")
+            sendHeader("transferMode.dlna.org", "Streaming")
+            endHeaders()
         }
 
         /** An episode of a podcast, passed on from its publisher (server/podcastrelay.py). No program ever makes something of it. */
