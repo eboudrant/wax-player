@@ -101,7 +101,7 @@ const Order = (() => {
       if (mine === whose) {
         waiting = {};
         now = sure;
-        PopMenu.close();
+        PopMenu.undone();
         toast(say('order.not_saved'), 'error');
       }
     }

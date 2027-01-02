@@ -406,9 +406,9 @@ const Playlists = (() => {
     }
     if (!flow.waiting && flow.failed) {
       drag?.cancel();  // its places are those of the lines that go now
-      PopMenu.close();
       p.items = flow.sure;
       _drawPage();
+      PopMenu.undone();
     }
     // the next `rev` is not always mine: after a change made elsewhere, mine may have been nothing new, which does not count. Then the lines differ
     // in number, or, after a move, in their order, which the answer does not say: read again once all is quiet

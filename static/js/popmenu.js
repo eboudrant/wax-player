@@ -127,5 +127,8 @@ const PopMenu = (() => {
   // a scroll event also comes with nothing moved, or for a list elsewhere: closed only when the button has left its place
   document.addEventListener('scroll', () => { if (button?.isConnected && Math.abs(button.getBoundingClientRect().top - top) > MOVED) close(); }, true);
 
-  return { toggle, close };
+  /** What it did was not saved: it goes, and its button has the focus again, unless somebody has gone on meanwhile. */
+  const undone = () => close(!!menu?.contains(document.activeElement));
+
+  return { toggle, close, undone };
 })();

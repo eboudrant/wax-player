@@ -10386,6 +10386,7 @@ test.describe('playlists', () => {
     await handle(2).click();
     await item('Move up').click();
     await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(2)).toBeFocused();
   });
 
   test('review: a double click takes one track out, not two', async ({ page }) => {

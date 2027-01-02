@@ -281,11 +281,11 @@ const Profiles = (() => {
     } catch (e) {
       failed = true;
       drag.cancel();
-      PopMenu.close();
       ordered = sure;
       list = _inOrder(list);
       ordered = null;
       _drawLines();
+      PopMenu.undone();
       toast('Could not save the order', 'error');
     }
     ordering = false;
