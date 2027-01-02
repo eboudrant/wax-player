@@ -46,6 +46,10 @@ open class Guests : test_jam.Jams() {
     }
 
     fun raw(method: String, path: String, body: Any? = null, secret: String = "", vararg more: Pair<String, Any?>): Triple<Int, http.client.HTTPMessage, ByteArray> {
+        val until = time.perfCounter() + 2
+        while (path.startsWith("/jam/search") && door._heavy._now.isNotEmpty() && time.perfCounter() < until) {
+            time.sleep(0.002)  // the search before has its answer a moment before its place is free, and there are two places
+        }
         val c = http.client.HTTPConnection(server.serverAddress.first, server.serverAddress.second, timeout = 10)
         val h = dictOf(
             *(if (secret.isNotEmpty()) arrayOf("Cookie" to "${door.PASS}=$secret") else arrayOf()),

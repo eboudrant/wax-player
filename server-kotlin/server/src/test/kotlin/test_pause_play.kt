@@ -194,26 +194,23 @@ open class PausePlayTest : test_player_logic.PlayerLogicTest() {
             "between the two" to Triple(null, "TRANSITIONING", "T"),
             "both are late" to Triple("play", "PLAYING", "T"),
         )
-        val real = original(time, "time")
         for ((name, it) in says) {
             strict.lags = it.first; val late = it.second; strict.title = it.third
             for (wait in if (strict.title == "T") listOf(0.2, 0.5, 1.0, 2.0, 2.9) else listOf(0.2, 3.0, 9.0)) {
-                subTest("wait" to wait, msg = name) {
+                var clock = time.time()  // stands still but for the wait: on a busy machine 2.9 s would else become more than the 3 s that count
+                subTest("wait" to wait, msg = name) { patch(time, "time", { clock }) {
                     strict.late = null; dev.transport = "PLAYING"
                     pl._poll()
                     strict.late = late
                     pl.pause()
                     assertEqual(dev.transport, "PAUSED_PLAYBACK")
-                    for (passed in listOf(wait / 2, wait)) {  // the poll goes on meanwhile
-                        patch(time, "time", { float(real()) + passed }) {
-                            pl._poll()
-                            if (passed == wait) {
-                                pl.resume()
-                            }
-                        }
+                    for (i in 0 until 2) {  // the poll goes on meanwhile
+                        clock += wait / 2
+                        pl._poll()
                     }
+                    pl.resume()
                     assertEqual(dev.transport, "PLAYING")
-                }
+                } }
             }
         }
     }
@@ -927,14 +924,17 @@ open class PausePlayTest : test_player_logic.PlayerLogicTest() {
 
     @Test fun test_refused_right_after_the_radio_was_started() {
         radio("pause")
-        pl.resume()
-        strict.source = "pause"  // its answer is late
-        patch(player, "SETTLES", 0.1) { patch(streammagic, "control", sideEffect = no()) { control ->
-            patch(pl, "_otherState", returnValue = "play") { assertRaises<UpnpError> {
-                pl.pause()
+        val now = time.time()
+        patch(time, "time", { now }) {  // it stands still: a busy machine would else use up the moment before the second try
+            pl.resume()
+            strict.source = "pause"  // its answer is late
+            patch(player, "SETTLES", 0.1) { patch(streammagic, "control", sideEffect = no()) { control ->
+                patch(pl, "_otherState", returnValue = "play") { assertRaises<UpnpError> {
+                    pl.pause()
+                } }
+                assertGreater(control.callCount, 1, "tried again first")
             } }
-            assertGreater(control.callCount, 1, "tried again first")
-        } }
+        }
     }
 
     open fun no(): UpnpError {

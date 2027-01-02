@@ -168,8 +168,15 @@ class SwitchTest : test_door.Doors() {
     }
 
     @Test fun test_switched_on_again_while_it_waits_is_open_at_once() {
-        waits()()
-        val looker = door._looker
+        val free = waits()
+        val looker = door._looker; val real = original(door, "_serve")
+        // for the one that waits it is still taken: else it may open the port a moment before the switch does
+        val again = patcher(door, "_serve", { quiet: Any? -> if (truthy(quiet)) false else real(false) })
+        door._following.hold {  // it does not try meanwhile
+            free()
+            again.start()
+        }
+        addCleanup { again.stop() }
         patch(door, "_look") {
             assertEqual(turn(true).second["open"], true)
         }

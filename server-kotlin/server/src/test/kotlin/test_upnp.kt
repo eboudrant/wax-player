@@ -109,6 +109,7 @@ class UpnpTest : TestCase() {
 
             override fun doGET() {
                 asked.add(path)
+                rfile.read(int(headers.get("Content-Length") or { 0 }))  // closed with something unread, the answer may be lost on its way
                 wfile.write(says[path]!!)
             }
 
