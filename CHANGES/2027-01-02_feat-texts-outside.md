@@ -18,4 +18,4 @@ The owner wants Wax Player in French and Spanish. First the page's texts get out
 
 ## Files modified
 - `static/js/outside.js`, `static/js/invite.js`, `static/js/devicetest.js`, `static/js/texts.js`, `static/texts/en.js`, `static/index.html`
-- `tests/texts.test.js`, `CLAUDE.md`
+- `tests/texts.test.js`, `tests/test_outside_guide.py` (the guide's words are compared with the texts), `CLAUDE.md`

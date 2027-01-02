@@ -18,7 +18,7 @@ class OutsideGuideTest(unittest.TestCase):
         self.assertRegex(GUIDE, r"\| Port \| 443 \| \*\*8782\*\* \|")
 
     def test_the_words_are_those_on_the_screen(self):
-        page = (ROOT / "static" / "js" / "outside.js").read_text()
+        page = (ROOT / "static" / "texts" / "en.js").read_text()
         for word in (
             "Open to the outside",
             "Add yourself",
