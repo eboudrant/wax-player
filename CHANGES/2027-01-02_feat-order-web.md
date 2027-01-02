@@ -19,7 +19,7 @@ Prompts summary: only in the web app; no mode and no arrow buttons: a long click
 
 ## Verification
 - `tests/order.test.js`: the server's cases, and a move with a tab that is hidden. `tests/demo.test.js`.
-- Page tests on a phone's and a desktop's size: dragged, put back with Esc, the menu by mouse, keyboard and holding, a server without it. With a mouse; not yet with a finger on a phone.
+- Page tests on a phone's and a desktop's size: dragged, put back with Esc, the menu by mouse, keyboard and holding, a server without it. With a mouse, and with touch events on the phone: the row scrolls when the finger moves at once, and stays while a tab is held. Not yet on a real phone.
 
 ## Files modified
 - `static/`: `js/holddrag.js`, `js/order.js`, `js/popmenu.js`, `js/library.js`, `js/profiles.js`, `js/init.js`, `index.html`, `styles.css`, `texts/en.js`; `demo/fake-api.js`; tests

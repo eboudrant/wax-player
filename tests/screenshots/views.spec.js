@@ -1948,6 +1948,37 @@ test.describe('Browse', () => {
     await expect(tagsSeen(page)).toHaveText([/rain/, /late night/, /sea/]);
   });
 
+  test('with a finger: held, a tab is dragged and the row stays; moved at once, the row scrolls', async ({ page }) => {
+    test.skip(isDesktop(page), 'a finger on a phone');
+    await openLibrary(page, withOrder());
+    const cdp = await page.context().newCDPSession(page), row = page.locator('#browse-tabs'), tab = mode => page.locator(`#browse-tabs [data-mode="${mode}"]`);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const slide = async (x, y, by) => { for (let i = 1; i <= 8; i++) { await touch('touchMove', x + by * i / 8, y); await page.waitForTimeout(16); } };
+    const [x, y] = await middle(tab('artists')), [first] = await middle(tab('albums'));
+    await touch('touchStart', x, y);
+    await expect(tab('artists')).toHaveClass(/held/);
+    await slide(x, y, first - 20 - x);
+    expect(await row.evaluate(el => el.scrollLeft)).toBe(0);  // it does not scroll too
+    await touch('touchEnd');
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+    await expect(page).toHaveURL(/#library$/);
+
+    await touch('touchStart', 300, y);
+    await slide(300, y, -150);
+    await touch('touchEnd');
+    await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBeGreaterThan(20);
+    await expect(page.locator('.held, .pop-menu')).toHaveCount(0);
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+
+    await row.evaluate(el => { el.scrollLeft = 0; });
+    const [px, py] = await middle(tab('playlists'));
+    await touch('touchStart', px, py);
+    await expect(tab('playlists')).toHaveClass(/held/);
+    await touch('touchEnd');  // let go in its place
+    await expect(page.getByRole('menuitem', { name: 'Move left' })).toBeVisible();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
   test('the order by the small menu: a right click, the keyboard, or held and let go', async ({ page }) => {
     await openLibrary(page, withOrder());
     const playlists = page.locator('#browse-tabs [data-mode="playlists"]'), item = name => page.getByRole('menuitem', { name });
