@@ -26,12 +26,13 @@ object news {
     var _choices: MutableMap<String, Long> = mutableMapOf()  // by profile
     var _choicesOf: List<Any?> = listOf()  // the counts they were made at
     val SEEN = listOf("theme", "meter_look", "cover_colors")
+    val OWN = listOf("tab_order", "tag_order")  // not in Python; the first profile's are nobody else's
 
     fun _number(of: String): Long {
         return int.fromBytes(hashlib.blake2s(of.encode("utf-8", "surrogatepass"), key = _key, digestSize = 4).digest()) or { 1L }
     }
 
-    /** Another number once this profile's theme, its meters' look or its cover colours changed (the first one's, where it has not chosen), the
+    /** Another number once this profile's theme, its meters' look, its cover colours or its order of tabs and tags changed (the first one's, where it has not chosen), the
      * profiles, whether there is a PIN, or whether podcasts are on. What somebody else chose for themselves gives nobody a new one. */
     fun _choicesTurn(): Long {
         val who = profiles.current(); val counts = listOf(renderers.saves, profiles.changes, admins.changes, admins.locked())
@@ -44,7 +45,7 @@ object news {
                 return _choices[who]!!
             }
         }
-        val chosen = SEEN.map { key -> profiles.setting(key, who) or { profiles.setting(key, profiles.MAIN) } }
+        val chosen = SEEN.map { key -> profiles.setting(key, who) or { profiles.setting(key, profiles.MAIN) } } + OWN.map { key -> profiles.setting(key, who) }
         val turn = _number("${s(chosen)} ${s(podcasts.ready())} ${s(counts.cut(1))}")
         _lock.hold {
             if (counts == _choicesOf) {
