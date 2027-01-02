@@ -64,17 +64,15 @@ def wave(x, y, w, h, played=0.38, bars=56) -> str:
 class Window:
     """A browser's window, `w` wide. What is drawn in it says its places as in the screenshots."""
 
-    def __init__(self, x, y, w, wide=1280, tall=800, frame=True):
+    def __init__(self, x, y, w, wide=1280, tall=800):
         self.x, self.y, self.k = x, y, w / wide
         self.w, self.h = w, tall * self.k
-        self.out = ""
-        if frame:
-            self.out = (
-                f'<rect x="{x - 4}" y="{y - 14}" width="{w + 8}" height="{self.h + 18:.1f}" rx="5" fill="#fff" stroke="#000" stroke-width="1.8"/>'
-                f'<path d="M{x - 4} {y}H{x + w + 4}" stroke="#000" stroke-width=".8"/>'
-                + "".join(f'<circle cx="{x + 4 + i * 8}" cy="{y - 7}" r="2.2" {PEN} stroke-width=".8"/>' for i in range(3))
-                + f'<rect x="{x + 32}" y="{y - 11}" width="{w * 0.55:.1f}" height="8" rx="4" {PEN} stroke-width=".7"/>'
-            )
+        self.out = (
+            f'<rect x="{x - 4}" y="{y - 14}" width="{w + 8}" height="{self.h + 18:.1f}" rx="5" fill="#fff" stroke="#000" stroke-width="1.8"/>'
+            f'<path d="M{x - 4} {y}H{x + w + 4}" stroke="#000" stroke-width=".8"/>'
+            + "".join(f'<circle cx="{x + 4 + i * 8}" cy="{y - 7}" r="2.2" {PEN} stroke-width=".8"/>' for i in range(3))
+            + f'<rect x="{x + 32}" y="{y - 11}" width="{w * 0.55:.1f}" height="8" rx="4" {PEN} stroke-width=".7"/>'
+        )
 
     def at(self, a, b) -> tuple[float, float]:
         return self.x + a * self.k, self.y + b * self.k
@@ -190,8 +188,8 @@ def dial(s: Window, a, b, w) -> None:
     s.say(a + w / 2, b + h * 0.72, "VU", 22, True, "middle")
 
 
-def playing(x, y, w, frame=True) -> Window:
-    s = Window(x, y, w, frame=frame)
+def playing(x, y, w) -> Window:
+    s = Window(x, y, w)
     s.own(40, 36, f'<path d="M-9-4L0 5 9-4" {PEN} stroke-width="3"/>').own(
         92, 36, f'<circle r="10" {PEN} stroke-width="2.4"/><path d="M0-1V5M0-5V-4" {PEN} stroke-width="2.6"/>'
     )
@@ -221,88 +219,46 @@ def points(draw: Window, marks, box, title) -> str:
 
 def shelves() -> str:
     marks = [
-        (1, (226, 12), (790, 20)), (2, (254, 12), (928, 16)), (3, (282, 12), (973, 14)), (4, (314, 12), (1050, 18)), (5, (360, 12), (1212, 20)), (6, (14, 74), (52, 114)),  # noqa: E501
-        (7, (14, 100), (52, 158)), (8, (398, 92), (1222, 158)), (9, (14, 126), (52, 205)), (10, (14, 168), (52, 360)), (11, (70, 286), (170, 788)), (12, (150, 286), (480, 788)),  # noqa: E501
-        (13, (254, 286), (926, 794)), (14, (302, 286), (1080, 786)), (15, (354, 286), (1215, 780)),
+        (1, (226, 12), (791, 9)), (2, (254, 12), (928, 9)), (3, (282, 12), (973, 9)), (4, (314, 12), (1066, 9)), (5, (360, 12), (1212, 12)), (6, (14, 74), (42, 114)),  # noqa: E501
+        (7, (14, 100), (42, 158)), (8, (398, 92), (1230, 158)), (9, (14, 126), (44, 205)), (10, (14, 168), (90, 330)), (11, (70, 286), (170, 798)), (12, (150, 286), (480, 798)),  # noqa: E501
+        (13, (254, 286), (926, 801)), (14, (302, 286), (1080, 794)), (15, (354, 286), (1215, 784)),
     ]  # fmt: skip
     return points(library(36, 44, 340), marks, "0 0 412 300", "The library in a browser, with a number at each control")
 
 
 def screen() -> str:
     marks = [
-        (1, (46, 12), (40, 26)), (2, (74, 12), (92, 24)), (3, (206, 12), (640, 26)), (4, (276, 12), (940, 26)), (5, (318, 12), (1082, 26)), (6, (342, 12), (1134, 24)),  # noqa: E501
-        (7, (366, 12), (1186, 24)), (8, (390, 12), (1242, 30)), (9, (14, 130), (62, 340)), (10, (398, 92), (1060, 158)), (11, (398, 140), (1216, 370)), (12, (398, 188), (1140, 541)),  # noqa: E501
-        (13, (206, 286), (640, 724)),
+        (1, (46, 12), (40, 16)), (2, (74, 12), (92, 13)), (3, (206, 12), (650, 16)), (4, (276, 12), (940, 20)), (5, (318, 12), (1082, 15)), (6, (342, 12), (1134, 13)),  # noqa: E501
+        (7, (366, 12), (1186, 12)), (8, (390, 12), (1238, 20)), (9, (14, 130), (90, 340)), (10, (398, 92), (1060, 158)), (11, (398, 140), (1228, 370)), (12, (398, 188), (1148, 541)),  # noqa: E501
+        (13, (206, 286), (640, 738)),
     ]  # fmt: skip
     return points(playing(36, 44, 340), marks, "0 0 412 300", "Now Playing in a browser, with a number at each control")
 
 
-def machine(x, y) -> str:
-    """A NAS."""
-    out = f'<rect x="{x}" y="{y}" width="74" height="62" rx="5" fill="#fff" stroke="#000" stroke-width="1.8"/>'
-    out += "".join(
-        f'<rect x="{x + 8 + i * 15}" y="{y + 9}" width="12" height="38" rx="1.5" {PEN} stroke-width="1.1"/><path d="M{x + 14 + i * 15} {y + 14}v8" stroke="#000"/>'  # noqa: E501
-        for i in range(4)
-    )
-    return out + "".join(f'<circle cx="{x + 12 + i * 6}" cy="{y + 55}" r="1.6"/>' for i in range(3))
-
-
-def laptop(x, y, inside="") -> str:
-    return f'<rect x="{x}" y="{y}" width="86" height="54" rx="4" fill="#fff" stroke="#000" stroke-width="1.8"/><path d="M{x - 8} {y + 62}H{x + 94}L{x + 88} {y + 54}H{x - 2}Z" fill="#fff" stroke="#000" stroke-width="1.6"/>{inside}'  # noqa: E501
-
-
-def handset(x, y, w=30) -> str:
-    return f'<rect x="{x}" y="{y}" width="{w}" height="{w * 1.9:.0f}" rx="5" fill="#fff" stroke="#000" stroke-width="1.8"/><path d="M{x + w * 0.35:.1f} {y + w * 1.72:.1f}h{w * 0.3:.1f}" stroke="#000" stroke-width="1.6"/>'  # noqa: E501
-
-
-def hifi(x, y) -> str:
-    out = (
-        speaker(x, y, 30, 62, 1.5)
-        + speaker(x + 104, y, 30, 62, 1.5)
-        + f'<rect x="{x + 36}" y="{y + 36}" width="62" height="26" rx="2" fill="#fff" stroke="#000" stroke-width="1.6"/>'
-    )
-    return out + f'<circle cx="{x + 84}" cy="{y + 49}" r="7" {PEN} stroke-width="1.3"/><rect x="{x + 42}" y="{y + 43}" width="28" height="11"/>'
-
-
-def small(k, x, y, window: Window) -> str:
-    return f'<svg x="{x}" y="{y}" width="{1280 * k:.1f}" height="{800 * k:.1f}" overflow="hidden">{window.out}</svg>'
+def box(x, y, w, h, name, more="") -> str:
+    """A part of a diagram: a box with its name."""
+    out = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="3" fill="#fff" stroke="#000" stroke-width="1.8"/>'
+    if more:
+        return out + text(x + w / 2, y + h / 2 - 1, name, 9.5, True, "middle") + text(x + w / 2, y + h / 2 + 11, more, 8.5, anchor="middle")
+    return out + text(x + w / 2, y + h / 2 + 3.4, name, 9.5, True, "middle")
 
 
 def network() -> str:
-    out = machine(22, 30) + text(59, 108, "Server", 9.5, True, "middle") + text(59, 120, "your music files", 8.5, anchor="middle")
-    out += hifi(246, 30) + text(313, 108, "Network player", 9.5, True, "middle") + arrow(112, 60, 232, 60) + text(172, 50, "music, 8780", 9, anchor="middle")
-    out += (
-        laptop(70, 152, small(0.0609, 74, 156, playing(0, 0, 78, False)))
-        + handset(184, 152, 32)
-        + text(113, 232, "Browser", 9.5, True, "middle")
-        + text(200, 232, "Phone", 9.5, True, "middle")
-    )
-    out += (
-        arrow(122, 146, 100, 100, True)
-        + arrow(194, 146, 116, 86, True)
-        + text(170, 112, "8780", 9, True, "middle")
-        + text(236, 180, "The browser is the remote control.", 9)
-        + text(236, 193, "It can play the music itself, too.", 9)
-    )
-    return svg("10 20 392 222", out, "The server sends the music to the network player; a browser controls it")
+    out = box(22, 30, 96, 46, "Server", "your music files") + box(270, 30, 110, 46, "Network player")
+    out += box(42, 138, 78, 40, "Browser") + box(150, 138, 78, 40, "Phone")
+    out += arrow(122, 53, 260, 53) + text(191, 44, "music, 8780", 9, anchor="middle")
+    out += arrow(74, 130, 74, 84, True) + arrow(174, 130, 112, 84, True) + text(160, 104, "8780", 9, True)
+    out += text(246, 156, "The browser is the remote control.", 9) + text(246, 169, "It can play the music itself, too.", 9)
+    return svg("10 22 392 164", out, "The server sends the music to the network player; a browser controls it")
 
 
 def doors() -> str:
-    out = '<path d="M150 12H396V126H150Z" fill="none" stroke="#000" stroke-width="1.4" stroke-dasharray="5 3"/>' + text(160, 26, "Your home", 9.5, True)
-    out += machine(270, 42) + text(307, 118, "Server", 9.5, True, "middle") + handset(20, 40, 30) + text(35, 110, "Away", 9.5, True, "middle")
-    out += (
-        '<rect x="168" y="46" width="52" height="36" rx="3" fill="#fff" stroke="#000" stroke-width="1.6"/>'
-        + text(194, 62, "Proxy or", 8, anchor="middle")
-        + text(194, 73, "tunnel", 8, anchor="middle")
-    )
-    out += arrow(58, 64, 160, 64) + text(104, 54, "https", 9, True, "middle") + arrow(224, 64, 264, 64) + text(244, 54, "8782", 9, True, "middle")
-    out += f'<path d="M58 92H112" stroke="#000" stroke-width="3"/><path d="M118 84L134 100M134 84L118 100" {PEN} stroke-width="3"/>' + text(
-        84, 86, "8780", 9, True, "middle"
-    )
-    return svg("8 4 396 128", out, "From outside, the way leads through a proxy to port 8782 and never to port 8780")
-
-
-# One gesture each, 120 x 76: what is touched, a hand, and where it goes.
+    out = '<path d="M150 12H396V112H150Z" fill="none" stroke="#000" stroke-width="1.4" stroke-dasharray="5 3"/>' + text(160, 26, "Your home", 9.5, True)
+    out += box(12, 46, 46, 56, "Away") + box(168, 46, 60, 36, "Proxy", "or tunnel") + box(290, 46, 86, 36, "Server")
+    out += arrow(62, 64, 158, 64) + text(104, 55, "https", 9, True, "middle") + arrow(232, 64, 280, 64) + text(255, 55, "8782", 9, True, "middle")
+    out += '<path d="M62 92H112" stroke="#000" stroke-width="3"/>' + f'<path d="M118 84L134 100M134 84L118 100" {PEN} stroke-width="3"/>'
+    out += text(86, 86, "8780", 9, True, "middle")
+    return svg("8 4 396 116", out, "From outside, the way leads through a proxy to port 8782 and never to port 8780")
 
 
 def logo() -> str:
