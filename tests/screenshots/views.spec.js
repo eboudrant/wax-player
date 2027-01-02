@@ -8192,6 +8192,78 @@ test.describe('new versions (updates.js)', () => {
     await expect(box).toBeEmpty();  // nothing for who may not read it
   });
 
+  /** As server-kotlin/shared/memory.md: a calm night's number that rises for a day after a start, and more by day. */
+  const memoryOf = range => {
+    const [whole, every] = { day: [86400, 300], week: [604800, 3600], month: [2592000, 10800], quarter: [7948800, 28800] }[range];
+    const now = 1796464800, from = now - whole, MB = 1048576, points = [];
+    const starts = [{ at: now - Math.floor(whole * 0.7), clean: false, updated: null }, { at: now - Math.floor(whole * 0.4), clean: true, updated: 'app-2027.9' }];
+    for (let t = from; t <= now; t += every) {
+      const start = starts.filter(s => s.at <= t).pop()?.at ?? from - whole * 0.3;
+      if (t > starts[0].at - 5 * every && t < starts[0].at) continue;  // it was off: a hole
+      const calm = 42 + 16 * (1 - Math.exp(-(t - start) / 86400)) + ((t - start) / 2592000) * 12;
+      const busy = 7 * Math.abs(Math.sin(t / 9000)) + 4 * Math.abs(Math.sin(t / 2100));
+      const mean = Math.round((calm + busy) * MB);
+      points.push(range === 'day' ? [t, mean, mean, mean] : [t, Math.round(calm * MB), mean, Math.round((calm + busy * 2.2) * MB)]);
+    }
+    const of = (n, how) => points.reduce((a, p) => how(a, p[n]), points[0][n]);
+    return { range, now, from, every, bytes: 61 * MB, high: 200 * MB, since: from, points, starts, lowest: of(1, Math.min), highest: of(3, Math.max),
+      mean: points.reduce((a, p) => a + p[2], 0) / points.length };
+  };
+
+  test('Settings > Updates: how much memory the server uses, closed at first, asked for only when it is opened', async ({ page }) => {
+    await mockApi(page);
+    const asked = [];
+    await page.route('**/api/log', r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [], memory: 61.4 * 1048576 } }));
+    await page.route('**/api/log/memory?*', r => {
+      const range = new URL(r.request().url()).searchParams.get('range');
+      asked.push(range);
+      return r.fulfill({ json: memoryOf(range) });
+    });
+    await page.goto('/#settings/updates');
+    const box = page.locator('#updates-memory');
+    await expect(box.locator('#memory-now')).toHaveText('61 MB');
+    await expect(box.locator('#memory-chart')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    expect(asked).toEqual([]);
+    await bare(page);
+    await expect(box).toHaveScreenshot('settings-memory-closed.png');
+    await box.locator('summary').click();
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest \d+ MB, average \d+ MB, lowest \d+ MB$/);
+    await expect(box.locator('.mem-start')).toHaveCount(2);
+    await expect(box.locator('polyline')).toHaveCount(2);  // nothing is drawn where nothing was noted
+    await expect(box).toHaveScreenshot('settings-memory-day.png');
+    await box.getByRole('button', { name: '3 months' }).click();
+    await expect(box.getByRole('button', { name: '3 months' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(box.locator('.mem-band')).toHaveCount(2);
+    await expect(box).toContainText('after it had ended unexpectedly');
+    await expect(box).toHaveScreenshot('settings-memory-quarter.png');
+    const chart = await box.locator('#memory-chart').boundingBox();
+    await page.mouse.move(chart.x + chart.width * 0.8, chart.y + 50);
+    await expect(box.locator('#memory-says')).toHaveText(/ at .*: \d+ MB \(\d+ MB to \d+ MB\)$/);
+    await page.mouse.move(0, 0);
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    const slider = box.getByRole('slider', { name: 'Server memory' });
+    await slider.focus();
+    await page.keyboard.press('ArrowLeft');  // the newest step first, then earlier ones
+    await expect(slider).toHaveAttribute('aria-valuetext', /^Week of .*, highest \d+ MB$/);
+    await page.keyboard.press('Home');
+    await expect(slider).toHaveAttribute('aria-valuenow', '1');
+    await page.keyboard.press('Escape');
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    expect(asked).toEqual(['day', 'quarter']);
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: { ...memoryOf('week'), points: [], starts: [] } }));
+    await box.getByRole('button', { name: 'Week' }).click();
+    await expect(box).toContainText('No data yet');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ status: 500, json: { error: 'no' } }));
+    await box.getByRole('button', { name: 'Month', exact: true }).click();
+    await expect(box).toContainText('Could not be loaded');
+    await expect(box.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await page.route('**/api/log', r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [] } }));
+    await page.reload();
+    await expect(page.locator('#updates-log a')).toBeVisible();
+    await expect(box).toBeEmpty();  // a server that does not count it
+  });
+
   test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('wp.updateDismissed', '1.3.0'));
     await mockApi(page, { update: { ...NEWER, ...SELF } });

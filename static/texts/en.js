@@ -680,6 +680,31 @@ Texts.add('en', {
   'updates.auto_only_home': 'You can do this only on your local network.',
   // before a field with a time: "after [04:00]"
   'updates.auto_after': 'after',
+  'updates.memory': 'Server memory',
+  'updates.memory_day': 'Day',
+  'updates.memory_week': 'Week',
+  'updates.memory_month': 'Month',
+  'updates.memory_quarter': '3 months',
+  'updates.memory_loading': 'Loading',
+  'updates.memory_none': 'No data yet',
+  'updates.memory_failed': 'Could not be loaded',
+  'updates.memory_again': 'Try again',
+  // {low}, {high}, {mean}, {size}: sizes, as "62 MB"
+  'updates.memory_sum': 'Highest {high}, average {mean}, lowest {low}',
+  'updates.memory_between': '{mean} ({low} to {high})',
+  // {when}: a day and a time
+  'updates.memory_point': '{when}: {size}',
+  // {from}, {to}: times of the day
+  'updates.memory_hour': '{from} to {to}',
+  'updates.memory_week_of': 'Week of {day}',
+  // {when}: one of the two before, or a day
+  'updates.memory_step': '{when}, highest {high}',
+  'updates.memory_step_none': '{when}, no data',
+  'updates.memory_updated': 'Updated to {version}',
+  'updates.memory_restarted': 'Restarted',
+  'updates.memory_killed': 'Started again after it had ended unexpectedly',
+  'updates.memory_killed_at': 'Started again on {when}, after it had ended unexpectedly',
+  'updates.memory_holds': 'Over {high} for long is worth a look. Files that the system keeps in memory are not counted.',
   'updates.log': 'Server log',
   'updates.log_about': { one: 'What the server did in the last {n} day, to find out what went wrong.', other: 'What the server did in the last {n} days, to find out what went wrong.' },
   'updates.log_save': 'Save the log',

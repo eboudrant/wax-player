@@ -576,6 +576,7 @@ object backup {
         config.forgetEnvFile()
         streamed.stop()  // this process stays, and would have its ffmpeg as a child for good
         episodewave.stop()
+        memory.end()
         os.execv(sys.executable, sys.origArgv)
     }
 

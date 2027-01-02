@@ -62,6 +62,7 @@ object start {
     val PARTS: MutableMap<String, () -> Any?> = mutableMapOf(
         "debug" to { debugmcp.start() },   // only with DEBUG_MCP in the container's settings
         "backup" to { backup.startBackground() },
+        "memory" to { memory.startBackground() },   // not in Python: how much it uses, for the page
         "copies" to { streamed.tidyUp() },   // what the last run left
         "page" to { pagefiles.start() },
         "smaller" to { smaller.start() },
@@ -108,5 +109,6 @@ object start {
         lastAnswers(1.0)
         player.keepPlaces()
         episodeahead.stop()
+        memory.end()
     }
 }
