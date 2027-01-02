@@ -123,7 +123,7 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     return el;
   };
 
-  function _line(row, n) {
+  function _line(row, n, from) {
     const p = _el('p', 'ly-line');
     if (row.pause) {
       p.classList.add('ly-pause');
@@ -134,7 +134,7 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     const b = _el('button', 'ly-words');
     b.dataset.act = 'row';
     b.dataset.onClick = `Lyrics.play(${n})`;
-    b.setAttribute('aria-description', 'Play from here');
+    b.setAttribute('aria-description', from);
     row.text.split('\n').forEach((text, i) => b.append(_el('span', i ? 'ly-second' : 'ly-first', text)));
     p.append(b);
     return p;
@@ -152,9 +152,10 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     box.toggleAttribute('data-rows', synced);
     box.tabIndex = synced ? -1 : 0;  // without lines to choose, the box itself takes the arrow keys
     $('npf-lyrics').classList.toggle('plain', words?.kind === 'plain');
-    $('npf-ly-say').textContent = words?.failed ? 'The lyrics did not come. Trying again.' : '';  // told to a screen reader too
+    $('npf-ly-say').textContent = words?.failed ? say('lyrics.failed') : '';  // told to a screen reader too
     if (!words?.rows) return;
-    if (synced) box.append(...words.rows.map(_line));
+    const from = say('queue.play_from');  // once: a file may have thousands of lines
+    if (synced) box.append(...words.rows.map((row, n) => _line(row, n, from)));
     else box.append(...words.rows.map(l => _el('p', 'ly-text', l.text || '\u00a0')));
     if (held) _focus(synced ? _wordsAt(0) : box);  // the keyboard was in the track before
   }

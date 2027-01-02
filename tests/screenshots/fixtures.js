@@ -111,6 +111,12 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/settings/lyrics' && 'lyrics' in opts) return json(route, (route.request().postDataJSON()?.on ?? !!opts.lyrics) ? { on: true, synced: 1100, plain: 100, tracks: 12000 } : { on: false });
     if (/^\/api\/tracks\/\d+\/meters$/.test(p)) return json(route, metersJson(221, 3));
     if (m) return json(route, { ...albumDetail(Number(m[1])), labels: opts.labels ? labelsOf(Number(m[1])) : [] });
+    if (p === '/api/labels/hidden') {
+      const asked = route.request().postDataJSON(), hidden = opts.hidden ||= {};
+      if (asked) hidden[asked.id] = asked.hidden;
+      return json(route, allLabels(albums).filter(l => hidden[l.id]));
+    }
+    if (p === '/api/labels' && opts.labels === true && opts.hidden) return json(route, allLabels(albums).filter(l => !opts.hidden[l.id]));
     if (p === '/api/labels') return json(route, opts.labels ? opts.labels === true ? allLabels(albums) : opts.labels : []);
     if (p === '/api/hello') return json(route, { app: 'wax-player', api: 1, version: '1.2.3', can: opts.can || [] });
     if (p === '/api/status') return json(route, { albums: albums.length, tracks: albums.length * 6, music_dir: '/music', scan: LIBRARIES.scan, album_info: { running: false }, version: '1.2.3', jam: jam?.status() || '', profiles: peopleAnswer(opts.people).profiles, profile: 'main', ...opts.status, theme, meters, cover_colors: coverColors });
@@ -123,6 +129,12 @@ async function mockApi(page, opts = {}) {
     if (p === '/api/player/art') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: coverSvg('fake000000000007') });
     if (p === '/api/renderers') return json(route, RENDERERS);
     if (p === '/api/playing') return json(route, { queue_auto: false, known: true, devices: [], ...opts.playing });
+    if (p === '/api/order' && opts.order) {  // { tabs, tags, changed }, as the server has it: a test reads what was saved
+      const said = route.request().postDataJSON();
+      if (said) for (const [what, own] of Object.entries(said)) Object.assign(opts.order, { [what]: own.length ? own : opts.order.usual[what], changed: own.length ? [what] : [] });
+      return json(route, opts.order);
+    }
+    if (p === '/api/tags' && opts.tags) return json(route, opts.tags.map(tag => ({ tag, count: 2 })));
     if (p === '/api/tags') return json(route, [{ tag: 'late night', count: 2 }, { tag: 'own on vinyl', count: 1 }]);
     if (p === '/api/liked/tracks') return json(route, tracksFor(ALBUMS[0]).slice(2, 3).map(t => ({ ...t, album_id: 1, album: ALBUMS[0].title, art_hash: ALBUMS[0].art_hash })));
     if (p === '/api/stats/library') return json(route, LIBRARY_STATS);

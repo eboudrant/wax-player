@@ -1,6 +1,7 @@
 // The page's texts in English, the language that the others are made from. Keys by the part of the page; how they are used: static/js/texts.js.
 // A text is a whole sentence. The exceptions are {when} of the sleep timer and of Wax Everywhere, {weekdays} and {slot} of the
-// statistics, {detail} of the timing and {first} of the device test, pieces that French and Spanish can put there as they are: do not copy them.
+// statistics, {detail} of the timing and {first} of the device test, and sets.can_compare, compare.the_left and compare.the_right, pieces that French and
+// Spanish can put there as they are: do not copy them.
 // A note for who translates stands above a text that needs one: where it is, what a value is, whether it is only spoken by a screen reader.
 Texts.add('en', {
   // ── the sleep timer, in the device picker and in the ... menu (static/js/sleep.js) ──
@@ -680,6 +681,34 @@ Texts.add('en', {
   'updates.auto_only_home': 'You can do this only on your local network.',
   // before a field with a time: "after [04:00]"
   'updates.auto_after': 'after',
+  'updates.memory': 'Server memory',
+  'updates.memory_day': 'Day',
+  'updates.memory_week': 'Week',
+  'updates.memory_month': 'Month',
+  'updates.memory_quarter': '3 months',
+  'updates.memory_loading': 'Loading',
+  'updates.memory_none': 'No data yet',
+  'updates.memory_failed': 'Could not be loaded',
+  'updates.memory_again': 'Try again',
+  // {low}, {high}, {mean}, {size}: sizes, as "62 MB"
+  'updates.memory_sum': 'Highest {high}, average {mean}, lowest {low}',
+  'updates.memory_between': '{mean} ({low} to {high})',
+  // {when}: a day and a time
+  'updates.memory_point': '{when}: {size}',
+  // {from}, {to}: times of the day
+  'updates.memory_hour': '{from} to {to}',
+  'updates.memory_week_of': 'Week of {day}',
+  // {when}: one of the two before, or a day
+  'updates.memory_step': '{when}, highest {high}',
+  'updates.memory_step_none': '{when}, no data',
+  'updates.memory_updated': 'Updated to {version}',
+  'updates.memory_restarted': 'Restarted',
+  // {last}: one of the two above, or the next one
+  'updates.memory_starts': { one: '{n} start: {last}', other: '{n} starts, the last: {last}' },
+  'updates.memory_killed': 'Started again after it had ended unexpectedly',
+  'updates.memory_killed_at': 'Started again on {when}, after it had ended unexpectedly',
+  'updates.memory_high': 'Over {high} for long is worth a look.',
+  'updates.memory_holds': 'Files that the system keeps in memory are not counted.',
   'updates.log': 'Server log',
   'updates.log_about': { one: 'What the server did in the last {n} day, to find out what went wrong.', other: 'What the server did in the last {n} days, to find out what went wrong.' },
   'updates.log_save': 'Save the log',
@@ -798,6 +827,90 @@ Texts.add('en', {
   'common.back_esc': 'Back (Esc)',
   'common.open': 'Open',
   'common.undo': 'Undo',
+  // a line of a list: one place up or down
+  'common.move_up': 'Move up',
+  'common.move_down': 'Move down',
+  // shown over the six dots of a line: press opens "Move up" and "Move down"
+  'common.move_how': 'Move: drag it, press it, or the arrow keys',
+  // ── two albums side by side (static/js/compare.js) ──
+  // the button, and the page's title
+  'compare.title': 'Compare',
+  // spoken behind '{n} selected'
+  'sets.can_compare': ', you can compare them',
+  'compare.loading': 'Loading',
+  'compare.failed': 'The albums could not be loaded',
+  // {title}: an album
+  'compare.left_name': 'Left: {title}',
+  'compare.right_name': 'Right: {title}',
+  'compare.play_left': 'Play, left: {title}',
+  'compare.play_right': 'Play, right: {title}',
+  'compare.about_left': 'About the left album: {title}',
+  'compare.about_right': 'About the right album: {title}',
+  // the names of facts
+  'compare.quality': 'Quality',
+  'compare.length': 'Length',
+  'compare.genre': 'Genre',
+  'compare.label': 'Record label',
+  'compare.tags': 'Tags',
+  'compare.folder': 'Folder',
+  'compare.added': 'Added',
+  'compare.cover': 'Cover',
+  'compare.track_name': 'Tracks',
+  // spoken only, the name of the table with the label, the tags, the folder
+  'compare.facts_name': 'Facts',
+  'compare.play_name': 'Plays',
+  'compare.unknown': 'Not known',
+  // spoken behind the name of a fact that differs, and behind a value: {value} is the other album's
+  'compare.different': 'different',
+  'compare.the_left': ', the left one: {value}',
+  'compare.the_right': ', the right one: {value}',
+  'compare.other_cover': 'Other cover',
+  // spoken only, after the sentence at the top
+  'compare.tracks_length': { one: '{n} track has another length.', other: '{n} tracks have another length.' },
+  'compare.tracks_quality': { one: '{n} track has another quality.', other: '{n} tracks have another quality.' },
+  'compare.tracks_place': { one: '{n} track is at another place.', other: '{n} tracks are at another place.' },
+  // {names}: names of facts, as "Length, Genre"
+  'compare.also': 'Also different: {names}.',
+  // the sentence at the top
+  'compare.none': 'No track is the same.',
+  'compare.some': { one: '{n} track is the same.', other: '{n} tracks are the same.' },
+  'compare.only_each': '{left} only on the left, {right} only on the right.',
+  'compare.same': { one: 'The same {n} track.', other: 'The same {n} tracks.' },
+  'compare.same_one_title': { one: 'The same {n} track, with another title.', other: 'The same {n} tracks, one with another title.' },
+  'compare.same_titles': { one: 'The same {n} track, with another title.', other: 'The same {n} tracks, {titles} with another title.' },
+  // {title}: a track
+  'compare.more_one_left': 'The left one has 1 more: {title}.',
+  'compare.more_one_right': 'The right one has 1 more: {title}.',
+  'compare.more_left': { one: 'The left one has {n} more.', other: 'The left one has {n} more.' },
+  'compare.more_right': { one: 'The right one has {n} more.', other: 'The right one has {n} more.' },
+  // a row of the tracks
+  'compare.row': 'Row {n}',
+  'compare.only_here': 'Only here',
+  'compare.not_here': 'Not on this one',
+  'compare.other_title': 'Other title',
+  'compare.other_length': 'Other length',
+  'compare.other_quality': 'Other quality',
+  'compare.other_place': 'Other place',
+  // the library's tabs and tags in an order of one's own. {name}: a tab or a tag, {n}, {of}: its place
+  'order.how': 'Hold, right-click or press Shift+F10 to change the order',
+  'order.left': 'Move left',
+  'order.right': 'Move right',
+  'order.usual': 'Usual order',
+  'order.place': '{name}, {n} of {of}',
+  'order.not_saved': 'The order could not be saved',
+  // record labels that are left out of the list. {name}: a label
+  'labels.hide': 'Hide this label',
+  'labels.hidden': 'Hidden labels',
+  'labels.hidden_about': 'They are not in the list of labels. Their albums stay in your library.',
+  'labels.how_many': { one: '{n} label', other: '{n} labels' },
+  'labels.is_hidden': '{name} is hidden',
+  'labels.is_back': '{name} is in the list again',
+  'labels.more_about': 'More about {name}',
+  'labels.none_hidden': 'No label is hidden.',
+  'labels.not_saved': 'This did not work. Try again.',
+  'labels.show_again': 'Show again',
+  // the same button for a screen reader: it begins with the words that are seen
+  'labels.show_again_name': 'Show again: {name}',
   // spoken only: the button "Remove" beside a line
   'common.remove_name': 'Remove {name}',
   'common.rename': 'Rename',
@@ -856,10 +969,8 @@ Texts.add('en', {
   'playlists.file_gone': 'Its file is gone',
   'playlists.lost': { one: '{n} track is no longer in the library. It is skipped.', other: '{n} tracks are no longer in the library. They are skipped.' },
   'playlists.lost_remove': { one: 'Remove it', other: 'Remove them' },
-  // a handle to drag a line by
-  'playlists.move': 'Move',
-  // spoken only, at that handle: the keys that move it
-  'playlists.move_about': 'Move {title}: arrow keys, up or down',
+  // spoken only, at the handle to drag a line by
+  'playlists.move_about': 'Move {title}',
   // spoken only, after it was moved: its place now
   'playlists.moved': '{title}: {n} of {total}',
   // short messages
@@ -910,7 +1021,8 @@ Texts.add('en', {
   'sets.old_server': 'This Wax Player cannot do that: reload the page',
   'sets.ungroup': 'Ungroup',
   'sets.back_to': { one: 'Back to {n} disc', other: 'Back to {n} discs' },
-  // on the cover
+  // on the cover, which is spoken as 'sets.cover_choose' below: known to be wrong, as the word that is seen should be in it. Translate each as it is, and do not
+  // copy the pair
   'sets.cover_change': 'Change',
   // spoken, and the other one shown when the pointer rests on the cover
   'sets.cover_choose': 'Choose the cover',
@@ -931,8 +1043,7 @@ Texts.add('en', {
   'sets.order_albums': 'as chosen',
   'sets.order_hand': 'by hand',
   // spoken only, at the handle of a line: {title} is a disc or a track
-  'sets.move': 'Move {title}: drag, or the arrow keys',
-  'sets.move_about': 'Drag to change the order',
+  'sets.move': 'Move {title}',
   // spoken only. {n}: "3", or "3-4"
   'sets.name_of': 'Name of disc {n}',
   'sets.take_out': 'Take out',
@@ -992,4 +1103,107 @@ Texts.add('en', {
   'sets.selected': { one: '{n} selected', other: '{n} selected' },
   'sets.tap_covers': 'Tap the covers to group',
   'sets.select_two': 'Select two albums or more.',
+
+  // ── the first start: where the music is, the device, online or not (static/js/setup.js) ──
+  // the button that leads to the next step
+  'setup.next': 'Next',
+  'setup.skip': 'Skip for now',
+  'setup.start': 'Start listening',
+  'setup.folder_first': 'Add the folder of your music first.',
+  'setup.folder': 'Where is your music?',
+  'setup.folder_about': 'Choose the folder that holds your FLAC, MP3, WAV, AIFF and AAC (.m4a) files. Wax Player only reads it: nothing is moved, renamed or retagged. You can add more folders later in Settings.',
+  'setup.folder_use': 'Use this folder',
+  // {example}: a part of a command
+  'setup.folder_docker': 'In Docker, the music must be mounted into the container first (e.g. {example}).',
+  'setup.folder_hint': 'Add a folder to continue',
+  'setup.folder_closed': 'Cannot open this folder',
+  'setup.no_folders': 'No sub-folders.',
+  'setup.folder_added': 'Folder added, scanning it now',
+  'setup.folder_not_added': 'Could not add this folder',
+  'setup.device': 'Where do you listen?',
+  'setup.device_about': 'Wax Player plays on UPnP / DLNA players on your network: streamers, amplifiers, AV receivers, some speakers and TVs. The music goes straight from Wax Player to the device, without transcoding.',
+  'setup.searching': 'Searching your network…',
+  // on the button, while it searches
+  'setup.searching_short': 'Searching…',
+  'setup.search_again': 'Search again',
+  'setup.no_device': 'No device found yet. Check that it is on and on the same network as Wax Player.',
+  // “This browser”: a line in the list of devices
+  'setup.no_device_browser': 'Meanwhile you can listen in this browser: “This browser”, with the speaker button at the top.',
+  'setup.device_hint': 'You can choose later with the speaker button',
+  'setup.device_failed': 'Could not select this device',
+  'setup.online': 'Album info and covers',
+  'setup.online_about': 'Wax Player can complete your library with release dates, labels, album stories and missing covers.',
+  // two choices, and what each does with one's data: say exactly the same
+  'setup.online_yes': 'Look them up online',
+  'setup.online_yes_about': 'Album titles and artists are sent to MusicBrainz, Wikipedia, Apple and Deezer. No account needed.',
+  'setup.online_no': 'Stay offline',
+  'setup.online_no_about': 'Only the tags and covers in your files are used. Nothing leaves your network, unless you set it up yourself.',
+  'setup.online_locked': 'The project file of this server says so, with METADATA_ONLINE.',
+  'setup.online_set': 'Set by the METADATA_ONLINE environment variable.',
+  'setup.online_hint': 'Your library is scanned next',
+  'setup.not_saved': 'Could not save the setup',
+  'setup.scanning': 'Scanning your music',
+
+  // ── the Now Playing screen and the bar at the foot (static/js/nowplaying.js, index.html) ──
+  // the name of the screen, as a screen reader says it
+  'player.now': 'Now playing',
+  // the button that opens it
+  'player.screen': 'Now playing screen',
+  'common.close_esc': 'Close (Esc)',
+  // spoken only: the place in the track, "1:23 of 4:05"
+  'player.time_of': '{at} of {length}',
+  'player.seek': 'Seek',
+  'player.previous': 'Previous',
+  'player.next': 'Next',
+  'player.volume': 'Volume',
+  'player.volume_about': 'Volume (drag, or scroll anywhere on this screen)',
+  'player.quieter': 'Quieter',
+  'player.louder': 'Louder',
+  'player.shortcuts': 'Shortcuts',
+  // in the place of a title: the device plays something that is not from here, and does not say what
+  'player.another_source': 'Another source',
+  // in the place of a title, with the line under it, while nothing plays
+  'player.queued': { one: '{n} track queued', other: '{n} tracks queued' },
+  'player.press_play': 'Press play to start',
+  'player.nothing': 'Nothing playing',
+  'player.choose_album': 'Choose an album in the library',
+  // the cover turns over and shows them
+  'player.details': 'The album\'s details',
+  'player.show_details': 'Show the album\'s details',
+  'player.about_episode': 'About this episode',
+  'player.show_cover': 'Show the cover',
+  // the two level meters with needles, as large as the cover
+  'player.big_meters': 'Big meters',
+  'player.level_left': 'Left level',
+  'player.level_right': 'Right level',
+  'player.meters_library': 'The meters follow the tracks of your library',
+  // small words in a list of facts, so no capital: the volume is changed a little so that all albums sound as loud. {gain}: "+1.5"
+  'player.levelling': 'levelling: measuring this album',
+  'player.levelled_by': 'levelled {gain} dB',
+  'player.levelled': 'levelled',
+  'player.track_of': 'Track {number} of {total}',
+  'player.disc_of': 'Disc {number} of {total}',
+  // {name}: a disc's own title
+  'player.disc_of_named': 'Disc {number} of {total}, {name}',
+  'count.plays': { one: '{n} play', other: '{n} plays' },
+  'device.this_browser': 'This browser',
+  'device.choose': 'Choose a device',
+  'device.choose_about': 'Choose the device to play on',
+
+  // ── the lyrics on that screen (static/js/lyrics.js) ──
+  'lyrics.lyrics': 'Lyrics',
+  // the button that goes back to the line that is sung
+  'lyrics.current': 'Current line',
+  'lyrics.failed': 'The lyrics did not come. Trying again.',
+
+  // ── the library while it loads and is scanned (static/js/init.js) ──
+  // {error}: from the server, in English
+  'library.scan_failed': 'Scan failed: {error}',
+  'library.reads': 'Wax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a).',
+  'library.nothing_in': 'Nothing found in {folder}',
+  // in the place of the number of albums: the server does not answer
+  'library.offline': 'Offline',
+  'library.resyncing': 'Re-syncing the library',
+  'library.no_scan': 'Could not start a scan',
+  'library.not_loaded': 'Could not load the library',
 });

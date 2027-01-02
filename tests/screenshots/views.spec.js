@@ -927,7 +927,7 @@ test.describe('Library', () => {
     await expect(page).toHaveScreenshot('library-search.png');
   });
 
-  test('a search that names an artist: the albums first, then the tracks', async ({ page }) => {
+  test('a search that names an artist or an album: the albums first, then the tracks', async ({ page }) => {
     await openLibrary(page);
     const top = sel => page.locator(sel).evaluate(el => el.getBoundingClientRect().top);
     const box = page.locator('#filter-input');
@@ -938,7 +938,11 @@ test.describe('Library', () => {
     expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
     await expect(page.locator('main h3:visible', { hasText: /^Albums$/ })).toHaveCount(1);
     await expect(page).toHaveScreenshot('library-search-artist.png');
-    await box.fill('paper');  // a title: the tracks first, as ever
+    await box.fill('paper');  // an album's title too
+    await expect(page.locator('#library-grid [data-album-id]').first()).toContainText('Paper');
+    await expect(page.locator('#library-albums-head')).toBeVisible();
+    expect(await top('#library-grid')).toBeLessThan(await top('#library-tracks'));
+    await box.fill('flac');  // neither: the tracks first
     await expect(page.locator('#library-tracks .track-row-search').first()).toContainText('Paper');
     await expect(page.locator('#library-albums-head')).toBeHidden();
     expect(await top('#library-tracks')).toBeLessThan(await top('#library-grid'));
@@ -1006,10 +1010,18 @@ test.describe('Library', () => {
     expect(total).toBeGreaterThan(20);
     expect(await cards.count()).toBeLessThan(total);
     await expect(more).toHaveText(`Show all ${total} albums`);
+    const before = await cards.count();
     await more.click();
     await expect(cards).toHaveCount(total);
     await expect(more).toBeHidden();
+    await expect(cards.nth(before).locator('[data-act]')).toBeFocused();  // the button is gone: on with the first that is new
     await expect(cards.last()).toContainText('Aaron Example');
+    await page.evaluate(() => { _albumsShowAll = false; toggleViewMode(); });  // the small covers
+    await expect(more).toBeVisible();
+    const small = await cards.count();
+    await more.click();
+    await expect(cards.nth(small).locator('[data-act]')).toBeFocused();
+    await page.evaluate(() => toggleViewMode());
     await page.locator('#filter-input').fill('the quiet');  // another search: the first rows again
     await expect(more).toBeVisible();
     await page.evaluate(() => { location.hash = '#library/artists'; });  // a list of names has no albums under it
@@ -1316,6 +1328,31 @@ test.describe('Profiles: who is listening', () => {
     await expect(page.locator('body')).toContainText('Could not save the order');
     await expect.poll(names).toEqual(['Anna', 'Ben', 'Dora', 'Clara']);
     await expect(page.locator('.person-handle').first()).toBeFocused();
+  });
+
+  test('profiles: moved without dragging, by the menu of the dots', async ({ page }) => {
+    await knows(page, 'main');
+    await mockApi(page, { live: 'people' });
+    await page.goto('/#settings/profiles');
+    await expect(page.locator('.person-line')).toHaveCount(1);
+    await page.evaluate(async () => {
+      await apiPost('/api/profiles/main', { name: 'Anna' });
+      for (const name of ['Ben', 'Clara']) await apiPost('/api/profiles', { name });
+      await pollStatus();
+    });
+    const names = () => page.locator('.person-line .truncate').allTextContents(), item = name => page.getByRole('menuitem', { name });
+    await expect.poll(names).toEqual(['Anna', 'Ben', 'Clara']);
+    await page.getByRole('button', { name: 'Move Anna' }).click();
+    await item('Move down').click();
+    await expect(page).toHaveScreenshot('profiles-moved.png');
+    await item('Move down').press('Enter');
+    await expect(page.locator('#profile-say')).toHaveText('Anna, 3 of 3');
+    await item('Move down').press('Enter');  // the last place already
+    const known = () => page.evaluate(async () => (await apiGet('/api/status')).profiles.sort((a, b) => a.place - b.place).map(p => p.name));
+    await expect.poll(known).toEqual(['Ben', 'Clara', 'Anna']);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.person-handle').nth(2)).toBeFocused();
+    await expect(page.locator('#settings-profiles')).toBeVisible();  // Esc closed the menu, and nothing else
   });
 
   test('profiles: a line is held while news come, moved while a failed order is read again, and a late answer', async ({ page }) => {
@@ -1895,6 +1932,356 @@ test.describe('Browse', () => {
     await body.locator('.label-rest').click();
     await expect(body.locator('h2')).toHaveText('Label not known');
     await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
+  });
+
+  test('two albums are compared: whole, side by side, what differs marked; and back to the selection', async ({ page }) => {
+    await openLibrary(page);
+    const song = (n, title, duration) => ({ id: 100 + n, title, artist: 'The Quiet Harbour', track_no: n, disc_no: 0, duration, codec: 'flac', sample_rate: 44100, bits: 16, liked: false, plays: 0 });
+    const names = ['Harbour Lights Out', 'The Long Way Round', 'Lantern Weather', 'Kettle Song', 'Northern Window', 'A Map of the Cellar', 'Ferry Timetable', 'Good Night, Boathouse'];
+    const one = { id: 1, title: 'Paper Lanterns', artist: 'The Quiet Harbour', year: 2019, genre: 'Alternative', format: 'FLAC 16/44.1', track_count: 8, duration: 1800, plays: 0, liked: false, tags: ['late night'],
+      labels: [{ id: 'x', name: 'Kettledrum & Moth' }], added_at: 1714737600, path: '/music/The Quiet Harbour/Paper Lanterns', art_hash: 'fake1', tracks: names.map((t, i) => song(i + 1, t, 190 + i * 9)), info: null };
+    const two = { ...one, id: 2, genre: 'Rock', track_count: 9, duration: 2110, plays: 1, added_at: 1798459200, path: '/music/The Quiet Harbour/Paper Lanterns [CD]', art_hash: 'fake2',
+      tracks: [...one.tracks.map((t, i) => (i === 3 ? { ...t, title: 'Kettle Song (with Mara Lindqvist)' } : { ...t, duration: t.duration + 0.6 })), song(9, 'Nets and Lamps (Remix)', 310)] };
+    let fails = true;
+    for (const a of [one, two]) await page.route(`**/api/albums/${a.id}`, r => (fails ? r.abort() : r.fulfill({ json: a })));
+    const compare = page.locator('#select-compare');
+    await page.evaluate(() => Selection.start());
+    await expect(compare).toBeHidden();
+    for (const id of [1, 2]) await page.locator(`#library-grid [data-album-id="${id}"] [data-act]`).click();
+    await expect(page.locator('#select-count').locator('..')).toHaveText('2 selected, you can compare them');
+    await expect(page).toHaveScreenshot('compare-select.png');
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await expect(compare).toBeHidden();  // three are too many
+    await page.locator('#library-grid [data-album-id="3"] [data-act]').click();
+    await compare.click();
+    await expect(page).toHaveURL(/#compare\/1,2$/);
+    await expect(page.locator('#compare-body [role="alert"]')).toHaveText('The albums could not be loaded');
+    fails = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    const body = page.locator('#compare-body');
+    await expect(body.locator('.cmp-sum')).toHaveText('The same 8 tracks, one with another title. The right one has 1 more: Nets and Lamps (Remix). Also different: Tracks, Length, Genre, Plays, Folder, Added, Cover.');
+    await expect(body.locator('h2')).toBeFocused();
+    await expect(page).toHaveTitle(/Compare/);
+    await expect(body.locator('.cmp-chip.cmp-other').first()).toHaveText('8 tracks, the right one: 9 tracks');
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    await expect(body.locator('.cmp-tracks td.cmp-other')).toHaveText([/Kettle Song\s*Other title/, /Lindqvist\)\s*Other title/, /Remix\)\s*Only here/]);
+    await expect(body.locator('.cmp-not')).toHaveText('Not on this one');
+    const tracks = body.getByRole('table', { name: 'Tracks' });
+    await expect(tracks.getByRole('columnheader')).toHaveText(['Left: Paper Lanterns', 'Right: Paper Lanterns']);
+    await expect(tracks.getByRole('row')).toHaveCount(10);
+    await expect(tracks.getByRole('row', { name: 'Row 4' }).getByRole('cell')).toHaveCount(2);
+    await expect(body.getByRole('table', { name: 'Facts' }).getByRole('rowheader').first()).toHaveText('Record label');
+    await expect(body.getByRole('button', { name: 'Play, left: Paper Lanterns' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.mouse.move(0, 0);  // it lay on a title, which has another color then
+    // the whole page in one image: without the bars, which would stand in its middle
+    await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });
+    await expect(page).toHaveScreenshot('compare.png', { fullPage: true });
+    // the mark can be read, and its line seen, in every theme
+    for (const { id } of await page.evaluate(() => WaxDesign.themes)) {
+      await page.evaluate(t => WaxDesign.apply(t), id);
+      const [words, line, outline] = await page.evaluate(() => {
+        const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), over = ([r, g, b, a = 1], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+        const light = c => { const [r, g, b] = c.map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+        const css = el => getComputedStyle(el), ground = rgb(css(document.body).backgroundColor).slice(0, 3);
+        const cell = document.querySelector('.cmp-tracks td.cmp-other'), chip = document.querySelector('.cmp-chip.cmp-other'), tint = over(rgb(css(cell).backgroundColor), ground);
+        return [Math.min(contrast(rgb(css(cell.querySelector('.cmp-words')).color), tint), contrast(rgb(css(cell.querySelector('.cmp-time')).color), tint)),
+          contrast(rgb(css(cell).borderLeftColor), ground), contrast(rgb(css(chip).borderTopColor), ground)];
+      });
+      expect([id, words >= 4.5, line >= 3, outline >= 3]).toEqual([id, true, true, true]);
+      if (id === 'silver-hifi') await expect(page).toHaveScreenshot('compare-silver.png', { fullPage: true });
+    }
+    await page.evaluate(() => WaxDesign.apply('black-hifi'));
+
+    await body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' }).click();
+    await expect(page).toHaveURL(/#album\/2$/);
+    two.year = 2021;  // corrected meanwhile
+    await page.goBack();
+    await expect(body.locator('.cmp-chip').filter({ hasText: '2021' }).first()).toBeVisible();
+    await expect(body.getByRole('link', { name: 'Right: Paper Lanterns, The Quiet Harbour' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#select-count')).toHaveText('2 selected');  // as it was
+    await expect(compare).toBeFocused();
+    await page.goto('about:blank');
+    await page.goto('/#compare/1,2');  // an address of its own
+    await expect(body.locator('.cmp-tracks tbody tr')).toHaveCount(9);
+    fails = true;  // another person is chosen, and no answer comes: nothing of the last one stays
+    await page.evaluate(() => Compare.otherPerson());
+    await expect(body.getByRole('alert')).toHaveText('The albums could not be loaded');
+    await expect(body.locator('table')).toHaveCount(0);
+    await body.getByRole('button', { name: 'Close' }).click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.locator('#browse-tabs .active')).toBeFocused();
+  });
+
+  const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'], TAGS = ['late night', 'rain', 'sea'];
+  const withOrder = (more = {}) => ({ can: ['order'], tags: TAGS, order: { tabs: [...TABS], tags: [...TAGS], changed: [], usual: { tabs: TABS, tags: TAGS } }, ...more });
+  const tabsSeen = page => page.locator('#browse-tabs [data-mode]:not(.hidden)'), tagsSeen = page => page.locator('#library-chips [data-tag]');
+  const middle = async el => { const b = await el.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+
+  test('a tab and a tag are held and dragged to another place; a short click opens', async ({ page }) => {
+    const opts = withOrder();
+    await openLibrary(page, opts);
+    const tab = mode => page.locator(`#browse-tabs [data-mode="${mode}"]`), saved = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/order')) saved.push(r.postDataJSON()); });
+    await page.mouse.move(...await middle(tab('artists')));
+    await page.mouse.down();
+    await expect(tab('artists')).toHaveClass(/held/);
+    const [x, y] = await middle(tab('albums'));
+    await page.mouse.move(x + 20, y, { steps: 4 });
+    await page.mouse.move(x - 20, y, { steps: 4 });
+    await expect(page).toHaveScreenshot('order-held.png');
+    await page.mouse.up();
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+    await expect(page).toHaveURL(/#library$/);  // it was dragged, not opened
+    await expect.poll(() => saved).toEqual([{ tabs: ['artists', 'albums', 'playlists', 'podcasts', 'genres', 'labels', 'tags', 'folders', 'tracks'] }]);
+    await expect(page.locator('#order-say')).toHaveText('Artists, 1 of 8');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+
+    await page.mouse.move(...await middle(tagsSeen(page).first()));
+    await page.mouse.down();
+    await expect(tagsSeen(page).first()).toHaveClass(/held/);
+    const [tx, ty] = await middle(tagsSeen(page).nth(1));
+    await page.mouse.move(tx + 10, ty, { steps: 5 });
+    await page.keyboard.press('Escape');  // back where it was
+    await page.mouse.up();
+    await page.waitForTimeout(250);  // it glides back
+    await expect(tagsSeen(page)).toHaveText([/late night/, /rain/, /sea/]);
+    expect(saved.length).toBe(1);
+    await page.mouse.move(...await middle(tagsSeen(page).first()));
+    await page.mouse.down();
+    await expect(tagsSeen(page).first()).toHaveClass(/held/);
+    await page.mouse.move(tx + 10, ty, { steps: 5 });
+    await page.mouse.up();
+    await expect(tagsSeen(page)).toHaveText([/rain/, /late night/, /sea/]);
+    await expect(page.locator('#library-chips > *').first()).toHaveText('Liked');
+    await expect(page.locator('#library-chips .active')).toHaveCount(0);  // no tag was chosen by it
+    await tab('artists').click();
+    await expect(page).toHaveURL(/#library\/artists$/);
+
+    await page.goto('about:blank');
+    await page.goto('/');  // the web app opens with the first tab
+    await expect(tab('artists')).toHaveClass(/active/);
+    await expect(tagsSeen(page)).toHaveText([/rain/, /late night/, /sea/]);
+  });
+
+  test('with a finger: held, a tab is dragged and the row stays; moved at once, the row scrolls', async ({ page }) => {
+    test.skip(isDesktop(page), 'a finger on a phone');
+    await openLibrary(page, withOrder());
+    const cdp = await page.context().newCDPSession(page), row = page.locator('#browse-tabs'), tab = mode => page.locator(`#browse-tabs [data-mode="${mode}"]`);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const slide = async (x, y, by) => { for (let i = 1; i <= 8; i++) { await touch('touchMove', x + by * i / 8, y); await page.waitForTimeout(16); } };
+    const [x, y] = await middle(tab('artists')), [first] = await middle(tab('albums'));
+    await touch('touchStart', x, y);
+    await expect(tab('artists')).toHaveClass(/held/);
+    await slide(x, y, first - 20 - x);
+    expect(await row.evaluate(el => el.scrollLeft)).toBe(0);  // it does not scroll too
+    await touch('touchEnd');
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+    await expect(page).toHaveURL(/#library$/);
+
+    await touch('touchStart', 300, y);
+    await slide(300, y, -150);
+    await touch('touchEnd');
+    await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBeGreaterThan(20);
+    await expect(page.locator('.held, .pop-menu')).toHaveCount(0);
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+
+    await row.evaluate(el => { el.scrollLeft = 0; });
+    const [px, py] = await middle(tab('playlists'));
+    await touch('touchStart', px, py);
+    await expect(tab('playlists')).toHaveClass(/held/);
+    await touch('touchEnd');  // let go in its place
+    await expect(page.getByRole('menuitem', { name: 'Move left' })).toBeVisible();
+    await expect(page).toHaveURL(/#library$/);
+  });
+
+  test('the order by the small menu: a right click, the keyboard, or held and let go', async ({ page }) => {
+    await openLibrary(page, withOrder());
+    const playlists = page.locator('#browse-tabs [data-mode="playlists"]'), item = name => page.getByRole('menuitem', { name });
+    await playlists.click({ button: 'right' });
+    await expect(item('Usual order')).toHaveCount(0);
+    await item('Move left').click();
+    await expect(tabsSeen(page).first()).toHaveText('Playlists');
+    await expect(item('Move left')).toHaveAttribute('aria-disabled', 'true');  // it is the first, and the menu stays
+    await expect(item('Move left')).toBeFocused();
+    await expect(item('Usual order')).toBeVisible();
+    await expect(page.locator('#order-say')).toHaveText('Playlists, 1 of 8');
+    await expect(page).toHaveScreenshot('order-menu.png');
+    await page.evaluate(() => { window.said = []; new MutationObserver(() => said.push(document.getElementById('order-say').textContent)).observe(document.getElementById('order-say'), { childList: true }); });
+    await page.keyboard.press('Enter');  // at the end: nothing moves, and the place is said again
+    await expect.poll(() => page.evaluate(() => said.join('|'))).toBe('|Playlists, 1 of 8');
+    await expect(tabsSeen(page).first()).toHaveText('Playlists');
+    await page.keyboard.press('End');
+    await expect(item('Usual order')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(playlists).toBeFocused();
+    await expect(playlists).toHaveAccessibleDescription('Hold, right-click or press Shift+F10 to change the order');
+    await page.keyboard.press('Shift+F10');
+    await item('Usual order').press('Enter');
+    await expect(tabsSeen(page).first()).toHaveText('Albums');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(page.locator('#order-say')).toHaveText('Playlists, 2 of 8');
+    await expect(playlists).not.toHaveAttribute('aria-expanded');
+
+    await page.mouse.move(...await middle(tagsSeen(page).last()));
+    await page.mouse.down();
+    await expect(tagsSeen(page).last()).toHaveClass(/held/);
+    await page.mouse.up();
+    await expect(item('Move right')).toHaveAttribute('aria-disabled', 'true');
+    await item('Move left').press('Enter');
+    await expect(tagsSeen(page)).toHaveText([/late night/, /sea/, /rain/]);
+    await page.evaluate(() => { allTags = allTags.filter(t => t.tag !== 'sea'); renderChips(); });  // its last album lost it, on another device
+    await item('Move right').click();
+    await expect(tagsSeen(page)).toHaveText([/late night/, /rain/]);
+    await page.mouse.click(5, 300);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await page.locator('#library-chips > *', { hasText: 'Liked' }).click({ button: 'right' });
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+  });
+
+  test('an order that could not be read is not written over; what is not saved goes back to what the server has', async ({ page }) => {
+    const opts = withOrder({ order: { tabs: ['genres', 'artists', ...TABS.filter(t => !['genres', 'artists'].includes(t))], tags: ['sea', 'rain', 'late night'], changed: ['tabs', 'tags'], usual: { tabs: TABS, tags: TAGS } } });
+    let reads = 'fail', saves = [];
+    await mockApi(page, opts);
+    await page.route('**/api/order', async r => {
+      if (r.request().method() === 'GET') return reads === 'fail' ? r.abort() : r.fallback();
+      const how = saves.shift();
+      if (how) await how;
+      return how ? r.abort() : r.fallback();
+    });
+    await page.goto('/#library');
+    await expect(tabsSeen(page).first()).toHaveText('Albums');
+    await expect(tagsSeen(page)).toHaveCount(3);
+    await page.locator('#browse-tabs [data-mode="tags"]').click({ button: 'right' });
+    await expect(page.locator('.pop-menu')).toHaveCount(0);  // nobody knows the order: nothing moves
+    reads = 'well';
+    await page.evaluate(() => Order.load());
+    await expect(tabsSeen(page).first()).toHaveText('Genres');
+    await expect(tagsSeen(page)).toHaveText([/sea/, /rain/, /late night/]);
+
+    // three quick moves of a tag and one of a tab, and the first request fails: all of it goes back
+    let go;
+    saves = [new Promise(done => { go = done; })];
+    await tagsSeen(page).first().click({ button: 'right' });
+    const right = page.getByRole('menuitem', { name: 'Move right' });
+    await right.click();
+    await right.click();
+    await page.keyboard.press('Escape');
+    await page.locator('#browse-tabs [data-mode="artists"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move left' }).click();
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+    await expect(tagsSeen(page)).toHaveText([/rain/, /late night/, /sea/]);
+    go();
+    await expect(page.locator('.toast-text')).toHaveText('The order could not be saved');
+    await expect(tabsSeen(page).first()).toHaveText('Genres');
+    await expect(tagsSeen(page)).toHaveText([/sea/, /rain/, /late night/]);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(page.locator('#browse-tabs [data-mode="artists"]')).toBeFocused();
+
+    // another person is chosen while a menu is open: what is moved then is nobody's
+    const sent = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/order')) sent.push(r.url()); });
+    await page.locator('#browse-tabs [data-mode="genres"]').click({ button: 'right' });
+    reads = 'fail';
+    await page.evaluate(() => Order.load());
+    await right.click();
+    await expect(tabsSeen(page).first()).toHaveText('Albums');
+    expect(sent).toEqual([]);
+  });
+
+  test('the web app opens with the podcasts when they are the first tab, and there are any', async ({ page }) => {
+    const order = () => ({ tabs: ['podcasts', 'genres', ...TABS.filter(t => !['podcasts', 'genres'].includes(t))], tags: [...TAGS], changed: ['tabs'], usual: { tabs: TABS, tags: TAGS } });
+    await mockApi(page, withOrder({ order: order(), status: { podcasts: true } }));
+    await page.goto('/');
+    await expect(page.locator('#browse-tabs .active')).toHaveText('Podcasts');
+    await page.goto('about:blank');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await mockApi(page, withOrder({ order: order(), status: { podcasts: false } }));
+    await page.goto('/');
+    await expect(page.locator('#browse-tabs .active')).toHaveText('Genres');
+  });
+
+  test('a server without an order: a tab that is held stays, and a right click is the browser\'s', async ({ page }) => {
+    await openLibrary(page);
+    await page.mouse.move(...await middle(page.locator('#browse-tabs [data-mode="artists"]')));
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await expect(page.locator('.held')).toHaveCount(0);
+    await page.mouse.up();
+    await page.locator('#browse-tabs [data-mode="artists"]').click({ button: 'right' });
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+  });
+
+  test('a label is hidden: it leaves the list, its albums stay, and it comes back by Undo or in Settings', async ({ page }) => {
+    await openLibrary(page, { labels: true, can: ['hidden_labels'] });
+    await page.locator('#browse-tabs [data-mode="labels"]').click();
+    const body = page.locator('#browse-body'), names = body.locator('.browse-card h3'), rest = await body.locator('.label-rest').textContent();
+    const more = name => body.getByRole('button', { name: `More about ${name}`, exact: true });
+    await more('Lopsided Lantern').click();
+    await expect(page).toHaveScreenshot('label-menu.png');
+    await page.getByRole('menuitem', { name: 'Hide this label' }).press('Enter');
+    await expect(names).toHaveText(['Kettledrum & Moth', 'Ninth Umbrella Records']);
+    await expect(more('Ninth Umbrella Records')).toBeFocused();  // the next one
+    await expect(body.locator('.label-rest')).toHaveText(rest);  // its albums are not "not known"
+    await expect(page.locator('.toast-text')).toHaveText('Lopsided Lantern is hidden');
+    await page.locator('.toast-do').press('Enter');
+    await expect(names).toHaveCount(3);
+    await expect(more('Lopsided Lantern')).toBeFocused();
+
+    await body.locator('.browse-card', { hasText: 'Kettledrum' }).click();  // on its own page
+    await more('Kettledrum & Moth').click();
+    await page.getByRole('menuitem', { name: 'Hide this label' }).click();
+    await expect(page).toHaveURL(/#library\/labels$/);
+    await expect(page.locator('#browse-tabs .active')).toBeFocused();
+    await expect(names).toHaveText(['Lopsided Lantern', 'Ninth Umbrella Records']);
+    await body.locator('.label-line', { hasText: 'Ferrywhistle' }).locator('.label-more').click();  // one with a single album
+    await page.getByRole('menuitem', { name: 'Hide this label' }).click();
+    await expect(body.locator('.label-line')).toHaveCount(1);
+    await expect(page).toHaveURL(/#library\/labels$/);
+
+    await page.goto('/#album/8');
+    await expect(page.locator('.album-chips [data-label]')).toHaveText('Ferrywhistle');
+    await expect(page.locator('.album-chips').getByRole('link', { name: 'Ferrywhistle' })).toHaveCount(0);  // it leads nowhere
+
+    await page.goto('/#settings/labels');
+    const hidden = page.locator('#settings-hidden-labels');
+    await expect(hidden.getByRole('button')).toHaveCount(2);
+    await page.evaluate(() => Toasts.clear());
+    await expect(page.locator('.toast-text')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('settings-hidden-labels.png');
+    await hidden.getByRole('button', { name: 'Show again: Ferrywhistle' }).press('Enter');
+    await expect(hidden.getByRole('button', { name: 'Show again: Kettledrum & Moth' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(hidden).toHaveText('No label is hidden.');
+    await page.goto('/#settings');
+    await expect(page.locator('[data-settings-cat="labels"]')).toBeHidden();
+  });
+
+  test('Settings > Hidden labels follows what another browser does, and each button works after that', async ({ page }) => {
+    const opts = { labels: true, can: ['hidden_labels'], hidden: { 'lopsided lantern': true, 'kettledrum & moth': true } };
+    await mockApi(page, opts);
+    await page.goto('/#settings/labels');  // the library stands on its albums
+    const names = page.locator('#settings-hidden-labels [data-name]'), turn = n => page.evaluate(t => { playerState.labels_turn = t; Labels.seen({ running: true, done: t, total: 99 }); }, n);
+    await expect(names).toHaveCount(2);
+    await turn(1);
+    await names.first().click();
+    await expect(names).toHaveCount(1);
+    await turn(2);
+    await names.first().click();
+    await expect(page.locator('#settings-hidden-labels')).toHaveText('No label is hidden.');
+    opts.hidden.ferrywhistle = true;  // in another browser
+    await turn(3);
+    await expect(names).toHaveCount(1);
+  });
+
+  test('a server that cannot hide labels: no menu', async ({ page }) => {
+    await openLibrary(page, { labels: true });
+    await page.locator('#browse-tabs [data-mode="labels"]').click();
+    await expect(page.locator('.browse-card')).toHaveCount(3);
+    await expect(page.locator('.label-more')).toHaveCount(0);
   });
 
   test('a label opened by its address, with a name of any kind', async ({ page }) => {
@@ -5749,7 +6136,7 @@ test.describe('Pages', () => {
     await page.goto('/');
     const line = page.locator('#scan-progress'), says = line.locator('.scan-say');
     const badge = page.locator('#nav-badge'), small = line.locator('.scan-now');
-    await expect(badge).toHaveText('1200 albums');
+    await expect(badge).toHaveText('1,200 albums');
     await page.clock.runFor(1600);
     await expect(line).toBeHidden();  // nothing of a scan that is over in a moment
     await page.clock.runFor(2000);
@@ -5804,7 +6191,7 @@ test.describe('Pages', () => {
     await expect(says).toBeVisible();
     await expect(says).toHaveText('Your music is up to date: 1,200 albums');
     await expect(page.locator('#scan-over')).toHaveText('Your music is up to date: 1,200 albums');
-    await expect(badge).toHaveText('1200 albums');
+    await expect(badge).toHaveText('1,200 albums');
     await page.clock.runFor(7000);
     await expect(line).toBeHidden();
   });
@@ -7502,6 +7889,29 @@ test.describe('Sets: albums grouped into one', () => {
     await page.keyboard.press('ArrowUp');
     expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
 
+    // without dragging: a tap on the handle, and Enter on it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);  // a drag opens none
+    await grip(0).click();
+    await page.getByRole('menuitem', { name: 'Move down' }).click();
+    expect(await names(page)).toEqual(['Slow Weather', 'Paper Lanterns']);
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await expect(page.getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeVisible();
+    await expect(grip(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Move up' }).press('Enter');
+    expect(await names(page)).toEqual(['Paper Lanterns', 'Slow Weather']);
+    await page.keyboard.press('Escape');
+    await grip(0).press('ArrowDown');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 2 of 2');
+    await grip(1).press('ArrowUp');
+    await expect(dialog(page).locator('#set-say')).toHaveText('Paper Lanterns is now 1 of 2');
+    await page.waitForTimeout(320);
+    await grip(0).evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));  // a screen reader's, without a press
+    await expect(page.locator('.pop-menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+
     await dialog(page).locator('.set-name').nth(1).fill('Slow');
     await dialog(page).locator('#set-search').fill('harbour lights');  // another album added
     await dialog(page).locator('#set-found .set-add').first().click();
@@ -8192,6 +8602,108 @@ test.describe('new versions (updates.js)', () => {
     await expect(box).toBeEmpty();  // nothing for who may not read it
   });
 
+  /** As server-kotlin/shared/memory.md: a calm night's number that rises for a day after a start, and more by day. */
+  const memoryOf = range => {
+    const [whole, every] = { day: [86400, 300], week: [604800, 3600], month: [2592000, 10800], quarter: [7948800, 28800] }[range];
+    const now = 1796464800, from = now - whole, MB = 1048576, points = [];
+    const starts = [{ at: now - Math.floor(whole * 0.7), clean: false, updated: null }, { at: now - Math.floor(whole * 0.4), clean: true, updated: 'app-2027.9' }];
+    for (let t = from; t <= now; t += every) {
+      const start = starts.filter(s => s.at <= t).pop()?.at ?? from - whole * 0.3;
+      if (t > starts[0].at - 5 * every && t < starts[0].at) continue;  // it was off: a hole
+      const calm = 42 + 16 * (1 - Math.exp(-(t - start) / 86400)) + ((t - start) / 2592000) * 12;
+      const busy = 7 * Math.abs(Math.sin(t / 9000)) + 4 * Math.abs(Math.sin(t / 2100));
+      const mean = Math.round((calm + busy) * MB);
+      points.push(range === 'day' ? [t, mean, mean, mean] : [t, Math.round(calm * MB), mean, Math.round((calm + busy * 2.2) * MB)]);
+    }
+    const of = (n, how) => points.reduce((a, p) => how(a, p[n]), points[0][n]);
+    return { range, now, from, every, bytes: 61 * MB, high: 200 * MB, since: from, points, starts, lowest: of(1, Math.min), highest: of(3, Math.max),
+      mean: points.reduce((a, p) => a + p[2], 0) / points.length };
+  };
+
+  const chartTap = (box, pointerType) => box.locator('#memory-chart').evaluate((el, kind) => {
+    const r = el.getBoundingClientRect(), at = { clientX: r.left + r.width * 0.8, clientY: r.top + 40, pointerType: kind, bubbles: true };
+    for (const what of ['pointerdown', 'pointerup', 'pointerleave']) el.dispatchEvent(new PointerEvent(what, at));
+  }, pointerType);
+
+  test('Settings > Updates: how much memory the server uses, closed at first, asked for only when it is opened', async ({ page }) => {
+    await mockApi(page);
+    const asked = [];
+    await page.route('**/api/log', r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [], memory: 61.4 * 1048576 } }));
+    await page.route('**/api/log/memory?*', r => {
+      const range = new URL(r.request().url()).searchParams.get('range');
+      asked.push(range);
+      return r.fulfill({ json: memoryOf(range) });
+    });
+    await page.goto('/#settings/updates');
+    const box = page.locator('#updates-memory');
+    await expect(box.locator('#memory-now')).toHaveText('61 MB');
+    await expect(box.locator('#memory-chart')).toHaveCount(0);
+    await page.goto('/#settings');
+    await page.locator('#settings-find').fill('ram');
+    await page.locator('#settings-results').getByRole('option', { name: 'Server memory' }).click();
+    await expect(box.locator('#memory-now')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(asked).toEqual([]);
+    await bare(page);
+    await expect(box).toHaveScreenshot('settings-memory-closed.png');
+    await box.locator('summary').click();
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest \d+ MB, average \d+ MB, lowest \d+ MB$/);
+    await expect(box.locator('.mem-start')).toHaveCount(2);
+    await expect(box.locator('.mem-high')).toHaveCount(0);  // far from it
+    await expect(box.locator('polyline')).toHaveCount(2);  // nothing is drawn where nothing was noted
+    await expect(box).toHaveScreenshot('settings-memory-day.png');
+    await box.getByRole('button', { name: '3 months' }).click();
+    await expect(box.getByRole('button', { name: '3 months' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(box.locator('.mem-band')).toHaveCount(2);
+    await expect(box).toContainText('after it had ended unexpectedly');
+    await expect(box).toHaveScreenshot('settings-memory-quarter.png');
+    const chart = await box.locator('#memory-chart').boundingBox();
+    await page.mouse.move(chart.x + chart.width * 0.8, chart.y + 50);
+    await expect(box.locator('#memory-says')).toHaveText(/ at .*: \d+ MB \(\d+ MB to \d+ MB\)$/);
+    const told = box.getByRole('status');
+    await expect(told).toHaveText(/^Highest .*\. 2 starts, the last: Updated to app-2027\.9$/);  // as the range was loaded, and nothing since
+    await page.mouse.move(0, 0);
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    const slider = box.getByRole('slider', { name: 'Server memory' });
+    await slider.focus();
+    await page.keyboard.press('ArrowLeft');  // the newest step first, then earlier ones
+    await expect(slider).toHaveAttribute('aria-valuetext', /^Week of .*, highest \d+ MB$/);
+    await page.keyboard.press('Home');
+    await expect(slider).toHaveAttribute('aria-valuenow', '1');
+    await expect(told).toHaveText(/^Highest/);
+    await page.keyboard.press('Escape');
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    await expect(slider).toHaveAttribute('aria-valuetext', /^Highest/);
+    await expect(slider).toHaveAttribute('aria-valuenow', await slider.getAttribute('aria-valuemax'));
+    await chartTap(box, 'touch');
+    await expect(box.locator('#memory-says')).toHaveText(/ MB to /);  // the finger is gone, and it stays
+    await box.locator('#memory-body p').last().dispatchEvent('pointerdown', { bubbles: true });
+    await expect(box.locator('#memory-says')).toHaveText(/^Highest/);
+    expect(asked).toEqual(['day', 'quarter']);
+    const much = memoryOf('week');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: { ...much, points: much.points.map(p => [p[0], ...p.slice(1).map(n => n * 2)]) } }));
+    await box.getByRole('button', { name: 'Week' }).click();
+    await expect(box.locator('.mem-high')).toHaveCount(1);
+    await expect(box).toContainText('Over 200 MB for long is worth a look.');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: { ...memoryOf('week'), points: [], starts: [] } }));
+    await box.getByRole('button', { name: 'Week' }).click();
+    await expect(box).toContainText('No data yet');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ status: 500, json: { error: 'no' } }));
+    await box.getByRole('button', { name: 'Month', exact: true }).click();
+    await expect(box).toContainText('Could not be loaded');
+    await expect(told).toHaveText('Could not be loaded');
+    await page.route('**/api/log/memory?*', r => r.fulfill({ json: memoryOf('month') }));
+    await box.getByRole('button', { name: 'Try again' }).press('Enter');
+    await expect(slider).toBeFocused();
+    await page.route('**/api/log', r => r.fulfill({ json: { days: 7, today: '2026-12-05', lines: [] } }));
+    await page.reload();
+    await expect(page.locator('#updates-log a')).toBeVisible();
+    await expect(box).toBeEmpty();  // a server that does not count it
+    await page.goto('/#settings');
+    await page.locator('#settings-find').fill('server memory');
+    await expect(page.locator('#settings-results')).not.toContainText('Server memory');
+  });
+
   test('Settings > Updates: update from the page, confirmed, followed, then the new version', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('wp.updateDismissed', '1.3.0'));
     await mockApi(page, { update: { ...NEWER, ...SELF } });
@@ -8483,6 +8995,7 @@ test.describe('new versions (updates.js)', () => {
     expect(asked).toEqual([{ opened: true }]);
     await expect(page.locator('#updates-latest')).toContainText('1.2.3');
     await page.goto('/#library');
+    await expect(page.locator('#library-grid')).toBeVisible();  // left for sure: two addresses at once are one change for the page
     await page.goto('/#settings/updates');  // another time: one is out
     await expect(page.locator('#updates-latest')).toContainText('1.3.0');
     await expect(page.locator('[data-settings-sum="updates"]')).toContainText('1.3.0 available');
@@ -9004,8 +9517,8 @@ test.describe('podcasts', () => {
 
   test('from a track to its album: the menu of a line, the name in Now Playing', async ({ page }, info) => {
     await openLibrary(page, { live: true });
-    await page.locator('#filter-input').fill('paper');
-    const row = page.locator('#library-tracks .queue-row').first(), id = await row.getAttribute('data-track-id');
+    await page.locator('#filter-input').fill('paper lanterns');
+    const row = page.locator('#library-tracks .queue-row[data-album="1"]').first(), id = await row.getAttribute('data-track-id');  // of the album that plays
     if (info.project.name === 'mobile') {
       await row.locator('.track-menu').click();
       await expect(page.getByRole('menuitem')).toHaveText(['Play next', 'Add to queue', 'Add to a playlist', 'Go to the album']);
@@ -9948,6 +10461,64 @@ test.describe('playlists', () => {
     await expect.poll(() => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title))).toEqual([before[1], before[0], ...before.slice(2)]);
     await page.reload();  // as the server has it
     await expect.poll(() => titles(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+  });
+
+  test('a line is moved without dragging: a tap on its handle opens Move up and Move down', async ({ page }) => {
+    await openOne(page);
+    const before = await titles(page), item = name => page.getByRole('menuitem', { name }), handle = n => page.locator('.pl-line').nth(n).locator('.pl-handle');
+    await expect(handle(1)).toHaveAccessibleName(`Move ${before[1]}`);
+    await handle(1).evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const size = await handle(1).evaluate(el => {  // what a finger hits, though less is seen
+      const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, mine = (x, y) => document.elementFromPoint(x, y)?.closest('.pl-handle') === el;
+      const far = (dx, dy) => { let n = 0; while (n < 60 && mine(x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
+      return [far(-1, 0) + far(1, 0) + 1, far(0, -1) + far(0, 1) + 1];
+    });
+    expect(Math.min(...size)).toBeGreaterThanOrEqual(43);  // 44, read in whole pixels
+    await handle(1).click();
+    await expect(page.locator('.pop-head-name')).toHaveText(before[1].split(/\s+\/\s+/).join('\n'));
+    await item('Move down').click();
+    await item('Move down').click();  // the menu stays, and goes along
+    await expect.poll(() => titles(page)).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[1]}: 4 of ${before.length}`);
+    await expect(handle(3)).toHaveAttribute('aria-expanded', 'true');
+    const known = () => page.evaluate(async () => (await apiGet('/api/playlists/fake-playlist-0001')).items.map(i => i.title));
+    await expect.poll(known).toEqual([before[0], before[2], before[3], before[1], ...before.slice(4)]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(3)).toBeFocused();
+    await handle(0).press('Enter');
+    await expect(item('Move up')).toHaveAttribute('aria-disabled', 'true');
+    await item('Move up').press('Enter');  // at the end: it stays, and says where it is
+    await expect(page.locator('#playlist-say')).toHaveText(`${before[0]}: 1 of ${before.length}`);
+    await expect(item('Move up')).toBeFocused();
+    await page.keyboard.press('Escape');
+    // a drag that ends where it began opens no menu
+    await page.evaluate(() => document.querySelectorAll('.pl-line')[2].scrollIntoView({ block: 'center' }));
+    const b = await handle(2).boundingBox();
+    await page.mouse.move(b.x + 8, b.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 8, b.y + 34, { steps: 3 });
+    await page.mouse.move(b.x + 8, b.y + 20, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // the playlist is read again while the menu is open, and says something else: the menu still moves its line
+    const now = await titles(page);
+    await handle(1).click();
+    await page.evaluate(() => { const real = apiGet; window.apiGet = apiGet = async path => { const got = await real(path); if (got.items) got.items[0].liked = !got.items[0].liked; return got; }; });
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[1], ...now.slice(3)]);
+    await page.waitForTimeout(300);
+    await item('Move down').click();
+    await expect.poll(() => titles(page)).toEqual([now[0], now[2], now[3], now[1], ...now.slice(4)]);
+    await handle(3).click();  // the button of the menu, drawn again meanwhile: a press closes it
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    // not saved: the lines go back, and the menu goes
+    await page.route('**/api/playlists/**', r => r.abort());
+    await handle(2).click();
+    await item('Move up').click();
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await expect(handle(2)).toBeFocused();
   });
 
   test('review: a double click takes one track out, not two', async ({ page }) => {

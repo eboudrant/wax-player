@@ -267,6 +267,28 @@ test('the labels, each with its albums', () => {
   assert.deepEqual(get('/api/albums/4').labels, [], 'not every album has one');
 });
 
+test('a hidden label leaves the list, and comes back', () => {
+  const { get, post } = visit();
+  const [one, ...others] = get('/api/labels');
+  assert.deepEqual(get('/api/labels/hidden'), []);
+  assert.deepEqual(post('/api/labels/hidden', { id: one.id, hidden: true }).body, [one]);
+  assert.deepEqual(get('/api/labels'), others);
+  assert.ok(get(`/api/albums/${one.albums[0]}`).labels.some(l => l.id === one.id), 'an album still says it');
+  assert.deepEqual(post('/api/labels/hidden', { id: one.id, hidden: false }).body, []);
+  assert.deepEqual(get('/api/labels')[0], one);
+});
+
+test('the tabs and the tags in an order of one\'s own', () => {
+  const { get, post } = visit();
+  const { tabs, tags, changed } = get('/api/order');
+  assert.deepEqual([tabs[0], changed], ['albums', []]);
+  assert.deepEqual(tags, get('/api/tags').map(t => t.tag));
+  const now = post('/api/order', { tabs: ['tracks', 'albums'], tags: [tags[1]] }).body;
+  assert.deepEqual([now.tabs[0], now.tabs.length, now.tags[0], now.tags.length, now.changed], ['tracks', tabs.length, tags[1], tags.length, ['tabs', 'tags']]);
+  assert.equal(post('/api/order', { tabs: ['nowhere'] }).status, 400);
+  assert.deepEqual(post('/api/order', { tabs: [], tags: [] }).body, { tabs, tags, changed: [] });
+});
+
 test('the history says on which device it was', () => {
   const { get, post, advance } = visit();
   const other = get('/api/renderers').renderers.find(r => !r.selected);

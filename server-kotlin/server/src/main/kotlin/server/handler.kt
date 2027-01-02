@@ -105,6 +105,7 @@ import server.upnp.didl
  * POST /api/outside/prove {device, random, at}: a device that came in outside asks at home whether this is its server: {proof}
  * GET  /api/update            the running and the latest version, the update under way, the last one (server/updates.py)
  * GET  /api/log                what the server said, its newest lines; GET /api/log/file: seven days of it as text (server/serverlog.py; an admin, LAN only)
+ * GET  /api/log/memory         not in Python: how much memory the server uses, ?range=day|week|month|quarter (server/memory.kt; an admin, LAN only)
  * GET  /api/update/notes      the release notes people read, newest first (server/releasenotes.py)
  * POST /api/update/settings {"check": bool}; /check (now, or {"opened": true}: if the last one is 10 minutes old);
  *      /api/update and /api/update/back {"version", "confirm": the version} (LAN only)
@@ -499,13 +500,25 @@ object handler {
             sendJson(dictOf("error" to "$what can only be changed from the local network"), 403)
         }
 
+        /** Not in Python. How much memory the server uses (server/memory.kt): for an admin (ADMIN_READS), at home. */
+        open fun _memory(): Any? {
+            if (_outside()) {
+                return sendJson(dictOf("error" to "this can only be read from the local network"), 403)
+            }
+            if (!memory._running) {
+                return sendJson(dictOf("error" to "not found"), 404)
+            }
+            val told = memory.told(_query("range").ifEmpty { "day" }) ?: return sendJson(dictOf("error" to "range is ${memory.RANGES.keys.joinToString(", ")}"), 400)
+            return sendJson(told)
+        }
+
         /** What the server said (server/serverlog.py): for an admin (ADMIN_READS), at home. */
         open fun _serverLog(p: String): Any? {
             if (_outside()) {
                 return sendJson(dictOf("error" to "the log can only be read from the local network"), 403)
             }
             if (p == "/api/log") {
-                return sendJson(dictOf(*serverlog.last().pairs, *(if (debugmcp.on()) dictOf("debug" to debugmcp.KEY_FILE, "debug_update" to config.DEBUG_MCP_UPDATE) else dictOf()).pairs))
+                return sendJson(dictOf(*serverlog.last().pairs, *(if (debugmcp.on()) dictOf("debug" to debugmcp.KEY_FILE, "debug_update" to config.DEBUG_MCP_UPDATE) else dictOf()).pairs, *(if (memory._running) dictOf("memory" to memory.now()) else dictOf()).pairs))
             }
             val data = serverlog.everything()
             sendResponse(200)
@@ -907,6 +920,9 @@ object handler {
             }
             if (p in listOf("/api/log", "/api/log/file")) {
                 return _serverLog(p)
+            }
+            if (p == "/api/log/memory") {
+                return _memory()
             }
             if (p == "/api/backup") {
                 return sendJson(_backupState())

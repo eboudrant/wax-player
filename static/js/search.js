@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────
 //  SEARCH: tracks matching the filter box (server-side full-text search), shown above the album wall, or under the albums
-//  when the text names an artist (library.js _placeAlbums)
+//  when the text names an artist or an album (library.js _placeAlbums)
 // ─────────────────────────────────────────────────────────────────
 
 let _searchTimer = null;

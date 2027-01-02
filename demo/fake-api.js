@@ -397,7 +397,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
+    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|order|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });
@@ -1059,7 +1059,7 @@
       const t = s.stopped ? null : current();
       const a = !t ? null : isEpisode(t.id) ? { id: 0, title: t.of.title, art_hash: t.of.art_hash, cover_color: t.of.cover_color } : albumNow(t.album_id);
       return {
-        library_turn: s.regrouped + (s.tagged || 0) + 1, choices_turn: [...JSON.stringify([look(), profiles(), admin().pin])].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 4294967291, 7), labels_turn: 1, scan: null,
+        library_turn: s.regrouped + (s.tagged || 0) + 1, choices_turn: [...JSON.stringify([look(), profiles(), admin().pin])].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 4294967291, 7), labels_turn: 1 + (s.labelsTurn || 0), scan: null,
         zone: s.selected,
         renderer: dev,
         transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
@@ -1527,7 +1527,18 @@
       const names = (st ? setDiscs(st).map(d => d.album.id) : [id]).flatMap(n => (D.LABELS || {})[n] || []);
       return [...new Set(names)].map(name => ({ id: labelId(name), name }));
     }
-    function labels() {
+    const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'];
+    /** The tabs and the tags as this profile has them: what came since is in its place. */
+    function order() {
+      const own = { tabs: [], tags: [], ...mine().order }, tabs = own.tabs.filter(t => TABS.includes(t)), all = tags().map(t => t.tag);
+      TABS.forEach((t, i) => { if (!tabs.includes(t)) tabs.splice(i ? tabs.indexOf(TABS[i - 1]) + 1 : 0, 0, t); });
+      return { tabs, tags: [...new Set([...own.tags.filter(t => all.includes(t)), ...all])], changed: ['tabs', 'tags'].filter(w => own[w].length) };
+    }
+
+    /** Those that are not hidden, and those that are, by name (server-kotlin/shared/hidden_labels.md). */
+    const labels = () => allLabels().filter(l => !s.labelsAway?.[l.id]);
+    const hiddenLabels = () => Object.entries(s.labelsAway || {}).map(([id, name]) => ({ id, name, count: 0, albums: [], ...allLabels().find(l => l.id === id) })).sort((x, y) => x.name.localeCompare(y.name));
+    function allLabels() {
       const found = {};
       for (const a of listed()) for (const l of labelsOf(a.id)) (found[l.id] ||= { ...l, count: 0, albums: [] }).albums.push(a.id);
       return Object.values(found).map(l => ({ ...l, count: l.albums.length, albums: l.albums.sort((x, y) => x - y) })).sort((x, y) => y.count - x.count || (x.id < y.id ? -1 : 1));
@@ -1924,7 +1935,7 @@
           const t = playable(Number(m[1]));
           return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
         }
-        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: [], library: 'demo', server: 'demo' });
+        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: ['hidden_labels', 'order'], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
         if (path === '/api/settings/podcasts') return ok({ on: !!s.podcastsOn, off: '' });
         if (path === '/api/settings/jam') return ok({ on: !!s.jamOn, off: '', built: true });
@@ -1951,6 +1962,8 @@
         }
         if (path === '/api/tags') return ok(tags());
         if (path === '/api/labels') return ok(labels());
+        if (path === '/api/labels/hidden') return ok(hiddenLabels());
+        if (path === '/api/order') return ok(order());
         if (path === '/api/catalog') return ok(catalog());
         if (path === '/api/playlists') return ok(playlistsAnswer(params.get('deleted') === '1', /^\d{1,12}$/.test(params.get('track') || '') ? Number(params.get('track')) : null));
         if ((m = path.match(/^\/api\/playlists\/([\w-]+)$/))) return playlistHere(m[1]) ? ok(playlistPage(playlistHere(m[1]))) : err(404, 'not found');
@@ -1993,7 +2006,11 @@
           const q = params.get('q') || '';
           const spoken = name => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/^the\s+/, '');
           const own = r => spoken(r.artist) === spoken(q);  // the artist's own tracks before those that mention the name
-          return ok({ query: q, tracks: q ? trackRows().filter(r => matches(r, q) && (!params.get('tag') || (s.tags[r.album_id] || []).includes(params.get('tag'))) && (params.get('liked') !== '1' || r.liked)).sort((a, b) => own(b) - own(a)).slice(0, 50) : [] });
+          const words = spoken(q).split(/\s+/), has = text => words.every(w => spoken(text).split(/\s+/).some(t => t.startsWith(w)));
+          const is = text => spoken(text) === spoken(q);  // shared/cases/search.json, as server/database.py has it
+          const kind = r => (is(r.album) ? 0 : is(r.title) ? 1 : has(r.album) ? 3 : has(r.title) ? 2 : 4), together = r => kind(r) % 3 === 0;
+          const order = (a, b) => own(b) - own(a) || kind(a) - kind(b) || (together(a) ? a.album.length - b.album.length || a.album_id - b.album_id || a.disc_no - b.disc_no || a.track_no - b.track_no : 0);
+          return ok({ query: q, tracks: q ? trackRows().filter(r => matches(r, q) && (!params.get('tag') || (s.tags[r.album_id] || []).includes(params.get('tag'))) && (params.get('liked') !== '1' || r.liked)).sort(order).slice(0, 50) : [] });
         }
         return err(404, 'not found');
       }
@@ -2098,6 +2115,24 @@
         s.jamOn = body.on;
         if (!s.jamOn && s.jam) endJam();
         return ok({ on: s.jamOn, off: '', built: true });
+      }
+      if (path === '/api/order') {  // at most 200 names, each once (server-kotlin/shared/order.md)
+        for (const [what, known] of [['tabs', TABS], ['tags', null]]) {
+          const list = body[what];
+          if (list === undefined) continue;
+          if (!Array.isArray(list) || list.length > 200 || new Set(list).size !== list.length || list.some(n => typeof n !== 'string' || !n || (known && !known.includes(n)))) return err(400, `${what}: a list of names, each once`);
+        }
+        for (const what of ['tabs', 'tags']) if (body[what]) (mine().order ||= {})[what] = body[what];
+        return ok(order());
+      }
+      if (path === '/api/labels/hidden') {
+        if (typeof body.id !== 'string' || typeof body.hidden !== 'boolean') return err(400, 'id: a label of /api/labels, hidden: true or false');
+        const l = allLabels().find(x => x.id === body.id), away = { ...s.labelsAway };
+        if (body.hidden ? !l : !away[body.id]) return err(404, 'not found');
+        if (body.hidden) away[l.id] = l.name; else delete away[body.id];
+        s.labelsAway = away;
+        s.labelsTurn = (s.labelsTurn || 0) + 1;
+        return ok(hiddenLabels());
       }
       if (path === '/api/settings/lyrics') {
         if (typeof body.on !== 'boolean') return err(400, 'on: true or false');
