@@ -310,6 +310,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
             _conn!!.executescript(outbox.OUTBOX_SCHEMA)
 
             _conn!!.executescript(playlists.PLAYLISTS_SCHEMA)
+            _conn!!.executescript(radio.RADIO_SCHEMA)  // not in Python
             playlists.tidy(_conn!!)
 
             podcasts.setup(_conn!!)

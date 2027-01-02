@@ -21,8 +21,10 @@ object radiosound {
 
     /** `at`: where the sound begins. `kbps`: the average of what was seen, the usual number when it is next to one. */
     data class Sound(val kind: String, val at: Int, val kbps: Int) {
-        val codec get() = if (kind == "audio/mpeg") "mp3" else "aac"
+        val codec get() = codecOf(kind)
     }
+
+    fun codecOf(kind: String): String = if (kind == "audio/mpeg") "mp3" else "aac"
 
     /** The frame whose first byte is at `at`; null when none begins there. Its end may not be here yet. */
     fun _frame(data: ByteArray, at: Int): Frame? {

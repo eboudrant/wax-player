@@ -20,7 +20,8 @@ val CLOSED = """/api/libraries/add /api/libraries/remove /api/setup/finish /api/
 /api/profiles/main /api/profiles/order /api/profiles/abc/remove
 /api/outside/address /api/outside/client /api/outside/switch /api/outside/people /api/outside/people/remove
 /api/outside/browsers/remove /api/outside/idle/remove /api/outside/check /api/outside/invite
-/api/outside/device /api/settings/podcasts /api/settings/small_stream /api/settings/jam /api/labels/hidden""".split()
+/api/outside/device /api/settings/podcasts /api/settings/small_stream /api/settings/jam /api/labels/hidden
+/api/settings/radio /api/radio/look /api/radio/add /api/radio/1/rename /api/radio/1/remove""".split()
 var OPEN = """/api/player/play /api/player/volume /api/player/queue/add /api/browser/sync /api/browser/select /api/browser/bye /api/history/12/play
 /api/like /api/outbox /api/scan /api/albums/3/tags /api/albums/3/details /api/albums/3/info/refresh /api/albums/3/cover /api/albums/3/cover/reset
 /api/albums/3/cover/upload /api/albums/3/titles

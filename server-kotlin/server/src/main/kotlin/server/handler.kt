@@ -987,6 +987,12 @@ object handler {
             if (p == "/api/settings/lyrics") {  // not in Python
                 return sendJson(lyrics.public())
             }
+            if (p == "/api/settings/radio") {  // not in Python
+                return sendJson(radio.public())
+            }
+            if (p == "/api/radio") {  // not in Python
+                return if (radio.ready()) sendJson(radio.listing(all = !_outside() && admins.may(headers))) else _404()
+            }
             if (p == "/api/settings/jam") {
                 return if (_outside()) _onlyAtHome("a jam") else sendJson(jam.public())
             }
@@ -1249,6 +1255,15 @@ object handler {
                     return sendJson(dictOf("error" to "on: true or false"), 400)
                 }
                 return sendJson(lyrics.turnOn(body.flag("on")))
+            }
+            if (p == "/api/settings/radio") {  // not in Python
+                if (body["on"] !is Boolean) {
+                    return sendJson(dictOf("error" to "on: true or false"), 400)
+                }
+                return sendJson(player.switchRadio(body.flag("on")))
+            }
+            if (p.startsWith("/api/radio/")) {  // not in Python
+                return _radio(p, body)
             }
             if (p.startsWith("/api/jam/")) {
                 return _jam(p, body)
@@ -1724,6 +1739,30 @@ object handler {
                 return sendJson(dictOf("error" to str(e)), e.status)
             } catch (e: OSError) {
                 return sendJson(dictOf("error" to "this server cannot tell right now: try again"), 503)
+            }
+        }
+
+        /** Not in Python. Stations are added and changed at home, by an admin where there is a PIN (server/radio.kt). */
+        open fun _radio(p: String, body: Dict): Any? {
+            val m = re.fullmatch("/api/radio/(?:(look|add)|([0-9]{1,9})/(rename|remove))", p)
+            if (m == null || !radio.ready()) {
+                return _404()
+            }
+            if (_outside()) {
+                return _onlyAtHome("a radio station")
+            }
+            val (what, n, change) = m.groups()
+            try {
+                return sendJson(
+                    if (what == "look") radio.look(body["link"])
+                    else if (what == "add") radio.add(body["found"], body["name"])
+                    else if (change == "rename") radio.rename(long(n), body["name"])
+                    else radio.remove(long(n)),
+                )
+            } catch (e: radio.NotHere) {
+                return _404()
+            } catch (e: radio.RadioError) {
+                return sendJson(dictOf("error" to str(e)), e.status)
             }
         }
 

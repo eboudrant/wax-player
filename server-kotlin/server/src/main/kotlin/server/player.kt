@@ -4267,6 +4267,12 @@ object player {
         return podcasts.public()
     }
 
+    /** Not in Python. Settings > Experimental. Off: at once, for everybody. */
+    fun switchRadio(on: Boolean): Dict {
+        radio.turnOn(on)
+        return radio.public()
+    }
+
     /** A device or a browser plays our music (another source goes on without us), or the meters are being calibrated. */
     fun anythingPlays(): Boolean {
         val players: Set<Player>
