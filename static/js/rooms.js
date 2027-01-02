@@ -32,8 +32,9 @@ const Rooms = (() => {
     let here = beginsHere({ isNew: waxClientIsNew, chosen: WaxZone.get(), can: BrowserPlayer.can, stand: NowPlaying.isStand() });
     if (here) {  // one queue for everyone: the common device, as the house chose it
       const devices = await Promise.race([apiGet('/api/renderers').catch(() => null), late]);
-      if (devices?.queue_mode === 'shared') here = false;
-      else WaxZone.begin();  // only named: no queue comes along, and nothing is changed for anybody else
+      here = !!devices && devices.queue_mode !== 'shared';
+      if (!devices) WaxZone.later();
+      else if (here) WaxZone.begin();  // only named: no queue comes along, and nothing is changed for anybody else
     } else if (WaxZone.began() && WaxZone.get() !== me) {
       here = true;
       WaxZone.show(me);  // from a room that was only shown, back to itself. Another tab that looks at that room stays there

@@ -46,7 +46,7 @@ function tab(store, over = {}, said = {}) {
     BrowserPlayer: { started: Promise.resolve(), meet: async () => { box.met = box.zone.get(); }, playing: () => false, can: true, get udn() { return `browser:${store['wp.browserId']}`; } }, NowPlaying: { isStand: () => false }, ...over,
   };
   const js = f => fs.readFileSync(path.join(__dirname, '../static/js', f), 'utf8');
-  vm.runInNewContext(`${js('api.js')}\napiGet = async () => (${JSON.stringify(answer([KITCHEN], said))});\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
+  vm.runInNewContext(`${js('api.js')}\napiGet = async () => { if (globalThis.away) throw new Error('away'); return ${JSON.stringify(answer([KITCHEN], said))}; };\n${js('rooms.js')}\nthis.zone = WaxZone; this.rooms = Rooms;`, box);
   return box;
 }
 
@@ -141,4 +141,24 @@ test('what is pressed on itself is no choice of a room, and a device chosen by h
   const later = tab(store, {}, quiet);
   await later.rooms.asOpened();
   assert.equal(later.zone.get(), '');
+});
+
+test('no answer in time at the first opening: the common device, and the next opening decides', async () => {
+  const store = {}, silent = () => tab(store, { away: true }, quiet);
+  const first = silent();
+  await first.rooms.asOpened();
+  assert.equal(first.zone.get(), '', 'one queue for everyone could be set');
+  await silent().rooms.asOpened();
+  const next = tab(store, {}, quiet);
+  await next.rooms.asOpened();
+  assert.match(next.zone.get(), /^browser:/);
+  for (const press of [z => z.used(), z => z.set('')]) {
+    for (const key of Object.keys(store)) delete store[key];
+    const page = silent();
+    await page.rooms.asOpened();
+    press(page.zone);
+    const later = tab(store, {}, quiet);
+    await later.rooms.asOpened();
+    assert.equal(later.zone.get(), '', 'used meanwhile: it stays where it was');
+  }
 });

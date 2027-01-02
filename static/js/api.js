@@ -17,6 +17,10 @@ const WAX_CLIENT = (() => {
     localStorage.setItem(key, v);
     waxClientIsNew = true;
   }
+  if (localStorage.getItem('wp.firstOpening')) {  // the server had no answer then: this one decides (rooms.js)
+    waxClientIsNew = true;
+    localStorage.removeItem('wp.firstOpening');
+  }
   return v;
 })();
 
@@ -37,6 +41,7 @@ const WaxZone = (() => {
       if (udn) localStorage.setItem('wp.zone', udn); else localStorage.removeItem('wp.zone');
       localStorage.removeItem('wp.zoneBy');
       localStorage.removeItem('wp.zoneBegan');
+      localStorage.removeItem('wp.firstOpening');
     },
     show(udn) {
       if (OUTSIDE) return;
@@ -48,9 +53,12 @@ const WaxZone = (() => {
       this.set(`browser:${WAX_CLIENT}`);
       localStorage.setItem('wp.zoneBegan', '1');
     },
+    /** Whether a new browser begins with itself could not be decided: at the next opening, unless something is chosen or pressed before. */
+    later: () => localStorage.setItem('wp.firstOpening', '1'),
     began: () => !!localStorage.getItem('wp.zoneBegan'),
     /** Something was pressed here. In a room that was only shown, that is a choice: it stays. */
     used() {
+      localStorage.removeItem('wp.firstOpening');
       const at = this.get();
       if (!this.began() || at === `browser:${WAX_CLIENT}`) return;
       this.show(at);
