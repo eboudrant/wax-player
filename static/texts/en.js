@@ -956,8 +956,8 @@ Texts.add('en', {
   'decades.none': 'No tracks now',
   // under the tracks, when there are more than are shown
   'decades.first': 'These are the first {shown} of {total} tracks. Play and Shuffle take all of them.',
-  'decades.follows': 'New music from the {year}s goes in by itself. By the year in your files.',
-  'decades.follows_early': 'New music from before 1950 goes in by itself. By the year in your files.',
+  'decades.follows': 'New music from the {year}s goes in by itself. By the album\'s year.',
+  'decades.follows_early': 'New music from before 1950 goes in by itself. By the album\'s year.',
   'playlists.sort_changed': 'Recent',
   'playlists.sort_name': 'Name',
   'playlists.new': 'New playlist',

@@ -10391,7 +10391,7 @@ test.describe('playlists', () => {
     await expect(cards.nth(1).locator('.dec-play')).toBeFocused();
     await name(last).click();
     await expect(page.locator('#playlist-title')).toHaveText(said);
-    await expect(page.locator('#playlist-body')).toContainText(`New music from the ${said} goes in by itself. By the year in your files.`);
+    await expect(page.locator('#playlist-body')).toContainText(`New music from the ${said} goes in by itself. By the album's year.`);
     await expect(page.locator('#playlist-body .pl-handle, #playlist-body .pl-out')).toHaveCount(0);
     await expect(page.locator('#playlist-body .album-top button')).toHaveText(['Shuffle', 'Play', 'Add to queue']);
     await expect(page.locator('#playlist-lines .pl-line')).toHaveCount(count);
