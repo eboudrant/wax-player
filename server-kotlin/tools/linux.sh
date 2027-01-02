@@ -47,8 +47,10 @@ compiler() { # its parts, from SOURCES where they are not there yet
     [ -z "$(tail -c 1 "$D/.extracted")" ] || echo >> "$D/.extracted"
     echo "$part" >> "$D/.extracted"
   done
-  # On Linux the compiler also wants an emulator for arm64, to run tests with. None is run here, so it is only told that it has one: an empty folder, and nothing is fetched
-  if [ $HOST-$SYSTEM = linux-x86_64-arm64 ] && ! grep -qx "$EMULATOR" "$D/.extracted"; then mkdir -p "$D/$EMULATOR"; echo "$EMULATOR" >> "$D/.extracted"; fi
+  # On Linux the compiler also wants an emulator for arm64, to run tests with. None is run here, so it is only told that it has one: a folder with a file that says so, and nothing is fetched
+  if [ $HOST-$SYSTEM = linux-x86_64-arm64 ] && ! grep -qx "$EMULATOR" "$D/.extracted"; then
+    mkdir -p "$D/$EMULATOR"; echo "not fetched: nothing is run here" > "$D/$EMULATOR/README"; echo "$EMULATOR" >> "$D/.extracted"
+  fi
   [ -x "$KOTLIN_NATIVE/bin/konanc" ] && [ -x "$BIN/clang" ] || { echo "the compiler is not whole: $KOTLIN_NATIVE, $BIN"; exit 1; }
 }
 
