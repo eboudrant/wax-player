@@ -86,7 +86,7 @@ Settings > Tidy up lists the latest ones. An album is not recognised when:
 
 ## What it does not do
 
-- **Other formats**: AAC, Apple Lossless (`.m4a`), OGG and DSD files are not read. They do not show up in the library, and stay
+- **Other formats**: Apple Lossless (also in `.m4a`), OGG and DSD files are not read. They do not show up in the library, and stay
   where they are. After a scan, Settings > Folders and scans says how many were left out, and of which kinds.
 - **Playlists from `.m3u` files**: they are not read. Wax Player has playlists of its own, each person theirs.
 - **The same music in several rooms**: Wax Player does not group players. Different players can play different music, but not

@@ -801,7 +801,7 @@
       if (!e || !podcastsOf().follows.includes(e.podcast) || (!old && !('position' in body))) return no;
       if (!old && !(Number.isFinite(body.position) && body.position >= 0 && body.position <= 360000)) return bad('position is a number of seconds');
       if (!old && marks.filter(m => m.episode === e.id).length >= 200) return bad('This episode has 200 bookmarks already');
-      const mark = old || { id: body.id, episode: e.id, position: Math.round(body.position * 10) / 10, color: '', comment: '' };
+      const mark = old || { id: body.id, episode: e.id, position: Math.round(body.position * 10) / 10, color: '', comment: '', added: now() };
       if (!old) marks.push(mark);
       Object.assign(mark, body.color != null ? { color: body.color } : {}, comment != null ? { comment } : {});
       return ok(markOut(mark));
@@ -839,6 +839,11 @@
       if (path === '/api/podcasts/liked') {
         const start = Number(params.get('start')) || 0, likes = likedOf(), list = Object.keys(likes).map(Number).filter(id => podcastsOf().follows.includes(episodeOf.get(id).podcast)).sort((a, b) => likes[b] - likes[a] || b - a);
         return ok({ total: list.length, items: list.slice(start, start + PODCAST_PAGE).map(id => { const e = episodeOf.get(id); return { ...episodeJson(e), podcast_title: e.of.title, art_hash: e.of.art_hash }; }), more: list.length > start + PODCAST_PAGE });
+      }
+      if (path === '/api/podcasts/bookmarks') {  // `bookmarks_all` in /api/hello, which this one does not say: server-kotlin/shared/bookmarks_all.md
+        const start = Number(params.get('start')) || 0, marks = marksOf(), list = marks.filter(x => x.episode && follows.includes(episodeOf.get(x.episode).podcast)).sort((a, b) => b.added - a.added || marks.indexOf(b) - marks.indexOf(a));
+        const item = e => ({ ...episodeJson(e), podcast_title: e.of.title, art_hash: e.of.art_hash });
+        return ok({ total: list.length, items: list.slice(start, start + PODCAST_PAGE).map(x => ({ ...markOut(x), added: x.added, item: item(episodeOf.get(x.episode)) })), more: list.length > start + PODCAST_PAGE });
       }
       if (!m) return no;
       if (!m[2]) {

@@ -43,6 +43,7 @@ const LyricLines = (() => {
 const Lyrics = typeof document === 'undefined' ? null : (() => {
   const KEY = 'wp.npLyrics';
   const AGAIN = 5000, LATEST = 300000;  // ms after an answer that did not come: each time twice as long
+  const PATIENCE = 10000;  // ms: a line that went away unseen ends too
   const $ = id => document.getElementById(id);
 
   let wanted = localStorage.getItem(KEY) === '1';
@@ -63,7 +64,7 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     words = { id, loading: true };
     let got;
     try {
-      const a = await apiGet(`/api/tracks/${id}/lyrics`);
+      const a = await apiGet(`/api/tracks/${id}/lyrics`, PATIENCE);
       got = a.kind === 'synced' ? { id, kind: a.kind, rows: LyricLines.shown(a.lines) } : { id, kind: 'plain', rows: a.lines };
       if (!got.rows.length) got = { id, none: true };
     } catch (e) {
@@ -151,7 +152,8 @@ const Lyrics = typeof document === 'undefined' ? null : (() => {
     box.toggleAttribute('data-rows', synced);
     box.tabIndex = synced ? -1 : 0;  // without lines to choose, the box itself takes the arrow keys
     $('npf-lyrics').classList.toggle('plain', words?.kind === 'plain');
-    if (!words?.rows) { box.append(_el('p', 'ly-say', words?.failed ? 'The lyrics did not come. Trying again.' : '')); return; }
+    $('npf-ly-say').textContent = words?.failed ? 'The lyrics did not come. Trying again.' : '';  // told to a screen reader too
+    if (!words?.rows) return;
     if (synced) box.append(...words.rows.map(_line));
     else box.append(...words.rows.map(l => _el('p', 'ly-text', l.text || '\u00a0')));
     if (held) _focus(synced ? _wordsAt(0) : box);  // the keyboard was in the track before

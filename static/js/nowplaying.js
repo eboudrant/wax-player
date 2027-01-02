@@ -572,6 +572,7 @@ const NowPlaying = (() => {
     if (vol && !_volumeHeld && Date.now() - _volumeTouched > 2000) showVolume(s.volume);
     $('npf-volume-db').textContent = typeof s?.volume_db === 'number' && s.volume_db > -120 ? `${Math.round(s.volume_db)} dB` : '';
     $('npf-meters-note').classList.toggle('hidden', !now);
+    SoundQuality.onState(s);
     _fitIfChanged();
     _kick();
   }

@@ -64,6 +64,8 @@
   --wx-mark-blue: var(--wx-azure-400);
   --wx-mark-pink: var(--wx-orchid-300);
   --wx-mark-edge: 0px;
+  --wx-grade-hires: var(--wx-azure-400);      /* soundquality.js: how good the file is that plays */
+  --wx-grade-compressed: var(--wx-amber-500);
   --wx-cast: 1;                               /* how much covers and meters throw a shadow */
   --wx-icon-size: 1em;                        /* icons keep their size in a theme with smaller text */
   --wx-round: 50%;                            /* the round buttons and thumbs of the player */
@@ -108,6 +110,8 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; height: env(safe-a
   --wx-status-band: var(--wx-walnut-800);
 }
 [data-theme="silver-hifi"], [data-theme="silver-hifi"] [data-wx-part] {
+  --wx-grade-hires: var(--wx-cobalt-700);
+  --wx-grade-compressed: var(--wx-ochre-700);
   --wx-mark-edge: 1px;
   --wx-chart-finished: var(--wx-ochre-600);   /* deeper on a light page */
   --wx-chart-skipped: var(--wx-cobalt-600);
@@ -370,7 +374,7 @@ body { overscroll-behavior: none; }
 :where(button, a[href], summary, [role="button"], [role="tab"], [tabindex="0"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; }
 :is(.browse-tab, .pl-pick, .set-cover):focus-visible { outline-offset: -2px; }  /* in lists that cut what is around them */
 [data-act]:not([data-act="row"]):focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius); }
-:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .label-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
+:is([data-album-id], .queue-row, .track-row, .tl-track, .pl-line, .label-line, .mark-line):has([data-act="row"]:focus-visible) { outline: 2px solid rgb(var(--wx-primary)); outline-offset: -2px; border-radius: var(--wx-radius); }
 #library-grid > :not(.wall-card):has([data-act="row"]:focus-visible) { outline-offset: 6px; }
 .wall-card:has(:focus-visible) .wall-card-inner { transform: rotateY(180deg); }
 body.selecting .wall-card:has(:focus-visible) .wall-card-inner { transform: none; }
@@ -669,7 +673,52 @@ body.selecting .album-play { display: none; }
 .sliding { text-overflow: clip; }
 .slide-line { display: inline-block; white-space: nowrap; will-change: transform; }
 
+/* a scan: a thin line at the lower edge of the top bar. The button around it is higher, for a finger, and lies where nothing else is */
+.scan-progress { position: absolute; left: 0; right: 0; bottom: -6px; height: 16px; text-align: left; cursor: help; }
+@media (pointer: coarse) { .scan-progress { bottom: -14px; height: 24px; } }
+.scan-progress:focus-visible { outline: none; }
+.scan-say {
+  position: absolute; top: 18px; left: 16px; max-width: min(30rem, calc(100vw - 32px)); padding: 8px 12px; border-radius: var(--wx-radius); background: rgb(var(--wx-surface-top));
+  color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); line-height: 1.35; box-shadow: 0 8px 24px rgb(var(--wx-scrim) / 0.5); pointer-events: none;
+  visibility: hidden; opacity: 0; transition: opacity 0.12s;
+}
+.scan-progress:is(.on, :focus-visible:not(.shut)) .scan-say { visibility: visible; opacity: 1; }
+/* a control that is locked, and the same bubble with its reason (locked.js): above dialogs and the drawer */
+.why-say {
+  position: fixed; top: 0; left: 0; z-index: 1080; width: max-content; max-width: min(20rem, calc(100vw - 16px)); padding: 8px 12px; border-radius: var(--wx-radius); background: rgb(var(--wx-surface-top));
+  color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); line-height: 1.35; box-shadow: 0 8px 24px rgb(var(--wx-scrim) / 0.5); pointer-events: none;
+  visibility: hidden; opacity: 0; transition: opacity 0.12s;
+}
+.why-say.on { visibility: visible; opacity: 1; }
+[data-why] { cursor: default; }
+[data-why]:not(.set-cover, :has(> span > .play-on-name)) { opacity: 0.5; }  /* a cover stays as it is, a device out of reach is pale already */
+.btn-ghost-new[data-why]:hover { border-color: rgb(var(--wx-outline-v) / 0.3); color: rgb(var(--wx-on-surface-v)); }
+@media (hover: hover) { .scan-progress:hover .scan-say { visibility: visible; opacity: 1; } }
+.scan-progress:is(.on, :focus-visible:not(.shut)) .scan-now { visibility: hidden; }  /* the longer words take its place */
+@media (hover: hover) { .scan-progress:hover .scan-now { visibility: hidden; } }
+@media (min-width: 768px) { .scan-say { left: 32px; } }
+@media (min-width: 1280px) { .scan-say { left: 48px; } }
+/* a phone, or a tablet held upright, has no room for it in the top bar: the words in a small line under it, with the time after a tap. What stays at the top makes room for it */
+.scan-now { display: none; }
+@media (max-width: 959px) {
+  .scan-progress { bottom: -24px; height: 34px; }
+  .scan-progress :is(.scan-now, .scan-say) {
+    position: absolute; left: 0; right: 0; top: 10px; max-width: none; padding: 3px 24px 4px; border-radius: 0; box-shadow: none; transition: none;
+    background: rgb(var(--wx-bg) / 0.92); color: rgb(var(--wx-on-surface-v)); font-size: var(--wx-text-xs); line-height: 1.3;
+  }
+  /* in the library what stays at the top goes on behind the line, as one piece, and nothing moves for it */
+  body:has(#view-library:not(.hidden)) .scan-now { background: none; }
+  .scan-now { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body:has(#scan-progress:not(.hidden)) #view-library section.sticky { margin-top: -21px; padding-top: 33px; }
+  body:has(#scan-progress:not(.hidden)) #nav-badge { display: none; }
+  body:has(#scan-progress:not(.hidden)) .disc-bar { top: calc(var(--top-bar, 57px) + 21px); }
+}
+/* an empty library says it in its middle: once is enough */
+body:has(#view-library:not(.hidden) #library-empty:not(.hidden)):has(#scan-progress:not(.hidden)) :is(#nav-badge, .scan-now) { display: none; }
+.scan-now, .scan-say, body:has(#scan-progress:not(.hidden)) :is(#nav-badge, #library-empty-subtitle) { font-variant-numeric: tabular-nums; }
+@media (min-width: 768px) and (max-width: 959px) { .scan-progress :is(.scan-now, .scan-say) { padding-inline: 40px; } }
 .scan-bar {
+  position: absolute; left: 0; top: 8px;
   height: 2px;
   background: linear-gradient(90deg, rgb(var(--wx-primary)), rgb(var(--wx-primary-ctr)));
   transition: width 0.4s ease;
@@ -1106,6 +1155,7 @@ button.pl-pick:hover { background: rgb(var(--wx-surface-high) / 0.6); }
 .pod-line .pod-more { display: inline-flex; opacity: 1; }
 .pod-end { display: inline-flex; align-items: center; gap: 0.25rem; }
 .pod-end .heart-btn { min-width: 40px; min-height: 40px; }
+.pod-length { white-space: nowrap; font-family: var(--wx-font-label); font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }  /* as a track's (.track-length) */
 .pod-liked { grid-template-columns: 56px minmax(0, 1fr) auto; }
 .pod-line-cover { width: 56px; height: 56px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-xl); }
 .pod-found { display: flex; align-items: center; gap: 0.9rem; min-height: 72px; margin-top: 1rem; }
@@ -1153,6 +1203,19 @@ body:not(.has-bookmarks) #npf-bookmark { visibility: hidden; }
 .mark-sign { padding-top: 0.55rem; font-size: 20px; line-height: 1; }
 .mark-time { padding-top: 0.5rem; font-weight: 600; color: rgb(var(--wx-on-surface)); font-variant-numeric: tabular-nums; }
 .mark-text { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); white-space: pre-line; overflow-wrap: anywhere; }
+/* those of all episodes, in the Podcasts tab (yourbookmarks.js): three side by side where each has 300 px */
+.mark-section { margin-top: 2.5rem; container-type: inline-size; }
+@container (min-width: 948px) { .mark-lines.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1.5rem; } }
+.mark-line { display: grid; grid-template-columns: 48px minmax(0, 1fr) 44px; gap: 0.85rem; align-items: center; min-height: 64px; padding: 0.5rem 0; border-radius: var(--wx-radius); cursor: pointer; }
+@media (hover: hover) { .mark-line:hover { background: rgb(var(--wx-surface-high) / 0.5); } }
+.mark-cover { width: 48px; height: 48px; border-radius: var(--wx-radius-md); overflow: hidden; font-size: var(--wx-text-xl); }
+.mark-name { font-weight: 600; color: rgb(var(--wx-on-surface)); }
+.mark-says { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.1rem; font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); font-variant-numeric: tabular-nums; }
+.mark-small { flex: none; font-size: var(--wx-text-sm); color: rgb(var(--mark)); -webkit-text-stroke: var(--wx-mark-edge) rgb(var(--wx-scrim) / 0.7); }
+.mark-line .mark-play { justify-self: center; }
+.mark-line.gone { grid-template-columns: 48px minmax(0, 1fr); }
+.mark-line.gone :is(.mark-name, .mark-small) { color: rgb(var(--wx-on-surface-v)); }
+.mark-line.gone .mark-cover { opacity: 0.5; }
 .mark-play { width: 40px; height: 40px; background: rgb(var(--wx-surface-high)); font-size: var(--wx-text-xl); }
 .mark-field { display: block; width: 100%; margin-top: 1rem; padding: 0.75rem 0.9rem; border: 1px solid rgb(var(--wx-outline)); border-radius: var(--wx-radius-md); background: transparent; color: rgb(var(--wx-on-surface)); font-family: var(--wx-font-body); font-size: max(16px, var(--wx-text-base)); line-height: 1.45; resize: none; }
 .mark-field:focus { outline: none; border-color: rgb(var(--wx-primary)); }
@@ -1677,6 +1740,23 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .npf-seek.dragging .npf-thumb, .npf-seek:hover .npf-thumb { transform: scale(1.25); }
 .npf-seek:focus-visible { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 4px; border-radius: var(--wx-radius); }
 .npf-times { display: flex; justify-content: space-between; height: 18px; line-height: 18px; font-family: var(--wx-font-body); font-size: calc(13px * var(--wx-scale)); color: rgb(var(--wx-outline)); font-variant-numeric: tabular-nums; }
+/* between the two times (soundquality.js). Too narrow: the format wraps below, where nothing is seen of it, and the grade stays */
+.npf-quality { flex: 0 1 auto; align-self: flex-start; min-width: 0; margin: -4px 0.25em -22px; padding: 4px 0.5em 22px; line-height: 18px; transition: opacity 0.18s; }  /* 44 px for a finger, downwards: above it is the waveform */
+.npf-quality > span { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 0.5em; height: 18px; overflow: hidden; }
+.npf-quality[hidden] { display: none; }
+.npf-quality.fades { opacity: 0; }
+.npf-quality:focus-visible { outline: none; }  /* round what is seen */
+.npf-quality:focus-visible > span { outline: 2px solid rgb(var(--wx-primary)); outline-offset: 2px; border-radius: var(--wx-radius-sm); }
+.npf-grade { font-weight: 700; white-space: nowrap; color: rgb(var(--wx-on-surface)); }
+.npf-format { white-space: nowrap; }
+.npf-grade[data-grade="hires"] { color: rgb(var(--wx-grade-hires)); }
+.npf-grade[data-grade="compressed"] { color: rgb(var(--wx-grade-compressed)); }
+.quality-head { display: flex; flex-wrap: wrap; gap: 0.5rem; font-family: var(--wx-font-headline); font-size: var(--wx-text-xl); font-weight: 700; color: rgb(var(--wx-on-surface)); }
+.quality-colors { display: grid; }
+.quality-colors li { display: flex; align-items: center; gap: 0.9rem; min-height: 44px; color: rgb(var(--wx-on-surface)); }
+.quality-dot { flex: none; width: 12px; height: 12px; border-radius: var(--wx-radius-full); background: rgb(var(--wx-on-surface)); }
+.quality-dot[data-grade="hires"] { background: rgb(var(--wx-grade-hires)); }
+.quality-dot[data-grade="compressed"] { background: rgb(var(--wx-grade-compressed)); }
 /* the room between the buttons: never more than the column has (80px: shuffle and repeat, then the two buttons and Play, as wide as below) */
 .npf-transport { display: flex; align-items: center; justify-content: center; gap: clamp(8px, (100% - 80px - 2 * clamp(48px, 5.5cqw, 64px) - clamp(64px, 7cqw, 84px)) / 4, clamp(20px, 4cqw, 48px)); }
 .npf-btn {  /* never shrunk by a narrow row: np-layout.js measures them, and the final column always holds them */
@@ -1774,6 +1854,7 @@ body.plays-episode .np-full.stage-meters.npf-wide .npf-title:not(.one-line, .sli
 .ly-pause:not(.sung) .ly-dot { opacity: 0.25; }
 .ly-pause[data-lit="1"].sung .ly-dot:nth-child(-n + 1), .ly-pause[data-lit="2"].sung .ly-dot:nth-child(-n + 2), .ly-pause[data-lit="3"].sung .ly-dot { opacity: 1; }
 .ly-text { font-size: 0.9em; font-weight: 400; line-height: 1.5; color: rgb(var(--wx-on-surface)); overflow-wrap: anywhere; }
+#npf-ly-say:empty { display: none; }
 .ly-say { font-size: var(--wx-text-sm); color: rgb(var(--wx-on-surface-v)); }
 .ly-now {
   position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; white-space: nowrap;
@@ -1991,7 +2072,7 @@ input.number-boxes-field { position: absolute; inset: 0; width: 100%; height: 10
   background: rgb(var(--wx-scrim) / 0.7);
   color: rgb(var(--wx-on-scrim));
 }
-.set-cover:disabled .set-cover-label { display: none; }
+.set-cover:is(:disabled, [data-why]) .set-cover-label { display: none; }
 .set-cover-choice { border-radius: var(--wx-radius); border: 2px solid transparent; }
 .set-cover-choice.active, .set-cover-choice:hover { border-color: rgb(var(--wx-primary)); }
 

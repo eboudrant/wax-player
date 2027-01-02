@@ -58,7 +58,9 @@
       <button id="shortcuts-btn" class="top-icon-btn -mr-1" data-on-click="Shortcuts.page(this)" title="Shortcuts" aria-label="Shortcuts" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
     </div>
   </div>
-  <div id="scan-progress" class="hidden"><div class="scan-bar" style="width:0%"></div></div>
+  <!-- a scan goes on: what it does in words, under the mouse or after a tap (scan-says.js) -->
+  <button id="scan-progress" type="button" class="scan-progress hidden" data-on-click="ScanSays.toggle()" aria-expanded="false"><span class="scan-bar" style="width:0%"></span><span class="scan-now" aria-hidden="true"></span><span class="scan-say"></span></button>
+  <p id="scan-over" class="sr-only" role="status"></p>
 </header>
 
 <!-- ── VIEW: LIBRARY ───────────────────────────────────────── -->
@@ -594,7 +596,7 @@
       <input id="podcast-link" type="text" inputmode="url" maxlength="2000" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link" data-on-input="Podcasts.typed()"
              class="w-full bg-transparent border border-outline rounded-lg mt-4 px-3 py-2.5 text-on-surface focus:border-primary focus:ring-0">
       <div id="podcast-found" class="pod-found" aria-live="polite"></div>
-      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4" disabled>Add</button>
+      <button id="podcast-add-yes" type="submit" class="btn-primary-new w-full justify-center mt-4">Add</button>
       <p class="text-xs text-on-surface-v mt-4">Your server fetches the episodes, so the publisher sees your home's address on the internet. If the link holds a key of yours, your backups hold it too.</p>
     </form>
   </div>
@@ -623,7 +625,7 @@
           <h3 id="bookmark-title" class="font-headline font-bold text-xl text-on-surface"></h3>
           <button type="button" data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
         </div>
-        <button type="button" class="btn-ghost-new w-full justify-center" data-on-click="Bookmarks.playIt()"><i class="bi bi-play-fill"></i> Play from here</button>
+        <button id="bookmark-play" type="button" class="btn-ghost-new w-full justify-center" data-on-click="Bookmarks.playIt()"><i class="bi bi-play-fill"></i> Play from here</button>
         <textarea id="bookmark-text" class="mark-field" rows="3" maxlength="200" placeholder="A text, if you like" aria-label="Text"></textarea>
         <p id="bookmark-who" class="text-xs text-on-surface-v mt-2">Anyone at home who opens your profile can read it.</p>
         <div id="bookmark-colors" class="mark-colors" role="radiogroup" aria-label="Color"></div>
@@ -632,6 +634,20 @@
           <button id="bookmark-save" type="submit" class="btn-primary-new justify-center">Save</button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+<div class="app-modal app-modal-small" id="quality-info">
+  <div class="app-modal-dialog">
+    <div class="app-modal-content bg-surface rounded-xl overflow-hidden p-5">
+      <div class="flex items-center justify-between gap-3 mb-1">
+        <h3 id="quality-head" class="quality-head"></h3>
+        <button data-dismiss="modal" class="detail-overlay-btn shrink-0" aria-label="Close"><i class="bi bi-x-lg text-sm"></i></button>
+      </div>
+      <p id="quality-device" class="text-on-surface"></p>
+      <p class="text-sm text-on-surface-v mt-5 mb-2">The color: how good it is</p>
+      <ul id="quality-colors" class="quality-colors"></ul>
     </div>
   </div>
 </div>
@@ -985,7 +1001,7 @@
           <canvas id="npf-wave" class="npf-wave" aria-hidden="true"></canvas>
         </div>
         <div id="npf-marks" class="npf-marks" role="group" aria-label="Bookmarks"></div>
-        <div class="npf-times"><span id="npf-pos"></span><span id="npf-dur"></span></div>
+        <div class="npf-times"><span id="npf-pos"></span><button id="npf-quality" class="npf-quality" data-on-click="SoundQuality.about()" aria-haspopup="dialog" hidden></button><span id="npf-dur"></span></div>
       </div>
       <div id="npf-meters" class="npf-meters">
         <canvas class="npf-meter" data-ch="0" role="img" aria-label="Left level"></canvas>
@@ -1001,6 +1017,7 @@
       </div>
       <div id="npf-meters-slot" class="npf-meters-slot"></div>
       <div id="npf-lyrics" class="npf-lyrics" role="group" aria-label="Lyrics" hidden>
+        <p id="npf-ly-say" class="ly-say" role="status"></p>
         <div id="npf-ly-lines" class="ly-lines" data-wheel-scrolls></div>
         <button id="npf-ly-now" class="ly-now" data-on-click="Lyrics.now()" hidden><i class="bi bi-arrow-down" aria-hidden="true"></i>Current line</button>
       </div>
@@ -1030,6 +1047,9 @@
     </div>
   </div>
 </div>
+
+<!-- why a control is locked (locked.js). A child of the body, to lie above every dialog; a screen reader has the reason from the control itself -->
+<div id="why-say" class="why-say" aria-hidden="true"></div>
 
 <!-- volume level shown in the middle of the screen while it changes -->
 <div id="volume-osd" class="volume-osd" aria-hidden="true">
@@ -1068,10 +1088,12 @@
 
 <script src="/static/js/acts.js"></script>
 <script src="/static/js/helpers.js"></script>
+<script src="/static/js/locked.js"></script>
 <script src="/static/js/toasts.js"></script>
 <script src="/static/js/api.js"></script>
 <script src="/static/js/modal.js"></script>
 <script src="/static/js/popmenu.js"></script>
+<script src="/static/js/scan-says.js"></script>
 <script src="/static/js/keys.js"></script>
 <script src="/static/js/library.js"></script>
 <script src="/static/js/browse.js"></script>
@@ -1079,10 +1101,12 @@
 <script src="/static/js/labels.js"></script>
 <script src="/static/js/linedrag.js"></script>
 <script src="/static/js/playlists.js"></script>
+<script src="/static/js/hello.js"></script>
 <script src="/static/js/podcasts.js"></script>
 <script src="/static/js/jumps.js"></script>
 <script src="/static/js/mark-dots.js"></script>
 <script src="/static/js/bookmarks.js"></script>
+<script src="/static/js/yourbookmarks.js"></script>
 <script src="/static/js/longtitles.js"></script>
 <script src="/static/js/album.js"></script>
 <script src="/static/js/discs.js"></script>
@@ -1113,6 +1137,7 @@
 <script src="/static/js/meter-faces.js"></script>
 <script src="/static/js/cover-colors.js"></script>
 <script src="/static/js/lyrics.js"></script>
+<script src="/static/js/soundquality.js"></script>
 <script src="/static/js/nowplaying.js"></script>
 <script src="/static/js/search.js"></script>
 <script src="/static/js/stats.js"></script>

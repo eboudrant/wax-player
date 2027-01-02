@@ -115,7 +115,9 @@ test('a line that the edge cuts fades out, a whole one does not', async ({ page 
 test('the keyboard: one stop, the arrows go from line to line, Enter plays from there', async ({ page }) => {
   const asked = await openNow(page);
   await page.locator('#npf-lyrics-btn').evaluate(el => el.focus());
-  await page.evaluate(() => document.querySelector('#npf-ly-lines .ly-words').focus({ focusVisible: true }));
+  for (let n = 0; n < 12 && !await page.evaluate(() => !!document.activeElement.closest('#npf-ly-lines')); n++) await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#npf-ly-lines .sung .ly-words'), 'first the line that is sung').toBeFocused();
+  await page.keyboard.press('Home');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await expect(lines(page).nth(2)).toBeFocused();

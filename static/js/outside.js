@@ -67,7 +67,7 @@ const Outside = (() => {
       <div id="outside-switch" class="${BOX}">
         <label class="flex items-center gap-4">
           <span class="flex-1 text-sm text-on-surface">Open to the outside<span class="block text-xs text-outline mt-0.5">${says}</span></span>
-          <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${s.on || (ready && !s.forbidden) ? '' : 'disabled'} data-on-change="Outside.turn(this)">
+          <input type="checkbox" role="switch" class="wx-switch" ${s.on ? 'checked' : ''} ${Locked.html(s.on ? '' : s.forbidden ? 'The project file of this server forbids it. Take OUTSIDE away there first.' : ready ? '' : 'The steps below come first.')} data-on-change="Outside.turn(this)">
         </label>
         ${s.on && !s.open && !s.forbidden ? `<p class="text-xs text-danger mt-2"><i class="bi bi-exclamation-triangle"></i> Port ${s.port} could not be opened: another program may have it.</p>` : ''}
         ${s.on && s.open ? _leads() : ''}
@@ -226,7 +226,7 @@ const Outside = (() => {
   function _invite() {
     if (!state.client && !_devices().length) return '<span id="outside-invite" class="hidden"></span>';
     const open = state.on && state.open;
-    return `<button id="outside-invite" class="btn-ghost-new mt-3" ${open ? '' : 'disabled'} aria-describedby="outside-invite-says" data-on-click="Invite.open()"><i class="bi bi-qr-code"></i> Invite a device</button>
+    return `<button id="outside-invite" class="btn-ghost-new mt-3" ${open ? 'aria-describedby="outside-invite-says"' : Locked.html('Turn on “Open to the outside” first.')} data-on-click="Invite.open()"><i class="bi bi-qr-code"></i> Invite a device</button>
       <p id="outside-invite-says" class="basis-full text-xs text-outline mt-1">${open ? 'A person signs in with Google, in a browser. An invited device needs no account.'
     : 'Turn on “Open to the outside” first: an invitation needs it.'}</p>`;
   }

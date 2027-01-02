@@ -9,24 +9,16 @@ let _lastArriving = null;   // the albums being copied to the music folder (scan
 
 function _renderStatus(s) {
   const badge = document.getElementById('nav-badge');
-  const bar = document.getElementById('scan-progress');
   const scan = s.scan || {};
-  if (scan.running) {
-    const pct = scan.total ? Math.round((scan.done / scan.total) * 100) : 0;
-    badge.textContent = scan.total ? `${scan.phase} ${scan.done}/${scan.total}` : `${scan.phase}…`;
-    bar.classList.remove('hidden');
-    bar.firstElementChild.style.width = `${pct}%`;
-  } else {
-    badge.textContent = `${s.albums} album${s.albums === 1 ? '' : 's'}`;
-    bar.classList.add('hidden');
-  }
+  ScanSays.seenStatus(s);
+  badge.textContent = ScanSays.badge(s) || `${s.albums} album${s.albums === 1 ? '' : 's'}`;
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
   lyricsScanned(!!scan.running);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
     const left = leftOutText(scan);
     if (scan.phase === 'error') sub.textContent = `Scan failed: ${scan.error}`;
-    else if (scan.running) sub.textContent = 'Scanning your music folder…';
+    else if (scan.running) sub.textContent = ScanSays.inFull(scan);
     else sub.textContent = [left ? `${left}\nWax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a).` : `Nothing found in ${s.music_dir}`, scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
   }
 }
@@ -80,6 +72,7 @@ async function pollStatus() {
     clearTimeout(_scanPoll);
     _scanPoll = setTimeout(pollStatus, syncRunning(s) ? 1500 : arriving.length ? 5000 : 15000);
   } catch (e) {
+    ScanSays.away();
     document.getElementById('nav-badge').textContent = 'Offline';
     _scanPoll = setTimeout(pollStatus, 5000);
   }
@@ -89,6 +82,7 @@ function rescan() { startScan().then(renderSettings); }
 
 async function startScan() {
   try {
+    ScanSays.again();
     await apiPost('/api/scan');
     _syncAskedAt = Date.now();
     toast('Re-syncing the library');
