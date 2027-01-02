@@ -5651,6 +5651,78 @@ test.describe('Pages', () => {
     await expect.poll(() => sent).toEqual({ minutes: 0 });
   });
 
+  test('the line under the top bar says what a scan does', async ({ page }) => {
+    const idle = FAKE.LIBRARIES.scan;
+    const scan = { ...idle, running: true, phase: 'walking', total: 0, done: 0, started_at: idle.started_at + 500 };
+    const status = { albums: 1368, tracks: 15325, scan };
+    await page.clock.install();
+    await mockApi(page);
+    await page.route('**/api/status', r => r.fulfill({ json: { music_dir: '/music', version: '1.2.3', ...status } }));
+    await page.goto('/');
+    const line = page.locator('#scan-progress'), says = line.locator('.scan-say');
+    await expect(line).toHaveAttribute('aria-label', 'Looking for music in your folders');
+    await expect(says).toBeHidden();
+    Object.assign(scan, { phase: 'reading tags', total: 15325, done: 1000 });
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', 'Reading your music: 1,000 of 15,325 files');
+    scan.done = 2668;
+    await page.clock.fastForward(90000);
+    await page.clock.runFor(2000);
+    await page.clock.runFor(2000);
+    await expect(line).toHaveAttribute('aria-label', /^Reading your music: 2,668 of 15,325 files, about \d+ minutes left$/);
+    expect((await line.boundingBox()).height).toBeGreaterThanOrEqual(24);
+    const top = await page.locator('#app-name').boundingBox(), at = await line.boundingBox();
+    expect(at.y, 'nothing of the top bar lies under it').toBeGreaterThanOrEqual(top.y + top.height - 1);
+
+    await line.click();  // a tap, or with the mouse
+    await expect(says).toBeVisible();
+    await expect(says).toHaveText(/^Reading your music: 2,668 of/);
+    const box = await says.boundingBox(), width = page.viewportSize().width;
+    expect(box.x >= 0 && box.x + box.width <= width, `inside the window: ${JSON.stringify(box)}`).toBe(true);
+    expect(await says.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.mouse.move(width / 2, 500);
+    await expect(says).toBeVisible();  // it stays until a tap elsewhere
+    await page.keyboard.press('Escape');
+    await expect(says).toBeHidden();
+
+    Object.assign(scan, { running: false, phase: 'idle', finished_at: scan.started_at + 900 });
+    await page.clock.runFor(2000);
+    await expect(says).toBeVisible();
+    await expect(says).toHaveText('Your music is up to date: 1,368 albums');
+    await expect(page.locator('#scan-over')).toHaveText('Your music is up to date: 1,368 albums');
+    await page.clock.runFor(7000);
+    await expect(line).toBeHidden();
+  });
+
+  test('a short scan that nobody looked at ends without a word, one that broke off tells it once', async ({ page }) => {
+    const idle = FAKE.LIBRARIES.scan;
+    const scan = { ...idle };
+    let n = 0;
+    await page.clock.install();
+    await mockApi(page);
+    await page.route('**/api/status', r => r.fulfill({ json: { music_dir: '/music', version: '1.2.3', albums: 90, tracks: 900, scan } }));
+    await page.goto('/');
+    const line = page.locator('#scan-progress');
+    const goes = async end => {
+      const began = idle.finished_at + 1000 * ++n;
+      Object.assign(scan, { running: true, phase: 'walking', started_at: began, error: '' });
+      await page.clock.runFor(16000);
+      await expect(line).toBeVisible();
+      Object.assign(scan, { running: false, phase: 'idle', finished_at: began + 5, ...end });
+      await page.clock.runFor(1600);
+    };
+    await expect(line).toBeHidden();
+    await goes({});
+    await expect(line).toBeHidden();
+    const broken = { phase: 'error', error: 'music folder not found: /music' };
+    await goes(broken);
+    await expect(line.locator('.scan-say')).toHaveText('The scan broke off: music folder not found: /music');
+    await line.click();  // a tap closes it
+    await expect(line).toBeHidden();
+    await goes(broken);
+    await expect(line).toBeHidden();
+  });
+
   test('settings: the music files that a scan left out, by kind', async ({ page }) => {
     let kinds = { OGG: 12, M4A: 1200 };
     const scan = () => ({ ...FAKE.LIBRARIES.scan, changes: { ...FAKE.LIBRARIES.scan.changes, left_out: kinds } });

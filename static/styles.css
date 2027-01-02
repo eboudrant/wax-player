@@ -669,7 +669,20 @@ body.selecting .album-play { display: none; }
 .sliding { text-overflow: clip; }
 .slide-line { display: inline-block; white-space: nowrap; will-change: transform; }
 
+/* a scan: a thin line at the lower edge of the top bar. The button around it is higher, for a finger, and lies where nothing else is */
+.scan-progress { position: absolute; left: 0; right: 0; bottom: -14px; height: 24px; text-align: left; cursor: help; }
+.scan-progress:focus-visible { outline: none; }
+.scan-say {
+  position: absolute; top: 18px; left: 16px; max-width: min(30rem, calc(100vw - 32px)); padding: 8px 12px; border-radius: var(--wx-radius); background: rgb(var(--wx-surface-top));
+  color: rgb(var(--wx-on-surface)); font-size: var(--wx-text-sm); line-height: 1.35; box-shadow: 0 8px 24px rgb(var(--wx-scrim) / 0.5); pointer-events: none;
+  visibility: hidden; opacity: 0; transition: opacity 0.12s;
+}
+.scan-progress:is(.on, :focus-visible:not(.shut)) .scan-say { visibility: visible; opacity: 1; }
+@media (hover: hover) { .scan-progress:hover .scan-say { visibility: visible; opacity: 1; } }
+@media (min-width: 768px) { .scan-say { left: 32px; } }
+@media (min-width: 1280px) { .scan-say { left: 48px; } }
 .scan-bar {
+  position: absolute; left: 0; top: 8px;
   height: 2px;
   background: linear-gradient(90deg, rgb(var(--wx-primary)), rgb(var(--wx-primary-ctr)));
   transition: width 0.4s ease;

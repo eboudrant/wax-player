@@ -58,7 +58,9 @@
       <button id="shortcuts-btn" class="top-icon-btn -mr-1" data-on-click="Shortcuts.page(this)" title="Shortcuts" aria-label="Shortcuts" aria-haspopup="menu" aria-expanded="false"><i class="bi bi-three-dots"></i></button>
     </div>
   </div>
-  <div id="scan-progress" class="hidden"><div class="scan-bar" style="width:0%"></div></div>
+  <!-- a scan goes on: what it does in words, under the mouse or after a tap (scan-says.js) -->
+  <button id="scan-progress" type="button" class="scan-progress hidden" data-on-click="ScanSays.toggle()" aria-expanded="false"><span class="scan-bar" style="width:0%"></span><span class="scan-say"></span></button>
+  <p id="scan-over" class="sr-only" role="status"></p>
 </header>
 
 <!-- ── VIEW: LIBRARY ───────────────────────────────────────── -->
@@ -1066,6 +1068,7 @@
 <script src="/static/js/api.js"></script>
 <script src="/static/js/modal.js"></script>
 <script src="/static/js/popmenu.js"></script>
+<script src="/static/js/scan-says.js"></script>
 <script src="/static/js/keys.js"></script>
 <script src="/static/js/library.js"></script>
 <script src="/static/js/browse.js"></script>

@@ -9,17 +9,13 @@ let _lastArriving = null;   // the albums being copied to the music folder (scan
 
 function _renderStatus(s) {
   const badge = document.getElementById('nav-badge');
-  const bar = document.getElementById('scan-progress');
   const scan = s.scan || {};
   if (scan.running) {
-    const pct = scan.total ? Math.round((scan.done / scan.total) * 100) : 0;
     badge.textContent = scan.total ? `${scan.phase} ${scan.done}/${scan.total}` : `${scan.phase}…`;
-    bar.classList.remove('hidden');
-    bar.firstElementChild.style.width = `${pct}%`;
   } else {
     badge.textContent = `${s.albums} album${s.albums === 1 ? '' : 's'}`;
-    bar.classList.add('hidden');
   }
+  ScanSays.seenStatus(s);
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
