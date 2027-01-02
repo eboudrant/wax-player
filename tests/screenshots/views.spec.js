@@ -1897,6 +1897,101 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
   });
 
+  const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'], TAGS = ['late night', 'rain', 'sea'];
+  const withOrder = (more = {}) => ({ can: ['order'], tags: TAGS, order: { tabs: [...TABS], tags: [...TAGS], changed: [], usual: { tabs: TABS, tags: TAGS }, ...more } });
+  const tabsSeen = page => page.locator('#browse-tabs [data-mode]:not(.hidden)'), tagsSeen = page => page.locator('#library-chips [data-tag]');
+  const middle = async el => { const b = await el.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+
+  test('a tab and a tag are held and dragged to another place; a short click opens', async ({ page }) => {
+    const opts = withOrder();
+    await openLibrary(page, opts);
+    const tab = mode => page.locator(`#browse-tabs [data-mode="${mode}"]`), saved = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/order')) saved.push(r.postDataJSON()); });
+    await page.mouse.move(...await middle(tab('artists')));
+    await page.mouse.down();
+    await expect(tab('artists')).toHaveClass(/held/);
+    const [x, y] = await middle(tab('albums'));
+    await page.mouse.move(x + 20, y, { steps: 4 });
+    await page.mouse.move(x - 20, y, { steps: 4 });
+    await expect(page).toHaveScreenshot('order-held.png');
+    await page.mouse.up();
+    await expect(tabsSeen(page).first()).toHaveText('Artists');
+    await expect(page).toHaveURL(/#library$/);  // it was dragged, not opened
+    await expect.poll(() => saved).toEqual([{ tabs: ['artists', 'albums', 'playlists', 'podcasts', 'genres', 'labels', 'tags', 'folders', 'tracks'] }]);
+    await expect(page.locator('#order-say')).toHaveText('Artists, 1 of 8');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+
+    await page.mouse.move(...await middle(tagsSeen(page).first()));
+    await page.mouse.down();
+    await expect(tagsSeen(page).first()).toHaveClass(/held/);
+    const [tx, ty] = await middle(tagsSeen(page).nth(1));
+    await page.mouse.move(tx + 10, ty, { steps: 5 });
+    await page.keyboard.press('Escape');  // back where it was
+    await page.mouse.up();
+    await page.waitForTimeout(250);  // it glides back
+    await expect(tagsSeen(page)).toHaveText([/late night/, /rain/, /sea/]);
+    expect(saved.length).toBe(1);
+    await page.mouse.move(...await middle(tagsSeen(page).first()));
+    await page.mouse.down();
+    await expect(tagsSeen(page).first()).toHaveClass(/held/);
+    await page.mouse.move(tx + 10, ty, { steps: 5 });
+    await page.mouse.up();
+    await expect(tagsSeen(page)).toHaveText([/rain/, /late night/, /sea/]);
+    await expect(page.locator('#library-chips > *').first()).toHaveText('Liked');
+    await expect(page.locator('#library-chips .active')).toHaveCount(0);  // no tag was chosen by it
+    await tab('artists').click();
+    await expect(page).toHaveURL(/#library\/artists$/);
+
+    await page.goto('about:blank');
+    await page.goto('/');  // the web app opens with the first tab
+    await expect(tab('artists')).toHaveClass(/active/);
+    await expect(tagsSeen(page)).toHaveText([/rain/, /late night/, /sea/]);
+  });
+
+  test('the order by the small menu: a right click, the keyboard, or held and let go', async ({ page }) => {
+    await openLibrary(page, withOrder());
+    const playlists = page.locator('#browse-tabs [data-mode="playlists"]'), item = name => page.getByRole('menuitem', { name });
+    await playlists.click({ button: 'right' });
+    await expect(item('Usual order')).toHaveCount(0);
+    await item('Move left').click();
+    await expect(tabsSeen(page).first()).toHaveText('Playlists');
+    await expect(item('Move left')).toBeDisabled();  // it is the first, and the menu stays
+    await expect(item('Move right')).toBeFocused();
+    await expect(item('Usual order')).toBeVisible();
+    await expect(page.locator('#order-say')).toHaveText('Playlists, 1 of 8');
+    await expect(page).toHaveScreenshot('order-menu.png');
+    await page.keyboard.press('Escape');
+    await expect(playlists).toBeFocused();
+    await expect(playlists).toHaveAccessibleDescription('Hold or right-click to change the order');
+    await page.keyboard.press('Shift+F10');
+    await item('Usual order').press('Enter');
+    await expect(tabsSeen(page).first()).toHaveText('Albums');
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+
+    await page.mouse.move(...await middle(tagsSeen(page).last()));
+    await page.mouse.down();
+    await expect(tagsSeen(page).last()).toHaveClass(/held/);
+    await page.mouse.up();
+    await expect(item('Move right')).toBeDisabled();
+    await item('Move left').press('Enter');
+    await expect(tagsSeen(page)).toHaveText([/late night/, /sea/, /rain/]);
+    await page.mouse.click(5, 300);
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+    await page.locator('#library-chips > *', { hasText: 'Liked' }).click({ button: 'right' });
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+  });
+
+  test('a server without an order: a tab that is held stays, and a right click is the browser\'s', async ({ page }) => {
+    await openLibrary(page);
+    await page.mouse.move(...await middle(page.locator('#browse-tabs [data-mode="artists"]')));
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await expect(page.locator('.held')).toHaveCount(0);
+    await page.mouse.up();
+    await page.locator('#browse-tabs [data-mode="artists"]').click({ button: 'right' });
+    await expect(page.locator('.pop-menu')).toHaveCount(0);
+  });
+
   test('a label is hidden: it leaves the list, its albums stay, and it comes back by Undo or in Settings', async ({ page }) => {
     await openLibrary(page, { labels: true, can: ['hidden_labels'] });
     await page.locator('#browse-tabs [data-mode="labels"]').click();

@@ -397,7 +397,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|labels\/hidden|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
+    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|labels\/hidden|order|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });
@@ -1527,6 +1527,14 @@
       const names = (st ? setDiscs(st).map(d => d.album.id) : [id]).flatMap(n => (D.LABELS || {})[n] || []);
       return [...new Set(names)].map(name => ({ id: labelId(name), name }));
     }
+    const TABS = ['albums', 'playlists', 'podcasts', 'artists', 'genres', 'labels', 'tags', 'folders', 'tracks'];
+    /** The tabs and the tags as this profile has them: what came since is in its place. */
+    function order() {
+      const own = { tabs: [], tags: [], ...mine().order }, tabs = own.tabs.filter(t => TABS.includes(t)), all = tags().map(t => t.tag);
+      TABS.forEach((t, i) => { if (!tabs.includes(t)) tabs.splice(i ? tabs.indexOf(TABS[i - 1]) + 1 : 0, 0, t); });
+      return { tabs, tags: [...new Set([...own.tags.filter(t => all.includes(t)), ...all])], changed: ['tabs', 'tags'].filter(w => own[w].length) };
+    }
+
     /** Those that are not hidden, and those that are, by name (server-kotlin/shared/hidden_labels.md). */
     const labels = () => allLabels().filter(l => !s.labelsAway?.[l.id]);
     const hiddenLabels = () => Object.entries(s.labelsAway || {}).map(([id, name]) => ({ id, name, count: 0, albums: [], ...allLabels().find(l => l.id === id) })).sort((x, y) => x.name.localeCompare(y.name));
@@ -1927,7 +1935,7 @@
           const t = playable(Number(m[1]));
           return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
         }
-        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: ['hidden_labels'], library: 'demo', server: 'demo' });
+        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: ['hidden_labels', 'order'], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
         if (path === '/api/settings/podcasts') return ok({ on: !!s.podcastsOn, off: '' });
         if (path === '/api/settings/jam') return ok({ on: !!s.jamOn, off: '', built: true });
@@ -1955,6 +1963,7 @@
         if (path === '/api/tags') return ok(tags());
         if (path === '/api/labels') return ok(labels());
         if (path === '/api/labels/hidden') return ok(hiddenLabels());
+        if (path === '/api/order') return ok(order());
         if (path === '/api/catalog') return ok(catalog());
         if (path === '/api/playlists') return ok(playlistsAnswer(params.get('deleted') === '1', /^\d{1,12}$/.test(params.get('track') || '') ? Number(params.get('track')) : null));
         if ((m = path.match(/^\/api\/playlists\/([\w-]+)$/))) return playlistHere(m[1]) ? ok(playlistPage(playlistHere(m[1]))) : err(404, 'not found');
@@ -2102,6 +2111,15 @@
         s.jamOn = body.on;
         if (!s.jamOn && s.jam) endJam();
         return ok({ on: s.jamOn, off: '', built: true });
+      }
+      if (path === '/api/order') {  // at most 200 names, each once (server-kotlin/shared/order.md)
+        for (const [what, known] of [['tabs', TABS], ['tags', null]]) {
+          const list = body[what];
+          if (list === undefined) continue;
+          if (!Array.isArray(list) || list.length > 200 || new Set(list).size !== list.length || list.some(n => typeof n !== 'string' || !n || (known && !known.includes(n)))) return err(400, `${what}: a list of names, each once`);
+        }
+        for (const what of ['tabs', 'tags']) if (body[what]) (mine().order ||= {})[what] = body[what];
+        return ok(order());
       }
       if (path === '/api/labels/hidden') {
         if (typeof body.id !== 'string' || typeof body.hidden !== 'boolean') return err(400, 'id: a label of /api/labels, hidden: true or false');

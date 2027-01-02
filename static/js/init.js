@@ -114,6 +114,7 @@ document.addEventListener('visibilitychange', () => {
   const startHash = startPlace(location.hash);  // navigateTo() rewrites the hash; keep an #album/<id> link for after loading
   if (OUTSIDE) Profiles.signedIn();
   const room = Rooms.asOpened();  // asked while the library loads
+  const order = Order.load();
   navigateTo('library');
   const shownHash = location.hash;
   try {
@@ -135,9 +136,11 @@ document.addEventListener('visibilitychange', () => {
   await pollPlayer();  // before opening an album, so it knows the selected device
   await maybeShowSetup();  // first launch: the setup wizard covers the page until it is done
   // after the list is loaded, so an #album/<id> link can page through it; a place opened while it loaded is kept
-  const podcasts = /^#(podcast\/|library\/podcasts)/.test(startHash);
+  await Promise.race([order, new Promise(done => setTimeout(done, 1500))]);  // at once, mostly: it was asked at the beginning
+  const begins = startHash || Order.start();  // the first tab in this profile's order
+  const podcasts = /^#(podcast\/|library\/podcasts)/.test(begins);
   if (podcasts) await pollStatus();  // whether there are any here, before their place is shown
-  routeFromHash(location.hash === shownHash ? startHash : location.hash);
+  routeFromHash(location.hash === shownHash ? begins : location.hash);
   if (!podcasts) pollStatus();
   if (!OUTSIDE) Updates.init();  // a new version: its card; an update that just happened: how it went
 })();

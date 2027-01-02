@@ -131,6 +131,7 @@ const Profiles = (() => {
     shown = '';
     appearanceChoices++;
     _playingAlbums.clear();
+    Order.load();
     _albumsJson = '';  // a like changed the albums in place: the same answer as before must be drawn too
     _drawerAlbumId = null;
     for (const heart of ['np-heart', 'npf-heart']) delete $(heart).dataset.key;  // drawn anew also when the next one has not liked it either
