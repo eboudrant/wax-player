@@ -6,6 +6,7 @@
 
 const Order = (() => {
   const MOST = 200;  // tags that the server keeps
+  const PATIENCE = 20000;  // ms: a line that went away unseen must not hold up all that is moved after it
   let now = null;    // what is shown: { tabs, tags, changed }, null: the usual order
   let sure = null;   // the same as the server has said it last. null: it is not known whose order this is, so nothing can be moved: it would be written over
   let usual = null, whose = 0;            // whose: another number with each person
@@ -76,6 +77,7 @@ const Order = (() => {
   }
 
   function _save(what, keys) {
+    if (!may()) return place(what);  // another person was chosen while a menu was open, or a tab was held
     now = { ...now, [what]: keys.length ? keys : what === 'tabs' ? usual : allTags.map(t => t.tag), changed: [...now.changed.filter(w => w !== what), ...(keys.length ? [what] : [])] };
     waiting[what] = what === 'tags' ? keys.slice(0, MOST) : keys;
     place(what);
@@ -91,7 +93,7 @@ const Order = (() => {
       while (mine === whose && Object.keys(waiting).length) {
         const said = waiting;
         waiting = {};
-        const got = await apiPost('/api/order', said);
+        const got = await apiPost('/api/order', said, PATIENCE);
         if (mine !== whose) break;
         sure = got;
         if (!Object.keys(waiting).length) now = got;
@@ -100,7 +102,7 @@ const Order = (() => {
       if (mine === whose) {
         waiting = {};
         now = sure;
-        PopMenu.close();
+        PopMenu.undone();
         toast(say('order.not_saved'), 'error');
       }
     }
