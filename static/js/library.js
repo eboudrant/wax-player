@@ -84,15 +84,21 @@ async function loadTags() {
   if (gone) renderLibrary();
 }
 
+let _chipsDrawn = '';
 function renderChips() {
+  const box = document.getElementById('library-chips');
+  if (box.classList.contains('holding')) return;  // one is dragged: drawn when it is let go (order.js)
+  const are = JSON.stringify([likedOnly, tagFilter, Order.may(), allTags]);
+  if (are === _chipsDrawn && box.firstChild) return Order.place('tags');  // the same again: what has the focus or a menu stays
+  _chipsDrawn = are;
   const chip = (label, active, onclick, icon = '') =>
     `<button class="filter-chip ${active ? 'active' : ''}" data-on-click="${onclick}">${icon}${label}</button>`;
   const html = [
     chip('Liked', likedOnly, 'toggleLikedOnly()', `<i class="bi ${likedOnly ? 'bi-heart-fill' : 'bi-heart'}"></i>`),
-    ...allTags.map(t => chip(`${esc(t.tag)} <span class="opacity-60">${t.count}</span>`, tagFilter === t.tag, `setTagFilter(this.dataset.tag)`)
-      .replace('<button ', () => `<button data-tag="${esc(t.tag)}" `)),
+    ...Order.tags(allTags).map(t => chip(`${esc(t.tag)} <span class="opacity-60">${t.count}</span>`, tagFilter === t.tag, `setTagFilter(this.dataset.tag)`)
+      .replace('<button ', () => `<button data-tag="${esc(t.tag)}" ${Order.may() ? 'aria-describedby="order-how"' : ''} `)),
   ];
-  document.getElementById('library-chips').innerHTML = html.join('');
+  box.innerHTML = html.join('');
 }
 
 function setTagFilter(tag) {

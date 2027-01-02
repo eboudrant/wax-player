@@ -826,6 +826,13 @@ Texts.add('en', {
   'common.back_esc': 'Back (Esc)',
   'common.open': 'Open',
   'common.undo': 'Undo',
+  // the library's tabs and tags in an order of one's own. {name}: a tab or a tag, {n}, {of}: its place
+  'order.how': 'Hold, right-click or press Shift+F10 to change the order',
+  'order.left': 'Move left',
+  'order.right': 'Move right',
+  'order.usual': 'Usual order',
+  'order.place': '{name}, {n} of {of}',
+  'order.not_saved': 'The order could not be saved',
   // record labels that are left out of the list. {name}: a label
   'labels.hide': 'Hide this label',
   'labels.hidden': 'Hidden labels',
