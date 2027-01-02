@@ -701,7 +701,7 @@ body.selecting .album-play { display: none; }
 }
 /* an empty library says it in its middle: once is enough */
 body:has(#view-library:not(.hidden) #library-empty:not(.hidden)):has(#scan-progress:not(.hidden)) :is(#nav-badge, .scan-now) { display: none; }
-#nav-badge, .scan-now, .scan-say, #library-empty-subtitle { font-variant-numeric: tabular-nums; }
+.scan-now, .scan-say, body:has(#scan-progress:not(.hidden)) :is(#nav-badge, #library-empty-subtitle) { font-variant-numeric: tabular-nums; }
 @media (min-width: 768px) and (max-width: 959px) { .scan-progress :is(.scan-now, .scan-say) { padding-inline: 40px; } }
 .scan-bar {
   position: absolute; left: 0; top: 8px;
