@@ -2411,6 +2411,25 @@ test.describe('Album', () => {
     expect(sent.length, 'each once').toBe(3);
   });
 
+  test('opened for the first time a browser is on itself, and where it was used before it stays', async ({ page }) => {
+    const asked = [];
+    let met = 0;
+    page.on('request', r => {
+      const p = new URL(r.url()).pathname;
+      if (p === '/api/player') asked.push(r.headers()['x-wax-zone'] || '');
+      if (p === '/api/browser/sync' && !asked.length) met += 1;
+    });
+    await openLibrary(page);
+    const id = await page.evaluate(() => localStorage.getItem('wp.browserId'));
+    expect(asked[0]).toBe(`browser:${id}`);
+    expect(met, 'the server meets it first').toBe(1);
+    await page.evaluate(() => { localStorage.removeItem('wp.zone'); localStorage.removeItem('wp.zoneBegan'); });  // as one was before that never chose
+    asked.length = 0;
+    await page.reload();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect(asked[0]).toBe('');
+  });
+
   test('compilation shows track artists', async ({ page }) => {
     await openAlbum(page, 8);
     await expect(page.locator('#detail-body')).toContainText('Nell Arbor');
@@ -5276,6 +5295,7 @@ test.describe('Pages', () => {
     const zones = [];
     page.on('request', r => { if (r.url().endsWith('/api/player')) zones.push(r.headers()['x-wax-zone']); });
     await mockApi(page, { playing: KITCHEN_PLAYS });
+    await page.addInitScript(() => localStorage.setItem('wp.browserId', 'used-before-today'));  // a new one begins with itself
     await page.addInitScript(at => localStorage.setItem('wp.playedHere', String(at)), FAKE.NOW * 1000 - 5 * 60000);
     await page.goto('/');
     await expect.poll(() => zones.length).toBeGreaterThan(0);
@@ -5644,7 +5664,8 @@ test.describe('Pages', () => {
   test('text size: this browser only, every text bigger, the spacing kept', async ({ page }) => {
     const sent = [];
     await mockApi(page);
-    page.on('request', r => { if (r.method() === 'POST' && !r.url().endsWith('/api/update/check')) sent.push(r.url()); });  // Settings looks for a new version
+    // Settings looks for a new version, and a new browser says that it is there
+    page.on('request', r => { if (r.method() === 'POST' && !/\/api\/(update\/check|browser\/sync)$/.test(r.url())) sent.push(r.url()); });
     await page.goto('/#settings/appearance');
     await expect(page.locator('#text-size-select option')).toHaveText(['Small', 'Default', 'Large', 'Larger']);
     await expect(page.locator('#text-size-select')).toHaveValue('default');

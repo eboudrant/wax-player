@@ -221,6 +221,7 @@ async function playerCommand(cmd, body = {}, patience = 0) {
   if (playerState?.renderer?.udn === BrowserPlayer.udn && BrowserPlayer.press(cmd)) return _pressedHere();
   if (PLAYS.has(cmd) && !await BrowserPlayer.comeHere()) return;
   try {
+    WaxZone.used();
     const sent = WaxZone.get();
     const r = await fetch(`/api/player/${cmd}`, {
       signal: patience ? AbortSignal.timeout?.(patience) : undefined,
@@ -882,6 +883,7 @@ async function _queueCommand(op, body = {}) {
   }
   if (op === 'jump' && !await BrowserPlayer.comeHere()) return null;
   try {
+    WaxZone.used();
     r = await fetch(`/api/player/queue/${op}`, {
       method: 'POST',
       headers: waxHeaders({ 'Content-Type': 'application/json' }),
