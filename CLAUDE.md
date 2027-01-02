@@ -291,6 +291,9 @@ pass of its own, 30 requests/min; MusicBrainz's link wins: `page_url`), covers f
 Release notes (`docs/release-notes.md`): `server/releases/<version>.md`, for people, one short line for each change, nothing under it; `server/releasenotes.py`, `static/js/release-notes.js`.
 At each release Claude writes that file in the version's PR, from `CHANGES/` since the last one, and the owner validates it there: the tests and
 `make_release.py` refuse a version without it. `show` names a setting of `INDEX` or a place, `for` what it is about (`USED`).
+The server in Kotlin: `server-kotlin/`, the Python server converted line by line, in no release and no image (`server-kotlin/README.md`, `BUILD.md`; `follows.txt` names the commit
+it follows). People get the Python one. A fix is made in both servers, in Python first. A new feature is made in `server-kotlin/` only, with a word in `/api/hello`, a page in
+`server-kotlin/shared/` and a line in `server-kotlin/tools/new.txt`. No check of GitHub's builds it yet, ruff leaves it out.
 Agent install guide: `skills/install-wax-player/SKILL.md`, and `skills/install-on-synology/SKILL.md` (in DSM's pages, in a browser;
 `tests/test_install_docs.py` keeps the compose file, the guide and the skills the same), also a Claude Code plugin and marketplace (`.claude-plugin/`):
 keep it in step with `docs/install.md` and `docs/configuration.md`. `skills/set-up-wax-player/SKILL.md` is for a server that is installed: it leads to the guides.

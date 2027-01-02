@@ -1,0 +1,16 @@
+[versions]
+kotlin = "2.5.0"
+jdk = "21"  # builds, tests and runs with it or a newer one
+sqlite = "3.55.0.0"  # SQLite itself, with what calls it from Java: Java has none of its own
+byteBuddy = "1.18.2"  # the tests only: to replace a function for a while, as unittest.mock does
+junit = "4.13.2"
+jacoco = "0.8.16"  # which lines the tests run
+
+[libraries]
+sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }
+bytebuddy = { module = "net.bytebuddy:byte-buddy", version.ref = "byteBuddy" }
+bytebuddy-agent = { module = "net.bytebuddy:byte-buddy-agent", version.ref = "byteBuddy" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

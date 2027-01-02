@@ -1,0 +1,125 @@
+package = sqlitelib
+headers = sqlite3.h
+headerFilter = sqlite3.h
+linkerOpts.osx = -lsqlite3
+---
+#include <string.h>
+// SQLite copies the text or the bytes at once, which its header says with a number for a function
+static int q_text(sqlite3_stmt *s, int n, const void *x, long long size) { return sqlite3_bind_text64(s, n, (const char *)x, size, SQLITE_TRANSIENT, SQLITE_UTF8); }
+static int q_blob(sqlite3_stmt *s, int n, const void *x, long long size) { return sqlite3_bind_blob64(s, n, x, size, SQLITE_TRANSIENT); }
+static void q_say_text(sqlite3_context *c, const void *x, long long size) { sqlite3_result_text64(c, (const char *)x, size, SQLITE_TRANSIENT, SQLITE_UTF8); }
+static void q_say_blob(sqlite3_context *c, const void *x, long long size) { sqlite3_result_blob64(c, x, size, SQLITE_TRANSIENT); }
+
+/* A text that SQLite has: -1 when it is no UTF-8 (strict, as Python), 1 when a sign is in it that JSON writes otherwise, else 0. */
+static int q_look(const unsigned char *s, int n) {
+    const unsigned long long ones = 0x0101010101010101ULL, high = 0x8080808080808080ULL;
+    int i = 0, odd = 0;
+    while (i < n) {
+        while (i + 8 <= n) { // plain letters, eight at once
+            unsigned long long w, q, b;
+            memcpy(&w, s + i, 8);
+            q = w ^ (ones * 0x22);
+            b = w ^ (ones * 0x5C);
+            if ((w | (w - ones * 0x20) | (q - ones) | (b - ones)) & high) break; // perhaps one that is none of these: each is looked at then
+            i += 8;
+        }
+        int end = i + 8 < n ? i + 8 : n;
+        while (i < end) {
+            unsigned c = s[i];
+            if (c < 0x80) {
+                odd |= c < 0x20 || c == 0x22 || c == 0x5C;
+                i++;
+            } else if (c >= 0xC2 && c < 0xE0) {
+                if (i + 1 >= n || (s[i + 1] & 0xC0) != 0x80) return -1;
+                i += 2;
+            } else if (c >= 0xE0 && c < 0xF0) {
+                if (i + 2 >= n || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80) return -1;
+                unsigned p = (c & 0x0F) << 12 | (s[i + 1] & 0x3F) << 6;
+                if (p < 0x800 || (p >= 0xD800 && p < 0xE000)) return -1;
+                i += 3;
+            } else if (c >= 0xF0 && c < 0xF5) {
+                if (i + 3 >= n || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80 || (s[i + 3] & 0xC0) != 0x80) return -1;
+                unsigned p = (c & 0x07) << 18 | (s[i + 1] & 0x3F) << 12;
+                if (p < 0x10000 || p > 0x10FFFF) return -1;
+                i += 4;
+            } else return -1;
+        }
+    }
+    return odd;
+}
+
+/*
+ * As many rows as there is room for, in one call: Kotlin pays for each one. For every value its kind and a number, as `Block` in rows.kt has them: 0 nothing,
+ * 1 a whole number, 3 one with a point (its bits), 4 and 5 a text, 6 bytes (where they begin << 32 | how many). A text that is as in the row before stands there
+ * once.
+ * told[0]: rows; told[1]: bytes that the next row needs, when there is not even room for it alone; told[2], also given: whether a step comes first;
+ * told[3]: 1 + the column of a text that is no UTF-8, where it stopped; told[4]: how many bytes were written. The answer is SQLite's of the last step.
+ */
+static int q_rows(sqlite3_stmt *s, int width, int most, signed char *kinds, long long *cells, signed char *bytes, int room, int *told) {
+    sqlite3_mutex *one = sqlite3_db_mutex(sqlite3_db_handle(s)); // held once, and not anew for each value
+    int n = 0, used = 0, step = told[2], code = SQLITE_ROW;
+    told[1] = told[3] = 0;
+    sqlite3_mutex_enter(one);
+    for (;;) {
+        if (step) {
+            code = sqlite3_step(s);
+            if (code != SQLITE_ROW) break;
+            step = 0;
+        }
+        if (n == most) break;
+        signed char *k = kinds + (long long)n * width;
+        long long *c = cells + (long long)n * width;
+        int begin = used;
+        for (int i = 0; i < width; i++) {
+            sqlite3_value *v = sqlite3_column_value(s, i);
+            int type = sqlite3_value_type(v);
+            k[i] = 0;
+            c[i] = 0;
+            if (type == SQLITE_INTEGER) {
+                k[i] = 1;
+                c[i] = sqlite3_value_int64(v);
+            } else if (type == SQLITE_FLOAT) {
+                double d = sqlite3_value_double(v);
+                k[i] = 3;
+                memcpy(&c[i], &d, 8);
+            } else if (type == SQLITE_TEXT || type == SQLITE_BLOB) {
+                const unsigned char *t = type == SQLITE_TEXT ? sqlite3_value_text(v) : (const unsigned char *)sqlite3_value_blob(v);
+                int size = sqlite3_value_bytes(v);
+                if (!t) {
+                    if (size > 0 || type == SQLITE_TEXT) { // there was no memory for it
+                        code = SQLITE_NOMEM;
+                        goto out;
+                    }
+                }
+                if (n && type == SQLITE_TEXT && (k[i - width] == 4 || k[i - width] == 5) && (int)c[i - width] == size &&
+                    memcmp(bytes + (c[i - width] >> 32), t ? (const void *)t : "", size) == 0) {
+                    k[i] = k[i - width];
+                    c[i] = c[i - width];
+                    continue;
+                }
+                if (size > room - used) {
+                    told[1] = n ? 0 : used + size;
+                    used = begin;
+                    goto out;
+                }
+                int look = type == SQLITE_BLOB ? 2 : q_look(t, size);
+                if (look < 0) {
+                    told[3] = i + 1;
+                    goto out;
+                }
+                k[i] = (signed char)(4 + look);
+                c[i] = (long long)used << 32 | (long long)size;
+                if (size) memcpy(bytes + used, t, size);
+                used += size;
+            }
+        }
+        n++;
+        step = 1;
+    }
+out:
+    sqlite3_mutex_leave(one);
+    told[0] = n;
+    told[2] = step;
+    told[4] = used;
+    return code;
+}

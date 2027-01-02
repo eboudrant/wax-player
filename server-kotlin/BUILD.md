@@ -1,0 +1,32 @@
+# Building the server in Kotlin
+
+Needs Java 21 or newer. The Python server (with `static/`, `shared/`, `tests/`) lies one folder above this one. The tests also use `python3` (3.14, with
+aiohttp: `pip install -r requirements.txt` in the folder above), `ffmpeg`, `ffprobe` and `openssl`.
+
+| | |
+|---|---|
+| build | `./gradlew assemble` |
+| test | `./gradlew test --continue` |
+| the program for Linux | `tools/linux.sh`, see below |
+
+**test**: each test class in a Java of its own with a new `DATA_DIR`, its network kept to this machine (macOS: `sandbox-exec`; Linux: `unshare`,
+where the system allows it without rights; the first line says which), ended after 240 s. `-PtestForks=8`: how many at a time.
+`-Ptests="test_turns ReTest"`: only classes with these words in their names. `-Pword=x`: only their tests with this word. `-Pcoverage`: which
+lines and branches of each server file ran, as a table and in `build/reports/coverage.json`, with the fields of the Python server's
+`tools/covered.py` and under its file names. Results: `*/build/test-results/eachClass/`.
+
+**Without a network**: `./gradlew fetch` once with the internet, then `./gradlew test --offline`.
+
+## The program for Linux
+
+On Linux (x86_64), or on a Mac (Apple silicon) that has the Kotlin/Native compiler already. `SYSTEM=arm64` makes the one for arm64.
+
+```bash
+export WAX_KEPT=<a folder that is kept>
+tools/linux.sh fetch                  # with the internet: the C sources and the compiler, each checked by tools/sources.txt
+tools/linux.sh build                  # without it: server, launcher and base's tests, in $WAX_KEPT/out
+tools/proof.sh "$WAX_KEPT/out/server" # on Linux: compares the program with the Python server, in a network that ends at this machine
+```
+
+`tools/linux.sh` and `tools/proof.sh` without words say what else they do. The same sources give the same bytes on every machine. `tools/third-party` writes the
+notices that have to go with the program. To compare the speed with Python's: `tools/measure/rounds.sh`, on a Linux machine without a network.
