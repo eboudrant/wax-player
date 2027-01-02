@@ -5,14 +5,15 @@ The check **Kotlin** runs the server over Java. What people would run one day is
 somebody built it by hand.
 
 ## Design
-- The check **Kotlin program** builds it for Linux (x64) with `tools/linux.sh`, when `server-kotlin/` or the check changes, and tries it beside the Python server with the quick
-  parts of `tools/proof.sh`, in a network that ends at the machine.
-- Its longest part, `pair`, has a machine of its own, **Kotlin program beside Python**. The program is handed on in the run's cache, and its SHA-256 is compared before it starts.
-- The compiler and the C sources come from the addresses in `tools/sources.txt`, and each is compared with its sum there before it is opened, also those kept from another run.
+- The check **Kotlin program** builds it for Linux (x64) with `tools/linux.sh`, when `server-kotlin/` or the check changes.
+- **Kotlin program beside Python** then tries it with the quick parts of `tools/proof.sh`, in a network that ends at the machine. The longest, `pair`, is shared out to five
+  machines: `SHARE=2/5` is every fifth of its made-up paths, and the five together are all of them, each once. The program is handed on in the run's cache, and its SHA-256 is compared before it starts.
+- The compiler and the C sources come from the addresses in `tools/sources.txt`, and each is compared with its sum there before it is opened. They are not kept: they are here in 20 seconds.
+- A pull request ends within 15 minutes: `tests/test_workflows.py` adds up the time limits of jobs that wait for each other.
 - No secret. Nothing is published; the program's SHA-256 is in the run's summary.
 
 ## Verification
 - `tests/test_workflows.py`. The check itself runs on GitHub only.
 
 ## Files modified
-- `.github/workflows/ci.yml`, `server-kotlin/BUILD.md`
+- `.github/workflows/ci.yml`, `server-kotlin/BUILD.md`, `server-kotlin/tools/` (`pair.py`, `paths.py`, `proof.sh`), `tests/test_workflows.py`

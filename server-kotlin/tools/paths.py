@@ -11,9 +11,12 @@ The words, what is compared and how it is told are raw.py's. Everything is made 
 
 Nothing that is asked changes anything: it is read, or it is a POST whose body is refused. So the order does not matter, and WORKERS programs ask at
 the same time. Both servers close the connection after each answer, so each request has one of its own.
+
+SHARE=2/5 in the environment: the second of five machines, and only every fifth of them. All five together ask for everything once.
 """
 
 import concurrent.futures
+import os
 import random
 import re
 import sys
@@ -375,12 +378,20 @@ def compare(places: list[tuple[int, int, str]], some: list[tuple[str, bool, byte
     return [(name, *told) for name, door, data in some if (told := raw.differs(servers, door, data))], dict(new_features.TAKEN)
 
 
+def share(of: list, said: str) -> list:
+    """The part of them that one of several machines has: "2/5" is the second of five."""
+    mine, all_ = map(int, said.split("/"))
+    if not 1 <= mine <= all_:
+        raise ValueError(f"SHARE={said}")
+    return of[mine - 1 :: all_]
+
+
 def main() -> int:
     servers, keys = raw.start(__doc__)
     song, album = raw.a_song(servers[0], keys)
     head = raw.receive(raw.send(servers[0].home, raw.request("HEAD", f"/api/files/{song}"))).decode("latin-1")
     size, tag = (m[1] if (m := re.search(rf"\r\n{h}: ([^\r]+)", head)) else other for h, other in (("Content-Length", "1000"), ("ETag", '"x"')))
-    everything = requests(keys, song, album, int(size), tag, bool(servers[0].door), tuple(there(servers, keys)))
+    everything = share(requests(keys, song, album, int(size), tag, bool(servers[0].door), tuple(there(servers, keys))), os.environ.get("SHARE", "1/1"))
     found = raw.Found(KNOWN)
     found.counted = len(everything)
     places = [(s.home, s.door, s.folder) for s in servers]
