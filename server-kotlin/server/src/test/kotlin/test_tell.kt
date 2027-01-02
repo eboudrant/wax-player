@@ -8,8 +8,8 @@ import test_podcastfeed.item
 import test_podcasts.FEED
 import testing.*
 
-val CASES = json.loads((Path(__test__).parent.parent / "server-kotlin/shared/cases/episode-news.json").readText(encoding = "utf-8")) as Dict
-val RFC = json.loads((Path(__test__).parent.parent / "server-kotlin/shared/cases/rfc8439.json").readText(encoding = "utf-8")) as Dict
+val CASES = json.loads((Path(__test__).parent.parent / "kotlin/shared/cases/episode-news.json").readText(encoding = "utf-8")) as Dict
+val RFC = json.loads((Path(__test__).parent.parent / "kotlin/shared/cases/rfc8439.json").readText(encoding = "utf-8")) as Dict
 val KEY = "A".repeat(42) + "E"
 val SHARED = "ab".repeat(32)
 
@@ -366,7 +366,7 @@ class TellTest : Telling() {
     }
 
     @Test fun test_no_relay_is_named_in_what_is_given_out() {
-        val said = re.search("""var RELAY = "([^"]*)"""", (Path(__test__).parent.parent / "server-kotlin/server/src/main/kotlin/server/tell.kt").readText(encoding = "utf-8"))!!
+        val said = re.search("""var RELAY = "([^"]*)"""", (Path(__test__).parent.parent / "kotlin/server/src/main/kotlin/server/tell.kt").readText(encoding = "utf-8"))!!
         assertEqual(said[1], "", "it sleeps")
     }
 }
