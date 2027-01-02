@@ -1070,6 +1070,7 @@
         by: t ? chosen(s.queue[s.index].by) : '',
         now: null,
         track: t && { id: t.id, title: t.title, artist: t.artist || a.title, album: a.title, album_id: a.id, art_hash: a.art_hash, cover_color: a.cover_color, duration: t.duration, liked: isEpisode(t.id) ? !!likedOf()[t.id] : mine().likedTracks.includes(t.id),
+          ...(lyricsOf(t.id) ? { lyrics: lyricsOf(t.id) } : {}),
           ...(isEpisode(t.id) ? { kind: 'episode', podcast: t.podcast, short_title: t.short_title, published: t.published, waveform: true, waveform_part: 0, meters: true, meters_coming: false, marks_turn: marksTurn(t.id), ...soundOf(t) } : {}) },
         position: t ? Math.floor(position()) : 0,
         index: s.index,
@@ -1705,6 +1706,10 @@
       return { theme, meters: mine().meterLook || s.meterLook || 'dark', cover_colors: mine().coverColors || s.coverColors || (theme === 'wax' ? 'off' : 'slight') };
     };
 
+    // ── lyrics (only the Kotlin server has them): off until they are turned on, and then most of the tracks have some ──
+    const lyricsOf = id => (!s.lyricsOn || isEpisode(id) || id % 4 === 0 ? '' : id % 7 === 0 ? 'plain' : 'synced');
+    const lyricsState = () => (s.lyricsOn ? { on: true, synced: TRACKS.filter(t => lyricsOf(t.id) === 'synced').length, plain: TRACKS.filter(t => lyricsOf(t.id) === 'plain').length, tracks: TRACKS.length } : { on: false });
+
     // ── a jam (server/jam.py): two friends who are not there come in, and add a song each now and then ──
     const JAM = { lasts: 6 * 3600, code: 15 * 60, quiet: 30 * 60, again: 5 * 60 };
     const FRIENDS = [{ after: 6, name: 'Lea', color: 'straw' }, { after: 14, name: 'Tom', color: 'sky' }];
@@ -1910,6 +1915,11 @@
           const t = playable(Number(m[1]));
           return t ? ok(D.waveformJson(t.duration, t.id)) : err(404, 'not found');
         }
+        if ((m = path.match(/^\/api\/tracks\/(\d+)\/lyrics$/))) {
+          const t = playable(Number(m[1])), kind = t && lyricsOf(t.id);
+          return kind ? ok(D.lyrics(t.duration, kind)) : err(404, 'not found');
+        }
+        if (path === '/api/settings/lyrics') return ok(lyricsState());
         if ((m = path.match(/^\/api\/tracks\/(\d+)\/meters$/))) {
           const t = playable(Number(m[1]));
           return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
@@ -2088,6 +2098,12 @@
         s.jamOn = body.on;
         if (!s.jamOn && s.jam) endJam();
         return ok({ on: s.jamOn, off: '', built: true });
+      }
+      if (path === '/api/settings/lyrics') {
+        if (typeof body.on !== 'boolean') return err(400, 'on: true or false');
+        s.lyricsOn = body.on;
+        changed();
+        return ok(lyricsState());
       }
       if (path.startsWith('/api/jam/')) return jamPost(path.replace('/api/jam/', ''), body);
       if (path === '/api/settings/small_stream') {
