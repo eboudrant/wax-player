@@ -53,7 +53,7 @@ test('each key that a script says is there, and each text is said', () => {
       }
     }
   }
-  for (const [, key] of read('index.html').matchAll(/\bdata-say(?:-label)?="([^"]*)"/g)) used.add(key);
+  for (const [, key] of read('index.html').matchAll(/\bdata-say(?:-label|-title|-placeholder)?="([^"]*)"/g)) used.add(key);
   assert.deepEqual(keys.filter(k => !used.has(k)), []);
 });
 
@@ -66,7 +66,10 @@ test('index.html says in English what the English texts say', () => {
     const [, key] = /data-say-label="([^"]*)"/.exec(tag);
     assert.equal(plain(/aria-label="([^"]*)"/.exec(tag)?.[1] || ''), all.en[key], key);
     const title = /\btitle="([^"]*)"/.exec(tag);
-    if (title) assert.equal(plain(title[1]), all.en[key], `${key}: the title says the same`);
+    if (title && !/data-say-title=/.test(tag)) assert.equal(plain(title[1]), all.en[key], `${key}: the title says the same`);
+  }
+  for (const name of ['title', 'placeholder']) for (const [tag, key] of html.matchAll(new RegExp(`<[^>]*\\bdata-say-${name}="([^"]*)"[^>]*>`, 'g'))) {
+    assert.equal(plain(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] || ''), all.en[key], key);
   }
 });
 
