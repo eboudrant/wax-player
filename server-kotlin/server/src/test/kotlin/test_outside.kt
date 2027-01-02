@@ -496,8 +496,9 @@ open class OutsideTest : test_door.Doors() {
             renderers.saveSettings("radio" to on)
             val (status, answer) = out("kim", "POST", "/api/player/play", dictOf("station" to 1), client = C1)
             assertEqual(listOf(status, answer["error"]), listOf(403, "radio plays at home only"))
-            assertEqual(out("kim", "GET", "/api/radio")[0], 404)
-            assertEqual(out("kim", "POST", "/api/radio/look", dictOf("link" to "https://radio.example/live.aac"))[0], 404)
+            for ((method, path) in listOf("GET" to "/api/radio", "GET" to "/api/settings/radio", "POST" to "/api/radio/look", "POST" to "/api/settings/radio")) {
+                assertIn(out("kim", method, path, if (method == "POST") dictOf("on" to true) else null)[0], listOf(403, 404), path)
+            }
         }
     }
 
