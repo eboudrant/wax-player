@@ -1,6 +1,6 @@
 // The page's texts in English, the language that the others are made from. Keys by the part of the page; how they are used: static/js/texts.js.
 // A text is a whole sentence. The exceptions are {when} of the sleep timer and {weekdays} and {slot} of the
-// statistics and {detail} of the timing, pieces that French and Spanish can put there as they are: do not copy them.
+// statistics, {detail} of the timing and {first} of the device test, pieces that French and Spanish can put there as they are: do not copy them.
 // A note for who translates stands above a text that needs one: where it is, what a value is, whether it is only spoken by a screen reader.
 Texts.add('en', {
   // ── the sleep timer, in the device picker and in the ... menu (static/js/sleep.js) ──
@@ -262,4 +262,138 @@ Texts.add('en', {
   'timing.save': 'Save as timing',
   'timing.saved': 'Timing of {device} set to {ms}',
   'timing.stopped': 'The calibration stopped',
+
+  // ── the device test: soft sounds play on a device, and somebody says what they hear (static/js/devicetest.js) ──
+  'devicetest.title': 'Test this device',
+  'devicetest.name': 'Device test',
+  // what is tested, a line each in a list, and the heading while it runs: "Seek…"
+  'devicetest.step_pause': 'Pause and resume',
+  'devicetest.step_seek': 'Seek',
+  'devicetest.step_next': 'Next track',
+  'devicetest.step_gapless': 'No gap between tracks',
+  'devicetest.step_stop': 'Stop',
+  'devicetest.step_volume': 'Volume',
+  'devicetest.step_screen': 'Title and picture on its screen',
+  'devicetest.step_standby': 'Standby and wake',
+  // how it went, after the name of a check
+  'devicetest.result_failed': 'does not work',
+  'devicetest.result_gap': 'a short gap',
+  'devicetest.result_off': 'turned off in the device\'s settings',
+  'devicetest.result_no': 'not on this device',
+  'devicetest.result_skipped': 'skipped',
+  'devicetest.result_untested': 'could not be tried',
+  // the result of the whole test: a title and a line under it
+  'devicetest.pass': 'All good',
+  'devicetest.pass_about': 'Everything Wax Player needs works on this device.',
+  'devicetest.limits': 'Works, with limits',
+  'devicetest.limits_about': 'Music plays on this device. What does not work is marked below.',
+  'devicetest.problems': 'Problems',
+  'devicetest.problems_about': 'This device does not play well with Wax Player yet.',
+  // the questions, each with its answers on buttons
+  'devicetest.yes': 'Yes',
+  'devicetest.no': 'No',
+  'devicetest.play_again': 'Play again',
+  'devicetest.ask_beeps': 'How many beeps did you hear?',
+  // no beep at all
+  'devicetest.beeps_none': 'None',
+  'devicetest.ask_again': 'Once more: how many beeps now?',
+  'devicetest.ask_paused': 'Did the tone stop for a moment, then go on?',
+  'devicetest.paused_no': 'No, it kept playing',
+  'devicetest.paused_stopped': 'It never came back',
+  'devicetest.ask_pitch': 'It jumped ahead. Is the tone high or low now?',
+  'devicetest.pitch_high': 'High',
+  'devicetest.pitch_low': 'Low',
+  'devicetest.pitch_none': 'I hear nothing',
+  'devicetest.ask_ready': 'Now a gap between two tracks',
+  'devicetest.ready_about': 'You will hear one long tone, about 20 seconds. It is two tracks: at the line on the bar, the second takes over. Listen whether the tone breaks off there, even for a moment.',
+  'devicetest.ready_play': 'Play it',
+  'devicetest.ask_steady': 'Did the tone break off at the line?',
+  'devicetest.steady_no': 'No, one long tone',
+  'devicetest.steady_gap': 'Yes, for a moment',
+  'devicetest.steady_stopped': 'Yes, and it never came back',
+  'devicetest.ask_quieter': 'Did it get quieter?',
+  // {title}: what the device shows, in English in every language: "Device test"
+  'devicetest.ask_screen': 'Does the device\'s own screen show "{title}" and a picture?',
+  'devicetest.screen_none': 'It has no screen',
+  // spoken only: an image of what the device should show
+  'devicetest.screen_about': 'What to look for',
+  'devicetest.ask_standby': 'Last one: may it go to standby and wake up again? Its amplifier may click.',
+  'devicetest.standby_yes': 'Yes, try it',
+  'devicetest.standby_skip': 'Skip',
+  // while a sound plays, before its question
+  'devicetest.listen': 'Listen: a question follows.',
+  'devicetest.listen_pause': 'A low tone plays. In a moment it pauses by itself.',
+  'devicetest.listen_seek': 'The tone jumps ahead: listen whether it is high or low.',
+  'devicetest.listen_next': 'One long tone. Does it break off at the line?',
+  'devicetest.listen_volume': 'A tone, then it should get quieter.',
+  'devicetest.listen_stop': 'It goes quiet.',
+  'devicetest.now_paused': 'Paused now: it should be quiet.',
+  'devicetest.goes_on': 'It goes on: you should hear the tone again.',
+  // very small, under a bar that fills while the sound plays: what the mark on it is
+  'devicetest.mark_gap': 'second track',
+  'devicetest.mark_jump': 'jumps to here',
+  'devicetest.mark_quieter': 'turned down here',
+  'devicetest.mark_pause': 'paused here',
+  // in the same place
+  'devicetest.playing': 'Playing…',
+  'devicetest.paused': 'paused',
+  'devicetest.all_beeps': 'That was all of them',
+  // before it starts
+  'devicetest.intro': 'Wax Player plays soft beeps on {device} and asks what you hear. It takes about 4 minutes: stay near it.',
+  'devicetest.intro_back': 'What plays now stops and comes back afterwards, at the same place.',
+  // {first} is the text below, in bold
+  'devicetest.intro_amplifier': 'Wax Player cannot change the volume here: {first}, then up until you hear the beeps.',
+  'devicetest.amplifier_first': 'turn your amplifier down first',
+  'devicetest.intro_volume': 'The volume is never turned up. If it is loud now, turn it down first.',
+  'devicetest.intro_private': 'Nothing is sent anywhere. You may send the result yourself afterwards.',
+  'devicetest.asleep': '{device} is asleep.',
+  'devicetest.wake': 'Wake it up',
+  'devicetest.waking': 'Waking up…',
+  'devicetest.stop': 'Stop the test',
+  'devicetest.stopped': 'Test stopped: your music is back',
+  'devicetest.broke_off': 'The test stopped before its end.',
+  // after it. {check} is one of the checks above
+  'devicetest.check_again': 'Check again: {check}',
+  // after an icon, the same as on the buttons beside each check: "(icon) does one check again"
+  'devicetest.redo_about': 'does one check again, on its own.',
+  'devicetest.redo_amplifier': 'Turn your amplifier down first.',
+  'devicetest.asleep_again': '{device} is asleep: wake it up to check something again.',
+  'devicetest.all_again': 'Test everything again',
+  'devicetest.not_loaded': 'Could not load the device',
+  // the report that somebody can send, which is in English in every language
+  'devicetest.send': 'Send the report',
+  'devicetest.send_more': 'Send the report…',
+  'devicetest.sent_again': 'Report opened on GitHub: again',
+  'devicetest.report': 'The report',
+  'devicetest.report_about': 'Good or bad, it helps: others see whether this model works, and it can be certified. This is all that is sent:',
+  'devicetest.report_volume': 'The volume is off in your device\'s settings. That is your choice, not a fault: the report only says that this model\'s volume can be turned on or off.',
+  'devicetest.report_name': 'The model carries the name you see for this device. If that name is personal, do not send the report.',
+  // "the maker": of the device, whose own app shows it
+  'devicetest.firmware': 'Firmware, if you know it (the maker\'s app says it)',
+  'devicetest.firmware_failed': 'The firmware could not be added to the report',
+  // "Create" is a button of GitHub, which is in English
+  'devicetest.github_about': 'GitHub opens with the report filled in, and you press Create there. You need a GitHub account. The report is public, with your GitHub name.',
+  'devicetest.github': 'Open GitHub',
+  'devicetest.copy': 'Copy',
+  'devicetest.copied': 'Report copied',
+  'devicetest.selected': 'Report selected, copy it with the keyboard',
+  // models that people tested
+  'devicetest.certified': 'Certified for Wax Player',
+  'devicetest.certified_limits': 'Works with Wax Player, with limits',
+  'devicetest.certified_gap': 'A short gap between tracks',
+  'devicetest.certified_off': 'The volume can be turned on or off in the device\'s settings',
+  'devicetest.tested_by': { one: 'tested by {n} person', other: 'tested by {n} people' },
+  'devicetest.certified_firmware': 'firmware {versions}',
+  // {model}: the maker's name for it
+  'devicetest.offer': '{model} is not certified yet. Test it? About 4 minutes, soft beeps.',
+  'devicetest.offer_test': 'Test it',
+  // spoken only: the cross beside that offer
+  'devicetest.offer_later': 'Do not ask again for this device',
+  // in Settings, after "Device test ·"
+  'devicetest.was_pass': 'tested on {day}: all good',
+  'devicetest.was_limits': 'tested on {day}: works, with limits',
+  'devicetest.was_problems': 'tested on {day}: problems',
+  'devicetest.not_certified': 'not certified yet.',
+  'devicetest.what_it_is': 'What works with Wax Player: about 4 minutes, soft beeps',
+  'devicetest.test_again': 'Test again',
 });

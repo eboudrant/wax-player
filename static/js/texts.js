@@ -14,6 +14,7 @@ const Texts = (() => {
   // How a date or a time of day is written, by name: for Texts.date
   const DATES = {
     day: { day: 'numeric', month: 'short' },
+    day_month: { day: 'numeric', month: 'long' },
     day_year: { day: 'numeric', month: 'short', year: 'numeric' },
     day_long: { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
     weekday_day: { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
