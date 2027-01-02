@@ -124,7 +124,7 @@ Configurations**, paste the text again, with the two spaces, save, read it back,
 1. The project is running (a green mark), and the container's log says `wax-player: runs as user <n>:<n>`, then
    `Wax Player <version> is running`. The number is not 0 nor 999. `cannot read the music folder`: the permission of step 1.4.
    `may not write in its data folder`: the same step, for the shared folder that holds `wax-player-data`. Not enough? File Station, right-click
-   `wax-player-data`, Properties > Permission, Create: the user, all of Read and Write, for this folder, sub-folders and files. The user does it. It
+   `wax-player-data`, Properties > Permission, Create: the user, never Everyone, all of Read and Write, for this folder, sub-folders and files. The user does it. It
    starts by itself within 30 seconds.
 2. `http://<nas-ip>:8780` opens. If it does not while the log is fine, the DSM firewall may be on: it must allow TCP 8780 and
    UDP 1900 from the local network. The user changes it.

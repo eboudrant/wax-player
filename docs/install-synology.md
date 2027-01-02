@@ -111,7 +111,7 @@ Never use **Clean** or **Delete** for this. Your data is in `wax-player-data`, a
 Your user needs a permission of its own there. Being an administrator is not enough: Wax Player runs as your user, without its groups.
 
 1. **Control Panel > Shared Folder**: select the shared folder that holds `wax-player-data`, **Edit**, **Permissions**. On your user's row, tick **Read/Write**, then **Save**.
-2. If that is not enough: in **File Station**, right-click `wax-player-data`, **Properties > Permission**, **Create**. Choose your own user, tick all of *Read* and *Write*, and save.
+2. If that is not enough: in **File Station**, right-click `wax-player-data`, **Properties > Permission**, **Create**. Choose your own user, not *Everyone*, tick all of *Read* and *Write*, and save.
    Tick *Apply to this folder, sub-folders and files*, and save again.
 
 Wax Player looks again every 30 seconds and starts by itself. Do not delete the folder: your data is in it.
