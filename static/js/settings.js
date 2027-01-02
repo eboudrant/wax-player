@@ -19,6 +19,7 @@ async function renderSettings() {
   renderDiscogsSettings();
   Outside.render();
   renderExperiments();
+  Labels.look();
   renderBackupSettings([], true);
   renderDuplicates();
   renderMoved();
@@ -507,7 +508,8 @@ async function lyricsScanned(runs, finished) {
   try {
     const words = _lyricsFound(await apiGet('/api/settings/lyrics'));
     _lyricsLine(words);
-    if (over && !_lyricsWait && _experimentsOn.lyrics) _lyricsTell(words);
+    const told = document.getElementById('settings-lyrics-says').textContent;  // '': nobody turned them on here. A later scan may find what this one had not
+    if (told && told !== words && !_lyricsWait && _experimentsOn.lyrics) _lyricsTell(words);
   } catch (e) {  // the line stays as it was, and what is waited for is asked at the next look
     if (over && !_lyricsWait && _experimentsOn.lyrics) _lyricsWait = wait;
   }
@@ -1177,10 +1179,10 @@ async function _refreshAfterRescan() {
 const _count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
 const SettingsNav = (() => {
-  const PAGES = { devices: 'Devices', profiles: 'Profiles', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up',
+  const PAGES = { devices: 'Devices', profiles: 'Profiles', appearance: 'Appearance', folders: 'Folders and scans', tidy: 'Tidy up', labels: 'Hidden labels',
     history: 'Listening history', backup: 'Backup', services: 'Services', outside: 'Wax Everywhere', experimental: 'Experimental', updates: 'Updates' };
   const WORDS = { outside: 'outside listen away from home' };  // other words for a whole page: one that has a name says what it is about
-  const ICONS = { devices: 'bi-speaker', profiles: 'bi-people', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars',
+  const ICONS = { devices: 'bi-speaker', profiles: 'bi-people', appearance: 'bi-palette', folders: 'bi-folder2-open', tidy: 'bi-stars', labels: 'bi-eye-slash',
     history: 'bi-clock-history', backup: 'bi-cloud-arrow-up', services: 'bi-plug', outside: 'bi-door-open', experimental: 'bi-flask', updates: 'bi-arrow-repeat' };
   // one entry per setting: its name, its page, what to show ("device:<part>" is a part of the first device), other words for it
   const INDEX = [
@@ -1210,6 +1212,7 @@ const SettingsNav = (() => {
     ['Duplicate albums', 'tidy', '#settings-duplicates', 'copies errors warnings fix remove'],
     ['Moved folders', 'tidy', '#settings-moved', 'renamed album likes tags plays lost recognised'],
     ['Empty the trash', 'tidy', '#settings-removal', 'trash delete files wax-trash'],
+    ['Hidden labels', 'labels', '#settings-hidden-labels', 'record label hide hidden show again list'],
     ['History size limit', 'history', '#settings-history', 'listens keep size mb remove oldest'],
     ['Back up now', 'backup', '#backup-now-row', 'zip save export'],
     ['Local backups folder', 'backup', '#backup-local', 'daily time keep folder library cache'],
@@ -1239,7 +1242,7 @@ const SettingsNav = (() => {
   const $ = id => document.getElementById(id);
   const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const tidyState = { sets: 0, errors: 0, warnings: 0, trash: 0 };
-  const missing = new Set(['outside']);  // pages that this server does not have, until it says so
+  const missing = new Set(['outside', 'labels']);  // pages that this server does not have, until it says so
   const _pages = () => (Admins.ok() ? Object.keys(PAGES).filter(p => !missing.has(p)) : ['appearance']);  // the pages of who is no admin (admins.js)
   let asked = '';
   let current = 'devices';  // the page shown; on a desktop, Devices when the address names none

@@ -397,7 +397,7 @@
     }
 
     // what everybody may do (server/admins.py)
-    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
+    const ANYONE = /^\/api\/(player\/.+|playlists(\/.+)?|podcasts\/.+|browser\/.+|history\/\d+\/play|like|outbox|labels\/hidden|scan|albums\/\d+\/.+|sets(\/.+)?|renderers\/(search|select|power|volume_again)|settings\/theme|admin\/.+|outside\/(reserve|prove)|jam\/.+)$/;
 
     function profilesPost(path, body) {
       const bad = (status, error) => ({ status, body: { error } });
@@ -1059,7 +1059,7 @@
       const t = s.stopped ? null : current();
       const a = !t ? null : isEpisode(t.id) ? { id: 0, title: t.of.title, art_hash: t.of.art_hash, cover_color: t.of.cover_color } : albumNow(t.album_id);
       return {
-        library_turn: s.regrouped + (s.tagged || 0) + 1, choices_turn: [...JSON.stringify([look(), profiles(), admin().pin])].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 4294967291, 7), labels_turn: 1, scan: null,
+        library_turn: s.regrouped + (s.tagged || 0) + 1, choices_turn: [...JSON.stringify([look(), profiles(), admin().pin])].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 4294967291, 7), labels_turn: 1 + (s.labelsTurn || 0), scan: null,
         zone: s.selected,
         renderer: dev,
         transport: !t ? 'STOPPED' : s.playing ? 'PLAYING' : 'PAUSED_PLAYBACK',
@@ -1527,7 +1527,10 @@
       const names = (st ? setDiscs(st).map(d => d.album.id) : [id]).flatMap(n => (D.LABELS || {})[n] || []);
       return [...new Set(names)].map(name => ({ id: labelId(name), name }));
     }
-    function labels() {
+    /** Those that are not hidden, and those that are, by name (server-kotlin/shared/hidden_labels.md). */
+    const labels = () => allLabels().filter(l => !s.labelsAway?.[l.id]);
+    const hiddenLabels = () => Object.entries(s.labelsAway || {}).map(([id, name]) => ({ id, name, count: 0, albums: [], ...allLabels().find(l => l.id === id) })).sort((x, y) => x.name.localeCompare(y.name));
+    function allLabels() {
       const found = {};
       for (const a of listed()) for (const l of labelsOf(a.id)) (found[l.id] ||= { ...l, count: 0, albums: [] }).albums.push(a.id);
       return Object.values(found).map(l => ({ ...l, count: l.albums.length, albums: l.albums.sort((x, y) => x - y) })).sort((x, y) => y.count - x.count || (x.id < y.id ? -1 : 1));
@@ -1924,7 +1927,7 @@
           const t = playable(Number(m[1]));
           return t ? ok(D.metersJson(t.duration, t.id)) : err(404, 'not found');
         }
-        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: [], library: 'demo', server: 'demo' });
+        if (path === '/api/hello') return ok({ app: 'wax-player', api: 1, version: 'demo', can: ['hidden_labels'], library: 'demo', server: 'demo' });
         if (path === '/api/status') return ok(status());
         if (path === '/api/settings/podcasts') return ok({ on: !!s.podcastsOn, off: '' });
         if (path === '/api/settings/jam') return ok({ on: !!s.jamOn, off: '', built: true });
@@ -1951,6 +1954,7 @@
         }
         if (path === '/api/tags') return ok(tags());
         if (path === '/api/labels') return ok(labels());
+        if (path === '/api/labels/hidden') return ok(hiddenLabels());
         if (path === '/api/catalog') return ok(catalog());
         if (path === '/api/playlists') return ok(playlistsAnswer(params.get('deleted') === '1', /^\d{1,12}$/.test(params.get('track') || '') ? Number(params.get('track')) : null));
         if ((m = path.match(/^\/api\/playlists\/([\w-]+)$/))) return playlistHere(m[1]) ? ok(playlistPage(playlistHere(m[1]))) : err(404, 'not found');
@@ -2098,6 +2102,15 @@
         s.jamOn = body.on;
         if (!s.jamOn && s.jam) endJam();
         return ok({ on: s.jamOn, off: '', built: true });
+      }
+      if (path === '/api/labels/hidden') {
+        if (typeof body.id !== 'string' || typeof body.hidden !== 'boolean') return err(400, 'id: a label of /api/labels, hidden: true or false');
+        const l = allLabels().find(x => x.id === body.id), away = { ...s.labelsAway };
+        if (body.hidden ? !l : !away[body.id]) return err(404, 'not found');
+        if (body.hidden) away[l.id] = l.name; else delete away[body.id];
+        s.labelsAway = away;
+        s.labelsTurn = (s.labelsTurn || 0) + 1;
+        return ok(hiddenLabels());
       }
       if (path === '/api/settings/lyrics') {
         if (typeof body.on !== 'boolean') return err(400, 'on: true or false');

@@ -267,6 +267,17 @@ test('the labels, each with its albums', () => {
   assert.deepEqual(get('/api/albums/4').labels, [], 'not every album has one');
 });
 
+test('a hidden label leaves the list, and comes back', () => {
+  const { get, post } = visit();
+  const [one, ...others] = get('/api/labels');
+  assert.deepEqual(get('/api/labels/hidden'), []);
+  assert.deepEqual(post('/api/labels/hidden', { id: one.id, hidden: true }).body, [one]);
+  assert.deepEqual(get('/api/labels'), others);
+  assert.ok(get(`/api/albums/${one.albums[0]}`).labels.some(l => l.id === one.id), 'an album still says it');
+  assert.deepEqual(post('/api/labels/hidden', { id: one.id, hidden: false }).body, []);
+  assert.deepEqual(get('/api/labels')[0], one);
+});
+
 test('the history says on which device it was', () => {
   const { get, post, advance } = visit();
   const other = get('/api/renderers').renderers.find(r => !r.selected);

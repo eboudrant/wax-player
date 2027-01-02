@@ -1897,6 +1897,56 @@ test.describe('Browse', () => {
     await expect(page.locator('#library-grid > *')).toHaveCount(await page.evaluate(() => Labels.without().length));
   });
 
+  test('a label is hidden: it leaves the list, its albums stay, and it comes back by Undo or in Settings', async ({ page }) => {
+    await openLibrary(page, { labels: true, can: ['hidden_labels'] });
+    await page.locator('#browse-tabs [data-mode="labels"]').click();
+    const body = page.locator('#browse-body'), names = body.locator('.browse-card h3'), rest = await body.locator('.label-rest').textContent();
+    const more = name => body.getByRole('button', { name: `More about ${name}`, exact: true });
+    await more('Lopsided Lantern').click();
+    await expect(page).toHaveScreenshot('label-menu.png');
+    await page.getByRole('menuitem', { name: 'Hide this label' }).press('Enter');
+    await expect(names).toHaveText(['Kettledrum & Moth', 'Ninth Umbrella Records']);
+    await expect(more('Ninth Umbrella Records')).toBeFocused();  // the next one
+    await expect(body.locator('.label-rest')).toHaveText(rest);  // its albums are not "not known"
+    await expect(page.locator('.toast-text')).toHaveText('Lopsided Lantern is hidden');
+    await page.locator('.toast-do').click();
+    await expect(names).toHaveCount(3);
+
+    await body.locator('.browse-card', { hasText: 'Kettledrum' }).click();  // on its own page
+    await more('Kettledrum & Moth').click();
+    await page.getByRole('menuitem', { name: 'Hide this label' }).click();
+    await expect(page).toHaveURL(/#library\/labels$/);
+    await expect(names).toHaveText(['Lopsided Lantern', 'Ninth Umbrella Records']);
+    await body.locator('.label-line', { hasText: 'Ferrywhistle' }).locator('.label-more').click();  // one with a single album
+    await page.getByRole('menuitem', { name: 'Hide this label' }).click();
+    await expect(body.locator('.label-line')).toHaveCount(1);
+    await expect(page).toHaveURL(/#library\/labels$/);
+
+    await page.goto('/#album/8');
+    await expect(page.locator('.album-chips [data-label]')).toHaveText('Ferrywhistle');
+    await expect(page.locator('.album-chips').getByRole('link', { name: 'Ferrywhistle' })).toHaveCount(0);  // it leads nowhere
+
+    await page.goto('/#settings/labels');
+    const hidden = page.locator('#settings-hidden-labels');
+    await expect(hidden.getByRole('button')).toHaveCount(2);
+    await page.evaluate(() => Toasts.clear());
+    await expect(page.locator('.toast-text')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('settings-hidden-labels.png');
+    await hidden.getByRole('button', { name: 'Show again: Ferrywhistle' }).press('Enter');
+    await expect(hidden.getByRole('button', { name: 'Show again: Kettledrum & Moth' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(hidden).toHaveText('No label is hidden.');
+    await page.goto('/#settings');
+    await expect(page.locator('[data-settings-cat="labels"]')).toBeHidden();
+  });
+
+  test('a server that cannot hide labels: no menu', async ({ page }) => {
+    await openLibrary(page, { labels: true });
+    await page.locator('#browse-tabs [data-mode="labels"]').click();
+    await expect(page.locator('.browse-card')).toHaveCount(3);
+    await expect(page.locator('.label-more')).toHaveCount(0);
+  });
+
   test('a label opened by its address, with a name of any kind', async ({ page }) => {
     const name = 'The <b>Very</b> Long & Winding "Recording" Company of the Upper Lakes / Lower Hills';
     await mockApi(page, { labels: [{ id: 'long / "one"', name, count: 2, albums: [1, 2] }, { id: '$$ & $\' tapes', name: '$$ & $\' Tapes', count: 2, albums: [3, 4] }, { id: 'gone', name: 'Gone', count: 1, albums: [999] }] });
