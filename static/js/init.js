@@ -11,15 +11,15 @@ function _renderStatus(s) {
   const badge = document.getElementById('nav-badge');
   const scan = s.scan || {};
   ScanSays.seenStatus(s);
-  badge.textContent = ScanSays.badge(s) || `${s.albums} album${s.albums === 1 ? '' : 's'}`;
+  badge.textContent = ScanSays.badge(s) || say('count.albums', { n: s.albums });
   if (typeof renderSyncProgress === 'function') renderSyncProgress(s);
   lyricsScanned(!!scan.running, scan.finished_at);
   const sub = document.getElementById('library-empty-subtitle');
   if (sub) {
     const left = leftOutText(scan);
-    if (scan.phase === 'error') sub.textContent = `Scan failed: ${scan.error}`;
+    if (scan.phase === 'error') sub.textContent = say('library.scan_failed', { error: scan.error });
     else if (scan.running) sub.textContent = ScanSays.inFull(scan);
-    else sub.textContent = [left ? `${left}\nWax Player reads FLAC, MP3, WAV, AIFF and AAC (.m4a).` : `Nothing found in ${s.music_dir}`, scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
+    else sub.textContent = [left ? `${left}\n${say('library.reads')}` : say('library.nothing_in', { folder: s.music_dir }), scan.error].filter(Boolean).join('\n');  // a scan can end well and still have something to say
   }
 }
 
@@ -73,7 +73,7 @@ async function pollStatus() {
     _scanPoll = setTimeout(pollStatus, syncRunning(s) ? 1500 : arriving.length ? 5000 : 15000);
   } catch (e) {
     ScanSays.away();
-    document.getElementById('nav-badge').textContent = 'Offline';
+    document.getElementById('nav-badge').textContent = say('library.offline');
     _scanPoll = setTimeout(pollStatus, 5000);
   }
 }
@@ -85,10 +85,10 @@ async function startScan() {
     ScanSays.again();
     await apiPost('/api/scan');
     _syncAskedAt = Date.now();
-    toast('Re-syncing the library');
+    toast(say('library.resyncing'));
     setTimeout(pollStatus, 500);
   } catch (e) {
-    toast('Could not start a scan', 'error');
+    toast(say('library.no_scan'), 'error');
   }
 }
 
@@ -114,13 +114,14 @@ document.addEventListener('visibilitychange', () => {
   const startHash = startPlace(location.hash);  // navigateTo() rewrites the hash; keep an #album/<id> link for after loading
   if (OUTSIDE) Profiles.signedIn();
   const room = Rooms.asOpened();  // asked while the library loads
+  const order = Order.load();
   navigateTo('library');
   const shownHash = location.hash;
   try {
     await loadAlbums();
   } catch (e) {
     document.getElementById('loading').classList.add('hidden');
-    toast('Could not load the library', 'error');
+    toast(say('library.not_loaded'), 'error');
   }
   initSeekBar();
   initVolumeWheel();
@@ -135,9 +136,12 @@ document.addEventListener('visibilitychange', () => {
   await pollPlayer();  // before opening an album, so it knows the selected device
   await maybeShowSetup();  // first launch: the setup wizard covers the page until it is done
   // after the list is loaded, so an #album/<id> link can page through it; a place opened while it loaded is kept
-  const podcasts = /^#(podcast\/|library\/podcasts)/.test(startHash);
+  if (!startHash) await Promise.race([order, new Promise(done => setTimeout(done, 1500))]);  // at once, mostly: it was asked at the beginning
+  let begins = startHash || Order.start();  // the first tab in this profile's order
+  const podcasts = /^#(podcast\/|library\/podcasts)/.test(begins);
   if (podcasts) await pollStatus();  // whether there are any here, before their place is shown
-  routeFromHash(location.hash === shownHash ? startHash : location.hash);
+  if (podcasts && !startHash && Podcasts.off()) begins = Order.start('podcasts');
+  routeFromHash(location.hash === shownHash ? begins : location.hash);
   if (!podcasts) pollStatus();
   if (!OUTSIDE) Updates.init();  // a new version: its card; an update that just happened: how it went
 })();

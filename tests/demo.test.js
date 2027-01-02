@@ -278,6 +278,17 @@ test('a hidden label leaves the list, and comes back', () => {
   assert.deepEqual(get('/api/labels')[0], one);
 });
 
+test('the tabs and the tags in an order of one\'s own', () => {
+  const { get, post } = visit();
+  const { tabs, tags, changed } = get('/api/order');
+  assert.deepEqual([tabs[0], changed], ['albums', []]);
+  assert.deepEqual(tags, get('/api/tags').map(t => t.tag));
+  const now = post('/api/order', { tabs: ['tracks', 'albums'], tags: [tags[1]] }).body;
+  assert.deepEqual([now.tabs[0], now.tabs.length, now.tags[0], now.tags.length, now.changed], ['tracks', tabs.length, tags[1], tags.length, ['tabs', 'tags']]);
+  assert.equal(post('/api/order', { tabs: ['nowhere'] }).status, 400);
+  assert.deepEqual(post('/api/order', { tabs: [], tags: [] }).body, { tabs, tags, changed: [] });
+});
+
 test('the history says on which device it was', () => {
   const { get, post, advance } = visit();
   const other = get('/api/renderers').renderers.find(r => !r.selected);

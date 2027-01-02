@@ -430,7 +430,7 @@ const NowPlaying = (() => {
     if (seek.getAttribute('aria-valuemax') !== max || seek.getAttribute('aria-valuenow') !== now) {
       seek.setAttribute('aria-valuemax', max);
       seek.setAttribute('aria-valuenow', now);
-      seek.setAttribute('aria-valuetext', `${fmtDuration(pos)} of ${fmtDuration(dur)}`);  // not "83"
+      seek.setAttribute('aria-valuetext', say('player.time_of', { at: fmtDuration(pos), length: fmtDuration(dur) }));  // not "83"
     }
     if (typeof Waveform !== 'undefined') Waveform.setPosition(pos, dur, 'full');  // the waveform, when the track has one
   }
@@ -527,8 +527,8 @@ const NowPlaying = (() => {
       $('npf-bg').style.backgroundImage = src ? `url("${src.replace(/"/g, '%22')}")` : '';
     }
     const idle = !t && !now;
-    const title = t ? shownTitle(t) : now ? (now.title || now.source || 'Another source') : s?.queue_length ? `${s.queue_length} tracks queued` : 'Nothing playing';
-    const artist = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? 'Press play to start' : 'Choose an album in the library';
+    const title = t ? shownTitle(t) : now ? (now.title || now.source || say('player.another_source')) : s?.queue_length ? say('player.queued', { n: s.queue_length }) : say('player.nothing');
+    const artist = t ? t.artist : now ? (now.artist || '') : s?.queue_length ? say('player.press_play') : say('player.choose_album');
     const albumName = episode ? episodeDay : t ? t.album : now ? (now.source || s.renderer?.name || '') : '';
     // beside the cover one line each (the whole of them on the details side, and as a tooltip)
     if ($('npf-title').textContent !== title) _titleTip(false);
@@ -541,7 +541,7 @@ const NowPlaying = (() => {
     const albumHtml = t && !episode ? albumLink(t) : esc(albumName);
     if (episode) _showDay(t);
     else drawLinks($('npf-album'), albumHtml);
-    const aboutIt = episode ? 'About this episode' : "The album's details";
+    const aboutIt = say(episode ? 'player.about_episode' : 'player.details');
     $('npf-details-btn').title = $('npf-cover').title = aboutIt;
     $('npf-details-btn').setAttribute('aria-label', aboutIt);
     $('npf-d-title').textContent = t?.title || title;
@@ -566,7 +566,7 @@ const NowPlaying = (() => {
     }
     const r = s?.renderer;
     const here = r && r.udn === BrowserPlayer.udn;
-    $('npf-device-name').textContent = here ? 'This browser' : r ? r.name : 'Choose a device';
+    $('npf-device-name').textContent = here ? say('device.this_browser') : r ? r.name : say('device.choose');
     $('npf-device').querySelector('i').className = `bi ${DeviceKinds.icon(DeviceKinds.of(r), true)}`;
     $('npf-device').classList.toggle('offline', !!r && !s.connected);
     const vol = !!(s?.can_volume && s.volume !== null);
@@ -586,9 +586,9 @@ const NowPlaying = (() => {
     const lev = s?.levelling;
     let note = '';
     if (lev?.on) {
-      note = lev.status === 'measuring' ? 'levelling: measuring this album'
-        : typeof lev.gain_db === 'number' && Math.abs(lev.gain_db) >= 0.5 ? `levelled ${lev.gain_db > 0 ? '+' : '\u2212'}${Math.abs(lev.gain_db).toFixed(1)} dB`
-        : lev.status === 'ready' ? 'levelled' : '';
+      note = lev.status === 'measuring' ? say('player.levelling')
+        : typeof lev.gain_db === 'number' && Math.abs(lev.gain_db) >= 0.5 ? say('player.levelled_by', { gain: `${lev.gain_db > 0 ? '+' : '\u2212'}${Texts.short(Math.abs(lev.gain_db), 1)}` })
+        : lev.status === 'ready' ? say('player.levelled') : '';
     }
     drawLinks($('npf-facts'), [factsHtml, esc(note)].filter(Boolean).join(' · '));
   }
@@ -633,7 +633,7 @@ const NowPlaying = (() => {
   function _showDay(t) {
     const sound = fmtSound(t);
     const html = [esc(episodeDay), sound && `<span class="npf-sound">${esc(sound)}</span>`].filter(Boolean).join(' · ');
-    drawLinks($('npf-album'), html && `<button data-on-click="NowPlaying.openDrawer('album')" title="About this episode">${html}</button>`);
+    drawLinks($('npf-album'), html && `<button data-on-click="NowPlaying.openDrawer('album')" title="${esc(say('player.about_episode'))}">${html}</button>`);
     drawLinks($('npf-d-album'), esc(episodeDay));
   }
 
@@ -647,15 +647,15 @@ const NowPlaying = (() => {
     _showTrackLine(t);
     $('npf-d-about').innerHTML = '';
     $('npf-details').scrollTop = 0;
-    const say = day => { episodeDay = day; _showDay(t); };
-    say('');
+    const show = day => { episodeDay = day; _showDay(t); };
+    show('');
     let e;
     try { e = await Podcasts.withNotes(t.id); } catch (err) {
       if (err.status !== 404 && factsKey === key) factsKey = undefined;  // again at the next update
       return;  // 404: somebody else's podcast, its name is enough
     }
     if (factsKey !== key) return;
-    say(Podcasts.day(e.published));
+    show(Podcasts.day(e.published));
     $('npf-d-about').innerHTML = Podcasts.notesHtml(e);
     _showMore();
   }
@@ -668,14 +668,14 @@ const NowPlaying = (() => {
     if (tr) {
       const discs = new Set(a.tracks.map(x => x.disc_no || 0)).size;
       const onDisc = a.tracks.filter(x => (x.disc_no || 0) === (tr.disc_no || 0)).length;
-      if (tr.track_no) parts.push(`Track ${tr.track_no} of ${onDisc}`);
+      if (tr.track_no) parts.push(say('player.track_of', { number: tr.track_no, total: onDisc }));
       if (discs > 1) {
         const name = _discTitle(tr.disc_title, a.title);
-        parts.push(`Disc ${tr.disc_no || '?'} of ${discs}${name ? `, ${name}` : ''}`);
+        parts.push(say(name ? 'player.disc_of_named' : 'player.disc_of', { number: tr.disc_no || '?', total: discs, name }));
       }
     }
     if (t?.duration) parts.push(fmtDuration(t.duration));
-    if (tr?.plays) parts.push(`${tr.plays} play${tr.plays === 1 ? '' : 's'}`);
+    if (tr?.plays) parts.push(say('count.plays', { n: tr.plays }));
     const text = parts.join(' · ');
     if ($('npf-d-track').textContent !== text) $('npf-d-track').textContent = text;
   }
@@ -704,7 +704,7 @@ const NowPlaying = (() => {
     const btn = $('npf-details-btn');
     btn.disabled = none;
     btn.setAttribute('aria-pressed', String(shown));
-    btn.title = shown ? 'Show the cover' : isEpisode(playerState?.track) ? 'About this episode' : "The album's details";
+    btn.title = say(shown ? 'player.show_cover' : isEpisode(playerState?.track) ? 'player.about_episode' : 'player.details');
     btn.setAttribute('aria-label', btn.title);
     const icon = `bi ${shown ? 'bi-info-circle-fill' : 'bi-info-circle'}`;
     if (btn.firstElementChild?.className !== icon) btn.innerHTML = `<i class="${icon}"></i>`;
@@ -984,7 +984,7 @@ const NowPlaying = (() => {
     } else if (scrub.previousElementSibling !== $('npf-art')) $('npf-art').after(scrub);
     $('np-full').classList.toggle('stage-meters', stage === 'meters');
     const btn = $('npf-stage-btn');
-    btn.title = stage === 'meters' ? 'Show the cover' : 'Big meters';
+    btn.title = say(stage === 'meters' ? 'player.show_cover' : 'player.big_meters');
     btn.innerHTML = `<i class="bi ${stage === 'meters' ? 'bi-image' : 'bi-speedometer2'}"></i>`;
     btn.setAttribute('aria-pressed', String(stage === 'meters'));
     _showSide();

@@ -928,8 +928,8 @@ function _queueRowHtml(it, total, current = -1) {
   const steps = Jam.steps(it);  // a jam: a song moves among the host's own only
   const buttons = it.current ? '' : `
 ${steps && !steps.some(Boolean) ? '' : `
-      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${steps ? (steps[0] ? '' : 'disabled') : it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="Move up"><i class="bi bi-chevron-up"></i></button>
-      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${steps ? (steps[1] ? '' : 'disabled') : it.pos === total - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-chevron-down"></i></button>`}
+      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, -1)" ${steps ? (steps[0] ? '' : 'disabled') : it.pos === 0 || it.pos === current + 1 ? 'disabled' : ''} title="${esc(say('common.move_up'))}"><i class="bi bi-chevron-up"></i></button>
+      <button class="track-action" data-on-click="event.stopPropagation();queueMove(${key}, 1)" ${steps ? (steps[1] ? '' : 'disabled') : it.pos === total - 1 ? 'disabled' : ''} title="${esc(say('common.move_down'))}"><i class="bi bi-chevron-down"></i></button>`}
       <button class="track-action" data-on-click="event.stopPropagation();queueRemove(${key})" title="Remove"><i class="bi bi-x-lg"></i></button>`;
   const title = episode ? titleBeside(it) : it.title;
   return `
