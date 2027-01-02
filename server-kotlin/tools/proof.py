@@ -1,6 +1,7 @@
 """Is this program the server? Called by proof.sh, which has shut the network. proof.py PROGRAM [TESTS]
 
 PARTS="cases start pair both jam device crowd episodes restore memory resets nolog launcher starter" (all of them): with fewer the last line says so, and the exit code is 3 when they are good.
+SHARE=2/5: of `pair` the part of the second of five machines. Never the whole either, whatever PARTS says: told in the last line, exit code 3.
 EXPECTED="Class.test ...": of base's cases those that cannot pass on this machine, as it lacks what they call (ps, kill). They are told at the end."""
 
 import collections
@@ -154,8 +155,10 @@ def main(words: list[str]) -> int:
     print(f"program SHA-256 {hashlib.sha256(program.read_bytes()).hexdigest()}  {program.stat().st_size} bytes, {platform.machine()}, {' '.join(platform.libc_ver())}")
     if lacking:
         print(f"said beforehand that they cannot pass here: {' '.join(lacking)}")
-    whole = not set(ALL) - set(parts)
-    print(f"proof: {'RED' if bad else 'GOOD' if whole else 'good, but only a part of it was asked for'}")
+    share = os.environ.get("SHARE", "1/1")
+    whole = not set(ALL) - set(parts) and share == "1/1"
+    only = "good, but only a part of it was asked for" + (f", SHARE={share}" if share != "1/1" else "")
+    print(f"proof: {'RED' if bad else 'GOOD' if whole else only}")
     return 1 if bad else 0 if whole else 3
 
 
