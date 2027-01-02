@@ -13,7 +13,7 @@ import kotlin.math.abs
  *
  * An entry stands in data/episode-news.json (0600), in no backup, log, event or answer: {"to", "way", "profile", "device" or "key", "podcasts": {its number:
  * {"after": the newest episode that the client knows, "on": since when}}, "seen" and "home": when the client last said so, there at home, "told": the newest episode
- * that it was told of, "owes": since when something is to be told}. The key of a device that came in with an invitation is worked out each time and not kept.
+ * that it was told of, "owes": since when something is to be told, "late": since when it is over by the clock}. The key of a device that came in with an invitation is worked out each time and not kept.
  */
 object tell {
     val log = logging.getLogger("wax-player")
@@ -27,6 +27,7 @@ object tell {
     val DAY = 86400.0
     val SILENT = 180 * DAY  // without a word of the client, and the entry ends
     val AT_HOME = 45 * DAY  // one with a key of its own, without a word at home: whoever was here once is not told for ever
+    val LATE = 7 * DAY  // one that is over by the clock is not told any more, and goes so much later, if the clock still says so: a NAS may begin in 1970
     var EVERY = 1.0  // seconds between two messages: a relay takes about one a second of a server
     val PAUSES = listOf(60.0, 300.0, 900.0, 3600.0, 7200.0); val PAUSE = 14400.0  // seconds, after an answer that did not come, for all entries together; then always the last
     val TRIES = DAY  // for so long
@@ -37,6 +38,7 @@ object tell {
     @Volatile var _look = true  // a round is over, or the server began: who is to be told?
     @Volatile var _until = 0.0  // time.monotonic: the relay rests until then
     @Volatile var _failed = 0  // tries in a row
+    val _told: MutableMap<String, Long> = sharedMap()  // the newest episode an address was told of, also when that could not be written down
     @Volatile var _thread: threading.Thread? = null
 
     /** Whether this server could do it at all. Not: it is as if nothing of this was written. */
@@ -62,12 +64,21 @@ object tell {
 
     // ── what is kept ──────────────────────────────────────────
 
-    /** OSError: it cannot be read. That is not the same as nobody. */
+    /** OSError: it cannot be read. That is not the same as nobody. What makes no sense is left out: a client says it anew. */
     fun _entries(): List<Dict> {
-        val found = signin._load(FILE, true)["entries"]
-        return ((found as? List<*>) ?: listOf<Any?>()).filter { e ->
-            e is Map<*, *> && listOf("to", "way", "profile").all { k -> e[k] is String } && e["podcasts"] is Map<*, *> && e["seen"] is Number && (e["device"] is String || e["key"] is String)
-        }.map { e -> e as Dict }
+        val found = try {
+            signin._load(FILE, true)["entries"]
+        } catch (e: signin.Unreadable) {
+            (config.DATA_DIR / FILE).readText(encoding = "utf-8")  // an error again when it is the disk; else it is there, and no list
+            null
+        }
+        return ((found as? List<*>) ?: listOf<Any?>()).filter { e -> _isEntry(e) }.map { e -> e as Dict }
+    }
+
+    fun _isEntry(e: Any?): Boolean {
+        return e is Map<*, *> && listOf("to", "way", "profile").all { k -> e[k] is String } && listOf("seen", "home", "told").all { k -> e[k] is Number } &&
+            (e["device"] is String || invitation.isSecret(e["key"])) &&
+            (e["podcasts"] as? Map<*, *>)?.all { (p, x) -> p is String && re.fullmatch("[0-9]{1,18}", p) != null && x is Map<*, *> && x["after"] is Number && x["on"] is Number } == true
     }
 
     fun _save(entries: List<Dict>) {
@@ -88,10 +99,14 @@ object tell {
         }
     }
 
-    /** What this server and the device both know since it came in, or null: there is no such device (any more). OSError: it cannot be told now. */
+    /** What this server and the device both know since it came in, or null: there is no such device (any more). OSError: it cannot be told now. Not whether its key is
+     * too old for the port outside: a device may be used at home only, and an entry has an end of its own. */
     fun _shared(device: String): String? {
-        val found = (invitation._devices().entries + invitation._signed().entries).firstOrNull { (k, d) -> d["id"] == device && k !in invitation._ended }?.value
-        val shared = if (found != null && invitation._alive(found) && invitation._asNow(found) != null) found["shared"] else null
+        val d = (invitation._devices().entries + invitation._signed().entries).firstOrNull { (k, d) -> d["id"] == device && k !in invitation._ended }?.value ?: return null
+        if ("mark" in d && !signin.isOnList(d.str("address"), d.str("mark"))) {  // the person who let it in is off the list
+            return null
+        }
+        val shared = d["shared"]
         return if (shared is String && re.fullmatch("[0-9a-f]{64}", shared) != null) shared else null
     }
 
@@ -122,14 +137,18 @@ object tell {
             val all = _entries()
             val its = { e: Dict -> (e["to"] == to || was.isNotEmpty() && e["to"] == was) && (asks == null || e["device"] == asks) }
             val before = all.firstOrNull { e -> its(e) && e["to"] == to } ?: all.firstOrNull(its)
-            val others = all.filter { e -> !its(e) }
+            var others = all.filter { e -> !its(e) }
             if (mine.isEmpty()) {
                 if (others.size != all.size) {
                     _save(others)
                 }
                 return dictOf("ok" to true, "podcasts" to mutableListOf<Any?>())
             }
-            if (others.count { e -> e["profile"] == who } >= OF_ONE || others.size >= MOST) {
+            val full = { others.count { e -> e["profile"] == who } >= OF_ONE || others.size >= MOST }
+            if (full()) {
+                others = _tidy(others, now)  // those that are over take nobody's place
+            }
+            if (full()) {
                 throw podcasts.PodcastError("too many devices are told already: end one first", 409)
             }
             val bells = if (before != null && before["profile"] == who) before.dict("podcasts") else dictOf()
@@ -137,12 +156,12 @@ object tell {
                 "to" to to, "way" to way, "profile" to who, *(if (device != null) arrayOf("device" to device) else arrayOf("key" to key)),
                 "podcasts" to dictOf(*mine.map { (p, after) -> s(p) to dictOf("after" to after, "on" to ((bells[s(p)] as? Map<*, *>)?.get("on") ?: now)) }.toTypedArray()),
                 "told" to ((before?.get("told") as? Number)?.toLong() ?: 0L), "owes" to before?.get("owes"), "seen" to now,
-                "home" to (if (asks == null) now else before?.get("home") ?: 0),
+                "home" to (if (asks == null) now else before?.get("home") ?: 0.0),
             )
             // that it was here is written once a day: a NAS lets its disks sleep
-            val times = setOf("seen", "home")
+            val times = setOf("seen", "home", "late")
             if (before == null || json.dumps(made.filterKeys { k -> k !in times }) != json.dumps(before.filterKeys { k -> k !in times }) ||
-                abs(now - before.num("seen")) >= DAY || asks == null && abs(now - ((before["home"] as? Number)?.toDouble() ?: 0.0)) >= DAY || all.size != others.size + 1
+                abs(now - before.num("seen")) >= DAY || asks == null && abs(now - before.num("home")) >= DAY || before["late"] != null || all.size != others.size + 1
             ) {
                 _save(others + made)
             }
@@ -192,15 +211,21 @@ object tell {
         }
     }
 
-    /** Without those that are over: too long silent, or their profile, their device or all their podcasts are gone. */
+    /** Without those that are over: their profile, their device or all their podcasts are gone, or the client was silent for too long, and still is LATE later. */
     fun _tidy(entries: List<Dict>, now: Double): List<Dict> {
         val follows = database.query("SELECT profile, podcast FROM u.podcast_follows /* every profile */ WHERE ended IS NULL").map { r -> Pair(r.str("profile"), s(r["podcast"])) }.toSet()
         return entries.mapNotNull { e ->
             val device = e["device"] as? String
-            val left = e.dict("podcasts").filterKeys { p -> Pair(e.str("profile"), p) in follows }
-            val over = left.isEmpty() || !profiles.exists(e.str("profile")) || abs(now - e.num("seen")) >= SILENT ||
-                (if (device != null) _shared(device) == null else abs(now - ((e["home"] as? Number)?.toDouble() ?: 0.0)) >= AT_HOME)
-            if (over) null else if (left.size == e.dict("podcasts").size) e else e.with("podcasts" to left.toMutableMap())
+            val left = e.dict("podcasts").filterKeys { p -> Pair(e.str("profile"), p) in follows }.toMutableMap()
+            val silent = abs(now - e.num("seen")) >= SILENT || device == null && abs(now - e.num("home")) >= AT_HOME
+            val late = e["late"] as? Number
+            when {
+                left.isEmpty() || !profiles.exists(e.str("profile")) || device != null && _shared(device) == null -> null
+                silent && late == null -> e.with("podcasts" to left, "late" to now)
+                silent -> if (abs(now - late!!.toDouble()) >= LATE) null else e.with("podcasts" to left)
+                late != null -> e.with("podcasts" to left, "late" to null)
+                else -> if (left.size == e.dict("podcasts").size) e else e.with("podcasts" to left)
+            }
         }
     }
 
@@ -236,12 +261,22 @@ object tell {
         }
     }
 
+    /** The newest episode that an entry was told of. */
+    fun _knows(entry: Dict): Long {
+        return maxOf(entry.long("told"), _told[entry.str("to")] ?: 0L)
+    }
+
     /** Who is to be told of something they were not told of yet. */
     fun _lookAround() {
+        val newest = podcasts.number((database.query("SELECT MAX(id) AS n FROM u.podcast_episodes")[0]["n"] as? Number)?.toLong() ?: 0L)
         _lock.hold {
             val all = _entries(); val now = time.time()
+            for ((to, n) in _told.toMap()) {  // after a backup was restored the numbers go on from an earlier one
+                if (all.any { e -> e["to"] == to }) _told[to] = minOf(n, newest) else _told.remove(to)
+            }
             val anew = _tidy(all, now).map { e ->
-                if (e["owes"] == null && (_newFor(e).firstOrNull()?.long("episode") ?: 0L) > ((e["told"] as? Number)?.toLong() ?: 0L)) e.with("owes" to now) else e
+                val known = if (e.long("told") > newest) e.with("told" to newest) else e
+                if (known["owes"] == null && known["late"] == null && (_newFor(known).firstOrNull()?.long("episode") ?: 0L) > _knows(known)) known.with("owes" to now) else known
             }
             if (json.dumps(anew) != json.dumps(all)) {
                 _save(anew)
@@ -264,45 +299,70 @@ object tell {
         }
         if (_look) {
             _look = false
-            _lookAround()
+            try {
+                _lookAround()
+            } catch (e: Throwable) {
+                _look = true  // it is looked at again
+                throw e
+            }
         }
         var first = true
         for (entry in _entries().filter { e -> e["owes"] is Number }) {
-            if (time.monotonic() < _until || !ready()) {
+            if (time.monotonic() < _until) {
                 return
-            }
-            val news = _newFor(entry)
-            if (news.isEmpty() || abs(time.time() - entry.num("owes")) >= TRIES) {  // played meanwhile, or nobody took it for so long: the next new one tells of it too
-                _note(entry) { e -> e.with("owes" to null) }
-                continue
-            }
-            val sealed = _sealed(entry, news)
-            if (sealed == null) {
-                _note(entry, null)
-                continue
             }
             if (!first) {
                 time.sleep(EVERY)
             }
-            first = false
-            when (val status = _give(entry, sealed)) {
-                200, 400 -> {  // 400: it was not understood, and would not be the next time
-                    _failed = 0
-                    _note(entry) { e -> e.with("owes" to null, "told" to news[0]["episode"]) }
-                }
-                410 -> {
-                    _failed = 0
-                    _note(entry, null)
-                }
-                else -> {
-                    val pause = PAUSES.getOrElse(_failed) { PAUSE } * random.uniform(1.0, 1.3)  // by chance: not all servers come back in the same minute
-                    _failed += 1
-                    _until = time.monotonic() + pause
-                    log.info("news of episodes: not taken (%s), again in %d minutes", if (status == 0) "no answer" else s(status), long(pause / 60))
+            try {
+                val goesOn = _tellOne(entry) ?: continue  // null: nothing was sent
+                first = false
+                if (!goesOn) {
                     return
                 }
+            } catch (e: Exception) {  // this one alone: a full disk, say. The others are told all the same
+                first = false
+                log.warning("news of episodes: %s", traceback.kindName(e))  // not its words, which may hold an address
             }
         }
+        if (_entries().none { e -> e["owes"] is Number }) {  // the next one begins with short pauses again
+            _failed = 0; _until = 0.0
+        }
+    }
+
+    /** As it stands now: much may have been said since the round began. True: the relay took it or refused this one alone; false: all rest; null: nothing was sent. */
+    fun _tellOne(was: Dict): Boolean? {
+        val entry = _entries().firstOrNull { e -> _same(e, was) && e["owes"] is Number }
+        if (entry == null || !ready()) {
+            return null
+        }
+        val news = _newFor(entry)
+        if (news.isEmpty() || entry["late"] != null || news[0].long("episode") <= _knows(entry) || abs(time.time() - entry.num("owes")) >= TRIES) {
+            _note(entry) { e -> e.with("owes" to null, "told" to _knows(e)) }  // played meanwhile, or nobody took it for so long: the next new one tells of it too
+            return null
+        }
+        val sealed = _sealed(entry, news)
+        if (sealed == null) {
+            _note(entry, null)
+            return null
+        }
+        val status = _give(entry, sealed)
+        if (status !in listOf(200, 400, 410)) {
+            val pause = PAUSES.getOrElse(_failed) { PAUSE } * random.uniform(1.0, 1.3)  // by chance: not all servers come back in the same minute
+            _failed += 1
+            _until = time.monotonic() + pause
+            log.info("news of episodes: not taken (%s), again in %d minutes", if (status == 0) "no answer" else s(status), long(pause / 60))
+            return false
+        }
+        _failed = 0
+        if (status == 410) {
+            _note(entry, null)
+        } else {  // 400: it was not understood, and would not be the next time
+            val told = news[0].long("episode")
+            _told[entry.str("to")] = told
+            _note(entry) { e -> e.with("owes" to null, "told" to told) }
+        }
+        return true
     }
 
     /** What the relay says to it, 0: nothing. */
@@ -316,7 +376,7 @@ object tell {
 
     /** Seconds until the relay is asked again; null: nobody waits to be told, and no clock runs. */
     fun _rests(): Double? {
-        return if (_entries().any { e -> e["owes"] is Number }) maxOf(1.0, _until - time.monotonic()) else null
+        return if (_entries().any { e -> e["owes"] is Number }) maxOf(60.0, _until - time.monotonic()) else null  // 60: one that failed by itself
     }
 
     fun startBackground() {
@@ -334,7 +394,7 @@ object tell {
                     step()
                     rests = if (ready()) _rests() else null
                 } catch (e: Throwable) { if (e is BaseException) throw e
-                    rests = PAUSE
+                    rests = PAUSES[2]
                     log.warning("news of episodes: %s", traceback.kindName(e))  // not its words, which may hold an address
                 }
             }

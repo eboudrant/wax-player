@@ -81,6 +81,7 @@ open class Telling : test_podcasts.Podcasts() {
 
     override fun setUp() {
         super.setUp()
+        tell._told.clear()
         for (p in listOf(
             patcher(podcasts, "isOn", returnValue = true),
             patcher(config, "METADATA_ONLINE", true),
@@ -324,8 +325,6 @@ class TellTest : Telling() {
         }
 
         assertFalse(ends {})
-        assertTrue(ends { tell._note(tell._entries()[0]) { e -> e.with("seen" to time.time() - tell.SILENT - 5) } })
-        assertTrue(ends { tell._note(tell._entries()[0]) { e -> e.with("home" to time.time() - tell.AT_HOME - 5) } })
         assertTrue(ends { podcasts.remove(podcast) })
         podcasts.restore(podcast)
         assertTrue(ends { tell._note(tell._entries()[0]) { e -> e.with("profile" to "gone") } })
@@ -336,6 +335,96 @@ class TellTest : Telling() {
         assertTrue(tell.ready())
     }
 
+    @Test fun test_one_that_is_over_by_the_clock_rests_first_and_goes_a_week_later() {
+        follow(plain(1))
+        var many = 1
+        for (said in listOf("seen" to tell.SILENT, "home" to tell.AT_HOME)) {
+            say()
+            tell._note(tell._entries()[0]) { e -> e.with(said.first to time.time() - said.second - 5) }
+            many += 1
+            comes(many)
+            assertEqual(sent.size, 0, "it is told nothing")
+            assertIsInstance<Number>(tell._entries()[0]["late"])
+            tell._note(tell._entries()[0]) { e -> e.with("late" to time.time() - tell.LATE - 5) }
+            tell._look = true
+            tell.step()
+            assertEqual(tell._entries(), listOf<Dict>())
+        }
+        say()
+        tell._note(tell._entries()[0]) { e -> e.with("seen" to 5.0) }  // the clock was wrong
+        tell._look = true
+        tell.step()
+        tell._note(tell._entries()[0]) { e -> e.with("seen" to time.time()) }  // and is right again
+        comes(many + 1)
+        assertEqual(Pair(sent.size, tell._entries()[0]["late"]), Pair(1, null))
+    }
+
+    @Test fun test_what_is_said_during_a_round_counts() {
+        follow(plain(1))
+        say(); say("to" to "second-address")
+        fun sleep(seconds: Number) {
+            tell.end()
+        }
+        patch(time, "sleep", ::sleep) { comes(2) }
+        assertEqual(sent.size, 1, "the second ended while the first was told")
+    }
+
+    @Test fun test_one_that_fails_by_itself_holds_up_nobody() {
+        follow(plain(1))
+        say(); say("to" to "second-address")
+        val real = original(tell, "_sealed")
+        fun sealed(entry: Dict, news: List<Dict>): String? {
+            if (entry["to"] == "first-address") throw ValueError("no")
+            return real(entry, news) as String?
+        }
+        patch(tell, "_sealed", ::sealed) { comes(2) }
+        assertEqual(sent.map { m -> m["to"] }, listOf("second-address"))
+        assertIsNotNone(tell._rests())
+        tell.step()
+        assertEqual(sent.map { m -> m["to"] }, listOf("second-address", "first-address"))
+    }
+
+    @Test fun test_a_full_disk_does_not_tell_it_twice() {
+        follow(plain(1))
+        say()
+        web[FEED] = test_podcastfeed.feed(plain(2) + plain(1))
+        podcasts.refresh(podcast)
+        tell._note(tell._entries()[0]) { e -> e.with("owes" to time.time()) }
+        tell._look = false
+        patch(tell, "_save", sideEffect = OSError("full")) {
+            tell.step(); tell.step()
+        }
+        assertEqual(sent.size, 1)
+        tell.step()
+        assertEqual(Pair(sent.size, tell._entries()[0]["owes"]), Pair(1, null))
+    }
+
+    @Test fun test_after_a_backup_was_restored_the_numbers_are_lower() {
+        follow(plain(1))
+        say()
+        tell._note(tell._entries()[0]) { e -> e.with("told" to newest() + 500) }
+        tell._look = true
+        tell.step()
+        comes(2)
+        assertEqual(sent.size, 1)
+    }
+
+    @Test fun test_when_it_cannot_be_told_who_is_in_nobody_is_forgotten() {
+        follow(plain(1))
+        val now = time.time()
+        invitation._save(signed = mapOf("s" to dictOf(
+            "id" to "tablet", "name" to "Tablet", "address" to "kim@example.com", "mark" to "m", "made" to now, "used" to now, "shared" to SHARED,
+        )))
+        patch(signin, "isOnList", returnValue = true) { say("key" to null, "device" to "tablet") }
+        patch(signin, "isOnList", sideEffect = signin.Unreadable("away")) {
+            tell._look = true
+            assertRaises<OSError> { tell.step() }
+        }
+        assertEqual(Pair(tell._entries().size, tell._look), Pair(1, true), "and it is looked at again")
+        patch(signin, "isOnList", returnValue = false) { tell.step() }
+        assertEqual(tell._entries(), listOf<Dict>(), "off the list")
+    }
+
     @Test fun test_the_file_is_for_this_server_alone() {
         follow(plain(1))
         say()
@@ -343,8 +432,9 @@ class TellTest : Telling() {
         (root / tell.FILE).writeText("{\"entries\": [5, {\"to\": 1}, {}]}")
         assertEqual(tell._entries(), listOf<Dict>())
         (root / tell.FILE).writeText("no json")
-        assertRaises<OSError> { say() }
         tell.forgetAll()
+        say()
+        assertEqual(tell._entries().size, 1, "a client says it anew")
     }
 
     @Test fun test_while_it_sleeps_nothing_of_it_is_there() {

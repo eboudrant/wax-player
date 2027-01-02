@@ -1617,7 +1617,11 @@ object handler {
 
         open fun _podcastsGet(p: String): Any? {
             if (p == "/api/podcasts/tell" && tell.ready() && _asks() == null) {  // not in Python
-                return sendJson(tell.public())
+                return try {
+                    sendJson(tell.public())
+                } catch (e: OSError) {
+                    sendJson(dictOf("error" to "this server cannot tell right now: try again"), 503)
+                }
             }
             val m = re.fullmatch("/api/podcasts(?:/(?:(liked|bookmarks)|(episodes/)?([0-9]{1,15})))?", p)
             if (m == null) {
