@@ -89,8 +89,9 @@ CREATE TABLE IF NOT EXISTS lyrics (
     /** After a scan: of these files, which it found, who has lyrics now? Only tracks of the library count: there are files that are not played, or not read yet.
      * True: something changed. A track that was not looked at keeps what it had. */
     fun scanned(tracks: Collection<String>, found: Found): Boolean {
-        val new = mutableListOf<List<Any?>>(); val gone = mutableListOf<List<Any?>>()
-        for (some in tracks.chunked(500)) {
+        var changed = false
+        for (some in tracks.chunked(500)) {  // written down as they come: with a large library all of them would take a lot of memory
+            val new = mutableListOf<List<Any?>>(); val gone = mutableListOf<List<Any?>>()
             val marks = ",".join(List(some.size) { "?" })
             for (r in database.query("SELECT t.path, l.file FROM tracks t LEFT JOIN lyrics l ON l.path = t.path WHERE t.path IN ($marks)", *some.toTypedArray())) {
                 val path = r.str("path"); val had = r["file"]; val file = found.files[_bare(path)]
@@ -103,21 +104,28 @@ CREATE TABLE IF NOT EXISTS lyrics (
                     gone.add(listOf(path))
                 }
             }
-        }
-        if (new.isEmpty() && gone.isEmpty()) {
-            return false
-        }
-        database.lock().hold {
-            if (!ready()) {  // turned off while it scanned
-                return false
+            if (new.isEmpty() && gone.isEmpty()) {
+                continue
             }
-            val c = database.conn()
-            c.executemany("INSERT INTO lyrics (path, file, kind) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET file = excluded.file, kind = excluded.kind", new)
-            c.executemany("DELETE FROM lyrics WHERE path = ?", gone)
-            c.execute("DELETE FROM lyrics WHERE path NOT IN (SELECT path FROM tracks)")
-            c.commit()
+            database.lock().hold {
+                if (!ready()) {  // turned off while it scanned
+                    return false
+                }
+                val c = database.conn()
+                c.executemany("INSERT INTO lyrics (path, file, kind) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET file = excluded.file, kind = excluded.kind", new)
+                c.executemany("DELETE FROM lyrics WHERE path = ?", gone)
+                c.commit()
+            }
+            changed = true
         }
-        return true
+        found.files.clear()  // nobody looks at them any more, and the scan goes on
+        if (changed) {
+            database.lock().hold {
+                database.conn().execute("DELETE FROM lyrics WHERE path NOT IN (SELECT path FROM tracks)")
+                database.conn().commit()
+            }
+        }
+        return changed
     }
 
     // ── what an answer says of a track ────────────────────────
