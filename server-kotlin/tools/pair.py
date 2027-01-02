@@ -13,6 +13,7 @@ Nothing but this machine may be reached: on a Mac this starts itself anew under 
 started without a network, as `python3 shut.py python3 pair.py` does. Either way it looks for itself before it starts anything, and ends if it finds a way out.
 
 --work DIR: where the music is kept between runs, and the data and the logs of the last one (else a new folder, deleted after a run without a difference).
+SHARE=2/5 in the environment: the second of five machines, with its part of paths.py; raw.py and kinds.py are on the first.
 Exit code: 0, 1 when something differs that these three do not know of, 2 when this could not run.
 """
 
@@ -263,7 +264,8 @@ def main() -> int:
             s.until("the end of its scan", s.has_read)
         if "server.py" not in args.two:  # Python against Python has nothing new
             codes.append(new_ones(*servers))
-        for tool in ("raw.py", "paths.py", "kinds.py"):
+        first = os.environ.get("SHARE", "1/1").startswith("1/")  # of several machines: the two short ones are on the first only
+        for tool in ("raw.py", "paths.py", "kinds.py") if first else ("paths.py",):
             codes.append(run(tool, servers, here / "keys"))
             for s in servers:
                 if s.proc.poll() is not None:

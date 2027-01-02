@@ -11,9 +11,12 @@ The words, what is compared and how it is told are raw.py's. Everything is made 
 
 Nothing that is asked changes anything: it is read, or it is a POST whose body is refused. So the order does not matter, and WORKERS programs ask at
 the same time. Both servers close the connection after each answer, so each request has one of its own.
+
+SHARE=2/5 in the environment: the second of five machines, and only every fifth of them. All five together ask for everything once.
 """
 
 import concurrent.futures
+import os
 import random
 import re
 import sys
@@ -368,11 +371,21 @@ def requests(keys: dict[str, str], song: int, album: int, size: int, tag: str, w
     return out
 
 
-def compare(places: list[tuple[int, int, str]], some: list[tuple[str, bool, bytes]]) -> tuple[list[tuple[str, str, str, str]], dict[str, int]]:
-    """In a program of its own: asks for these, and gives back what differs, and which fields of new.txt came how often."""
+def compare(places: list[tuple[int, int, str]], some: list[tuple[str, bool, bytes]]) -> tuple[list[tuple[str, str, str, str]], dict[str, int], dict[str, int]]:
+    """In a program of its own: asks for these, and gives back what differs, which fields of new.txt came how often, and what was asked once more."""
     new_features.TAKEN.clear()
+    raw.AGAIN.clear()
     servers = [raw.Server(*place) for place in places]
-    return [(name, *told) for name, door, data in some if (told := raw.differs(servers, door, data))], dict(new_features.TAKEN)
+    found = [(name, *told) for name, door, data in some if (told := raw.differs(servers, door, data))]
+    return found, dict(new_features.TAKEN), dict(raw.AGAIN)
+
+
+def share(of: list, said: str) -> list:
+    """The part of them that one of several machines has: "2/5" is the second of five."""
+    mine, all_ = map(int, said.split("/"))
+    if not 1 <= mine <= all_:
+        raise ValueError(f"SHARE={said}")
+    return of[mine - 1 :: all_]
 
 
 def main() -> int:
@@ -380,14 +393,15 @@ def main() -> int:
     song, album = raw.a_song(servers[0], keys)
     head = raw.receive(raw.send(servers[0].home, raw.request("HEAD", f"/api/files/{song}"))).decode("latin-1")
     size, tag = (m[1] if (m := re.search(rf"\r\n{h}: ([^\r]+)", head)) else other for h, other in (("Content-Length", "1000"), ("ETag", '"x"')))
-    everything = requests(keys, song, album, int(size), tag, bool(servers[0].door), tuple(there(servers, keys)))
+    everything = share(requests(keys, song, album, int(size), tag, bool(servers[0].door), tuple(there(servers, keys))), os.environ.get("SHARE", "1/1"))
     found = raw.Found(KNOWN)
     found.counted = len(everything)
     places = [(s.home, s.door, s.folder) for s in servers]
     with concurrent.futures.ProcessPoolExecutor(WORKERS) as pool:
         parts = [everything[n : n + AT_ONCE] for n in range(0, len(everything), AT_ONCE)]
-        for differences, taken in pool.map(compare, [places] * len(parts), parts):
+        for differences, taken, again in pool.map(compare, [places] * len(parts), parts):
             new_features.TAKEN.update(taken)
+            raw.AGAIN.update(again)
             for difference in differences:
                 found.note(*difference)
     return found.tell()

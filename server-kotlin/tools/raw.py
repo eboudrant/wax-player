@@ -262,6 +262,9 @@ def both(servers, door: bool, data: bytes, whole: bool = True) -> tuple[bytes, b
 OF_A_BODY = re.compile(r'(?:(?:Content-Length: \d+|ETag: W/"[0-9a-f]{32}")(?: \| |$))+')
 
 
+AGAIN: collections.Counter = collections.Counter()  # the routes that were asked once more, and how often
+
+
 def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, str, str] | None:
     """Asks both, and says where they differ. A route of new.txt is asked of Kotlin's server alone: it has to answer, and not with an error inside."""
     if feature := new_features.asked(data):
@@ -272,6 +275,14 @@ def differs(servers, door: bool, data: bytes, whole: bool = True) -> tuple[str, 
     one, two = both(servers, door, data, whole)
     routes.note_bytes(data, one, two)
     found = difference(servers, one, two, data, door)
+    silent = [b"is not answering" in unpacked(x) for x in (one, two)]
+    if found and found[0] == "body" and silent[0] != silent[1] and b" /api/browser/select " in data.partition(b"\r\n")[0]:
+        # one of them alone says so, and status and headers are the same. These words stay until a player asks its device again, each in its own
+        # moment. Choosing it makes both ask at once: after that they agree
+        AGAIN["/api/browser/select"] += 1
+        time.sleep(0.5)
+        one, two = both(servers, door, data, whole)
+        found = difference(servers, one, two, data, door)
     if found and found[0] == "headers" and data.startswith(b"HEAD ") and all(OF_A_BODY.fullmatch(x) for x in found[1:]):
         # the length or the name of a body that is not sent: it may hold the time, or an id made by chance. So the body is looked at
         data = b"GET " + data.removeprefix(b"HEAD ")
@@ -312,6 +323,7 @@ class Found:
         for field, n in new_features.TAKEN.items():
             print(f"new, {n} times: {field}")
         routes.keep()
+        print(f"asked once more: {sum(AGAIN.values())}")
         print(f"{self.counted} counted, {len(self.new)} differ")
         return 1 if self.new else 0
 
